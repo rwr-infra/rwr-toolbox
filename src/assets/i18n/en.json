@@ -32,7 +32,8 @@
         "about": "About",
         "about_desc": "About RWR Toolbox",
         "assets": "Assets",
-        "assets_desc": "Archived mod packages"
+        "assets_desc": "Archived mod packages",
+        "rext": "REXT Plugins"
     },
     "dashboard": {
         "gameDirMissingTitle": "Game install directory not configured",
@@ -205,6 +206,13 @@
             "selectDirectory": "Select",
             "clearDirectory": "Clear",
             "selectDirectoryTitle": "Select Mod Archive Directory"
+        },
+        "rextWorkshop": {
+            "title": "REXT Workshop Directory",
+            "hint": "Optional: directory containing .rextpkg plugin packages to list as installable. Leave empty to show installed plugins only.",
+            "selectDirectory": "Select",
+            "clearDirectory": "Clear",
+            "selectDirectoryTitle": "Select REXT Workshop Directory"
         },
         "gameLog": {
             "title": "Game Log",
@@ -405,6 +413,73 @@
             "confirmDeleteDesc": "Are you sure you want to delete \"{{ name }}\"? This action cannot be undone.",
             "confirmReinstallTitle": "Confirm Re-install",
             "confirmReinstallDesc": "Are you sure you want to re-install \"{{ name }}\"? This will overwrite existing files in the game directory."
+        }
+    },
+    "rext": {
+        "title": "REXT Plugins",
+        "description": "Manage RExtCore sub-plugins: scan installed state, install packages, enable, disable and uninstall.",
+        "refresh": "Refresh",
+        "installFromFile": "Install from file",
+        "install": "Install",
+        "installAndEnable": "Install & enable",
+        "loading": "Loading REXT state...",
+        "openSettings": "Open Settings",
+        "noGameDir": {
+            "title": "Game directory not configured",
+            "desc": "Set the game installation directory in Settings before managing REXT plugins."
+        },
+        "error": {
+            "title": "REXT operation failed",
+            "gameRunning": "The game is running. Close the game before changing REXT plugins.",
+            "dependents": "Enabled dependents: {{ names }}"
+        },
+        "core": {
+            "title": "RExtCore",
+            "unnamed": "Unnamed core",
+            "compat": "Compat baseline {{ version }}",
+            "notInstalled": "RExtCore is not installed",
+            "notInstalledDesc": "Sub-plugins cannot run until RExtCore is installed in this game directory."
+        },
+        "status": {
+            "installed": "Installed",
+            "enabled": "Enabled",
+            "broken": "Broken"
+        },
+        "plugins": {
+            "title": "Installed plugins",
+            "empty": "No sub-plugins installed",
+            "emptyDesc": "Install a .rextpkg package to manage it here.",
+            "order": "Order {{ order }}",
+            "enable": "Enable",
+            "disable": "Disable",
+            "uninstall": "Uninstall",
+            "uninstallTitle": "Uninstall plugin",
+            "uninstallConfirm": "Uninstall \"{{ name }}\"? Plugin files will be removed. Configuration is kept by default.",
+            "removeConfig": "Also delete configuration",
+            "removeConfigHint": "When unchecked, the plugin's user configuration is kept for a later reinstall.",
+            "cascadeTitle": "Cascade disable",
+            "cascadeConfirm": "Plugin \"{{ name }}\" is required by enabled plugins: {{ dependents }}. Disable them together?",
+            "cascadeOk": "Disable all"
+        },
+        "warnings": {
+            "title": "Scan warnings"
+        },
+        "available": {
+            "title": "Available packages",
+            "empty": "No installable packages",
+            "emptyDesc": "Put .rextpkg plugin packages in the configured Workshop directory and refresh.",
+            "noWorkshop": "REXT Workshop directory is not configured; only installed plugins are shown.",
+            "needsUpdate": "Update available",
+            "compatible": "Compatible",
+            "incompatible": "Incompatible",
+            "compat": "Requires RExtCore {{ version }}"
+        },
+        "incompatible": {
+            "title": "Invalid packages"
+        },
+        "dialog": {
+            "packageFilter": "REXT Plugin Package",
+            "selectPackageTitle": "Select REXT Plugin Package"
         }
     },
     "hotkeys": {

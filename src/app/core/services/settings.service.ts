@@ -18,6 +18,7 @@ import { DEFAULT_SERVER_COLUMN_VISIBILITY } from '../../features/servers/server-
 const DEFAULT_SETTINGS: AppSettings = {
     apiEndpoint: 'global',
     gameInstallDirectory: null,
+    rextWorkshopDirectory: null,
     steamLaunchBoolParams: {
         skip_nat_server_usage: false,
         debugmode: false,
@@ -195,6 +196,14 @@ export class SettingsService {
             }
             if (!stored.modArchiveEntries) {
                 stored.modArchiveEntries = DEFAULT_SETTINGS.modArchiveEntries;
+            }
+            // Keep REXT Workshop directory backward compatible if missing.
+            if (
+                !stored.rextWorkshopDirectory &&
+                stored.rextWorkshopDirectory !== null
+            ) {
+                stored.rextWorkshopDirectory =
+                    DEFAULT_SETTINGS.rextWorkshopDirectory;
             }
 
             this.settingsState.set({ ...DEFAULT_SETTINGS, ...stored });
@@ -486,6 +495,14 @@ export class SettingsService {
 
     async setGameInstallDirectory(path: string | null): Promise<void> {
         await this.updateSettings({ gameInstallDirectory: path });
+    }
+
+    getRextWorkshopDirectory(): string | null {
+        return this.settingsState().rextWorkshopDirectory;
+    }
+
+    async setRextWorkshopDirectory(path: string | null): Promise<void> {
+        await this.updateSettings({ rextWorkshopDirectory: path });
     }
 
     /** Mod archive enabled signal */

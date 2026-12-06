@@ -78,6 +78,9 @@ import {
     Archive,
     // Feature 012: Loading spinner icon for image placeholders
     Loader2,
+    // Feature CP5: REXT plugin management icons
+    Puzzle,
+    Cpu,
 } from 'lucide-angular';
 
 /**
@@ -163,4 +166,7 @@ export const APP_ICONS = {
     Archive,
     // Feature 012: Loading spinner
     Loader2,
+    // Feature CP5: REXT plugin management icons
+    Puzzle,
+    Cpu,
 };

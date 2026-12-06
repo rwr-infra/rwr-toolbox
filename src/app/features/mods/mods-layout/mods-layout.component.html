@@ -24,6 +24,14 @@
         >
             {{ t('menu.assets') }}
         </a>
+        <a
+            class="tab gap-2"
+            routerLink="/mods/rext"
+            routerLinkActive="tab-active"
+            [routerLinkActiveOptions]="{ exact: true }"
+        >
+            {{ t('menu.rext') }}
+        </a>
     </div>
 
     <router-outlet></router-outlet>

@@ -1,0 +1,336 @@
+import {
+    Component,
+    ElementRef,
+    OnInit,
+    computed,
+    inject,
+    signal,
+    viewChild,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
+import { LucideAngularModule } from 'lucide-angular';
+import { ask, open } from '@tauri-apps/plugin-dialog';
+import {
+    EmptyStateComponent,
+    PageHeaderComponent,
+    SectionTitleComponent,
+} from '../../shared/components';
+import {
+    RextAvailableView,
+    RextError,
+    RextPluginView,
+} from '../../shared/models/rext.models';
+import { RextService } from './services/rext.service';
+
+/**
+ * REXT sub-plugin management page (spec §9.1 / §9.2 / §9.8–§9.12).
+ *
+ * The page is read-only until a game directory is configured; every mutation
+ * runs through [`RextService`], which funnels backend failures into the shared
+ * error signal rendered at the top of the page.
+ */
+@Component({
+    selector: 'app-rext',
+    imports: [
+        FormsModule,
+        RouterLink,
+        TranslocoDirective,
+        LucideAngularModule,
+        PageHeaderComponent,
+        EmptyStateComponent,
+        SectionTitleComponent,
+    ],
+    templateUrl: './rext.component.html',
+})
+export class RextComponent implements OnInit {
+    private rextService = inject(RextService);
+    private translocoService = inject(TranslocoService);
+
+    readonly scan = this.rextService.scanSig;
+    readonly loading = this.rextService.loadingSig;
+    readonly error = this.rextService.errorSig;
+    readonly gameDir = this.rextService.gameDirSig;
+    readonly workshopDir = this.rextService.workshopDirSig;
+
+    /** Uninstall confirmation modal target. */
+    readonly uninstallTarget = signal<RextPluginView | null>(null);
+
+    private readonly uninstallTitleRef =
+        viewChild<ElementRef<HTMLElement>>('uninstallTitle');
+
+    /** "Also delete configuration" checkbox in the uninstall modal. */
+    removeConfigOnUninstall = false;
+
+    /** Enabled plugins in `plugins.yaml` order, then the rest by name. */
+    readonly plugins = computed(() => {
+        const view = this.scan();
+        if (!view) {
+            return [];
+        }
+        return [...view.plugins].sort((first, second) => {
+            const firstOrder = first.order ?? Number.MAX_SAFE_INTEGER;
+            const secondOrder = second.order ?? Number.MAX_SAFE_INTEGER;
+            if (firstOrder !== secondOrder) {
+                return firstOrder - secondOrder;
+            }
+            return first.name.localeCompare(second.name, undefined, {
+                sensitivity: 'base',
+            });
+        });
+    });
+
+    readonly available = computed(() =>
+        [...(this.scan()?.available ?? [])].sort((first, second) =>
+            first.name.localeCompare(second.name, undefined, {
+                sensitivity: 'base',
+            }),
+        ),
+    );
+
+    readonly incompatible = computed(() =>
+        [...(this.scan()?.incompatible ?? [])].sort((first, second) =>
+            first.name.localeCompare(second.name, undefined, {
+                sensitivity: 'base',
+            }),
+        ),
+    );
+
+    readonly warnings = computed(() => this.scan()?.warnings ?? []);
+
+    ngOnInit(): void {
+        // A missing game directory is handled by clearing the view; the page
+        // then shows the settings guidance instead of an error.
+        this.refresh();
+    }
+
+    refresh(): void {
+        this.rextService.scan().subscribe();
+    }
+
+    /**
+     * Refresh after a mutation. Deferred so the mutation's `finalize` has
+     * already dropped the loading flag; otherwise the follow-up scan would be
+     * marked as finished by the mutation teardown.
+     */
+    private refreshAfterMutation(): void {
+        queueMicrotask(() => this.refresh());
+    }
+
+    /** Install a `.rextpkg` chosen through the native file dialog. */
+    async onInstallFromFile(): Promise<void> {
+        if (!this.gameDir() || this.loading()) {
+            return;
+        }
+
+        this.rextService.beginBusy();
+        let selected: string | string[] | null;
+        try {
+            selected = await open({
+                multiple: false,
+                filters: [
+                    {
+                        name: this.translocoService.translate(
+                            'rext.dialog.packageFilter',
+                        ),
+                        extensions: ['rextpkg'],
+                    },
+                ],
+                title: this.translocoService.translate(
+                    'rext.dialog.selectPackageTitle',
+                ),
+            });
+        } catch (error) {
+            console.error('Failed to open REXT package dialog:', error);
+            return;
+        } finally {
+            this.rextService.endBusy();
+        }
+
+        if (typeof selected !== 'string' || selected === '') {
+            return;
+        }
+
+        this.rextService.install(selected, false).subscribe((result) => {
+            if (result) {
+                this.refreshAfterMutation();
+            }
+        });
+    }
+
+    /** Install one scanned Workshop package, optionally enabling it. */
+    onInstallPackage(pkg: RextAvailableView, enable: boolean): void {
+        if (!pkg.compatible || this.loading()) {
+            return;
+        }
+        this.rextService.install(pkg.path, enable).subscribe((result) => {
+            if (result) {
+                this.refreshAfterMutation();
+            }
+        });
+    }
+
+    onEnable(plugin: RextPluginView): void {
+        this.rextService.enable(plugin.name).subscribe((result) => {
+            if (result) {
+                this.refreshAfterMutation();
+            }
+        });
+    }
+
+    onDisable(plugin: RextPluginView): void {
+        this.rextService.disable(plugin.name, false).subscribe((result) => {
+            if (result) {
+                this.refreshAfterMutation();
+                return;
+            }
+
+            const failure = this.error();
+            if (failure?.code !== 'installer.required_by_enabled') {
+                return;
+            }
+            const dependents = this.dependentNames(failure);
+            if (dependents.length === 0) {
+                return;
+            }
+            // Deferred so the mutation's `finalize` has dropped the loading
+            // flag before the dialog takes its own hold.
+            queueMicrotask(
+                () => void this.confirmCascadeDisable(plugin.name, dependents),
+            );
+        });
+    }
+
+    clearError(): void {
+        this.rextService.clearError();
+    }
+
+    openUninstall(plugin: RextPluginView): void {
+        this.removeConfigOnUninstall = false;
+        this.uninstallTarget.set(plugin);
+        // Focus the dialog title once the modal is rendered; Escape and the
+        // title's aria-labelledby anchor the keyboard/screen-reader path.
+        setTimeout(() => this.uninstallTitleRef()?.nativeElement.focus());
+    }
+
+    closeUninstall(): void {
+        this.uninstallTarget.set(null);
+        this.removeConfigOnUninstall = false;
+    }
+
+    confirmUninstall(): void {
+        const target = this.uninstallTarget();
+        if (!target) {
+            return;
+        }
+        this.uninstallTarget.set(null);
+        this.rextService
+            .uninstall(target.name, this.removeConfigOnUninstall)
+            .subscribe((result) => {
+                this.removeConfigOnUninstall = false;
+                if (result) {
+                    this.refreshAfterMutation();
+                }
+            });
+    }
+
+    /** Whether the plugin is listed in `plugins.yaml` (enabled intent). */
+    protected isListed(plugin: RextPluginView): boolean {
+        return plugin.order !== null;
+    }
+
+    protected pluginStatusKey(status: string): string {
+        if (status === 'enabled') {
+            return 'rext.status.enabled';
+        }
+        if (status === 'broken') {
+            return 'rext.status.broken';
+        }
+        return 'rext.status.installed';
+    }
+
+    protected pluginStatusIcon(status: string): string {
+        if (status === 'enabled') {
+            return 'check-circle';
+        }
+        if (status === 'broken') {
+            return 'x-circle';
+        }
+        return 'circle-dot';
+    }
+
+    protected coreStatusKey(status: string): string {
+        return status === 'broken'
+            ? 'rext.status.broken'
+            : 'rext.status.installed';
+    }
+
+    protected coreStatusIcon(status: string): string {
+        return status === 'broken' ? 'x-circle' : 'check-circle';
+    }
+
+    /** Localised headline for known blocking reasons, when one exists. */
+    protected errorHeadline(error: RextError): string | null {
+        return error.code === 'rext.game_running'
+            ? 'rext.error.gameRunning'
+            : null;
+    }
+
+    /** String entries of `details.dependents`, when the backend supplied them. */
+    protected dependentNames(error: RextError | null): string[] {
+        const dependents = error?.details?.['dependents'];
+        if (!Array.isArray(dependents)) {
+            return [];
+        }
+        return dependents.filter(
+            (name): name is string => typeof name === 'string',
+        );
+    }
+
+    private async confirmCascadeDisable(
+        name: string,
+        dependents: string[],
+    ): Promise<void> {
+        if (this.loading()) {
+            return;
+        }
+
+        this.rextService.beginBusy();
+        let confirmed: boolean;
+        try {
+            confirmed = await ask(
+                this.translocoService.translate('rext.plugins.cascadeConfirm', {
+                    name,
+                    dependents: dependents.join(', '),
+                }),
+                {
+                    title: this.translocoService.translate(
+                        'rext.plugins.cascadeTitle',
+                    ),
+                    kind: 'warning',
+                    okLabel: this.translocoService.translate(
+                        'rext.plugins.cascadeOk',
+                    ),
+                    cancelLabel:
+                        this.translocoService.translate('common.cancel'),
+                },
+            );
+        } catch (error) {
+            console.error('REXT cascade confirmation failed:', error);
+            return;
+        } finally {
+            this.rextService.endBusy();
+        }
+
+        if (!confirmed) {
+            return;
+        }
+
+        this.rextService.disable(name, true).subscribe((result) => {
+            if (result) {
+                this.refreshAfterMutation();
+            }
+        });
+    }
+}

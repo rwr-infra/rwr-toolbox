@@ -125,6 +125,18 @@ export const routes: Routes = [
                     description: 'Archived mod packages',
                 },
             },
+            {
+                path: 'rext',
+                loadComponent: () =>
+                    import('./features/rext/rext.component').then(
+                        (m) => m.RextComponent,
+                    ),
+                data: {
+                    title: 'REXT Plugins',
+                    icon: 'puzzle',
+                    description: 'Manage RExtCore sub-plugins',
+                },
+            },
         ],
         data: {
             title: 'Mods',

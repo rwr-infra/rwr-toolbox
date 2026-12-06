@@ -32,7 +32,8 @@
         "about": "关于",
         "about_desc": "关于 RWR 工具箱",
         "assets": "资源包",
-        "assets_desc": "已归档的模组压缩包"
+        "assets_desc": "已归档的模组压缩包",
+        "rext": "REXT 插件"
     },
     "dashboard": {
         "gameDirMissingTitle": "未配置游戏安装目录",
@@ -205,6 +206,13 @@
             "selectDirectory": "选择",
             "clearDirectory": "清除",
             "selectDirectoryTitle": "选择模组归档目录"
+        },
+        "rextWorkshop": {
+            "title": "REXT Workshop 目录",
+            "hint": "可选：包含 .rextpkg 插件包的目录，用于显示可安装插件。留空则只显示已安装插件。",
+            "selectDirectory": "选择",
+            "clearDirectory": "清除",
+            "selectDirectoryTitle": "选择 REXT Workshop 目录"
         },
         "gameLog": {
             "title": "游戏日志",
@@ -405,6 +413,73 @@
             "confirmDeleteDesc": "确定要删除 \"{{ name }}\" 吗？此操作无法撤销。",
             "confirmReinstallTitle": "确认重新安装",
             "confirmReinstallDesc": "确定要重新安装 \"{{ name }}\" 吗？这将覆盖游戏目录中的现有文件。"
+        }
+    },
+    "rext": {
+        "title": "REXT 插件",
+        "description": "管理 RExtCore 子插件：扫描已装状态、安装插件包、启用、禁用与卸载。",
+        "refresh": "刷新",
+        "installFromFile": "从文件安装",
+        "install": "安装",
+        "installAndEnable": "装并启用",
+        "loading": "正在读取 REXT 状态...",
+        "openSettings": "打开设置",
+        "noGameDir": {
+            "title": "未配置游戏目录",
+            "desc": "请先在设置中配置游戏安装目录，再管理 REXT 插件。"
+        },
+        "error": {
+            "title": "REXT 操作失败",
+            "gameRunning": "游戏正在运行。请先关闭游戏，再变更 REXT 插件。",
+            "dependents": "已启用依赖方：{{ names }}"
+        },
+        "core": {
+            "title": "RExtCore",
+            "unnamed": "未命名核心",
+            "compat": "兼容基线 {{ version }}",
+            "notInstalled": "RExtCore 未安装",
+            "notInstalledDesc": "在该游戏目录安装 RExtCore 之前，子插件无法运行。"
+        },
+        "status": {
+            "installed": "已安装",
+            "enabled": "已启用",
+            "broken": "已损坏"
+        },
+        "plugins": {
+            "title": "已安装插件",
+            "empty": "暂无已安装插件",
+            "emptyDesc": "安装 .rextpkg 插件包后会显示在这里。",
+            "order": "顺序 {{ order }}",
+            "enable": "启用",
+            "disable": "禁用",
+            "uninstall": "卸载",
+            "uninstallTitle": "卸载插件",
+            "uninstallConfirm": "确定卸载 \"{{ name }}\"？插件文件将被删除，配置默认保留。",
+            "removeConfig": "同时删除配置",
+            "removeConfigHint": "不勾选时，插件的用户配置会保留，便于以后重新安装。",
+            "cascadeTitle": "级联禁用",
+            "cascadeConfirm": "插件 \"{{ name }}\" 被以下已启用插件依赖：{{ dependents }}。是否一并禁用它们？",
+            "cascadeOk": "全部禁用"
+        },
+        "warnings": {
+            "title": "扫描警告"
+        },
+        "available": {
+            "title": "可安装插件包",
+            "empty": "暂无可安装插件包",
+            "emptyDesc": "将 .rextpkg 插件包放入已配置的 Workshop 目录后刷新。",
+            "noWorkshop": "未配置 REXT Workshop 目录，仅显示已安装插件。",
+            "needsUpdate": "可更新",
+            "compatible": "兼容",
+            "incompatible": "不兼容",
+            "compat": "需要 RExtCore {{ version }}"
+        },
+        "incompatible": {
+            "title": "无效插件包"
+        },
+        "dialog": {
+            "packageFilter": "REXT 插件包",
+            "selectPackageTitle": "选择 REXT 插件包"
         }
     },
     "hotkeys": {

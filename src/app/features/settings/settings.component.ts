@@ -18,7 +18,10 @@ import { SteamLaunchService } from './services/steam-launch.service';
 import { ThemeService } from '../../shared/services/theme.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { DatePipe } from '@angular/common';
-import { PageHeaderComponent } from '../../shared/components';
+import {
+    PageHeaderComponent,
+    SectionTitleComponent,
+} from '../../shared/components';
 
 /**
  * Settings component
@@ -28,6 +31,7 @@ import { PageHeaderComponent } from '../../shared/components';
     selector: 'app-settings',
     imports: [
         PageHeaderComponent,
+        SectionTitleComponent,
         CommonModule,
         TranslocoDirective,
         TranslocoPipe,
@@ -53,6 +57,9 @@ export class SettingsComponent implements OnInit {
     );
     readonly gameInstallDirectoryValidationSig =
         this.settingsService.gameInstallDirectoryValidation;
+    readonly rextWorkshopDirectorySig = computed(
+        () => this.settingsService.settings().rextWorkshopDirectory,
+    );
 
     /** Available locales */
     readonly locales = LOCALES;
@@ -219,6 +226,27 @@ export class SettingsComponent implements OnInit {
         } finally {
             this.validatingGameInstallDir.set(false);
         }
+    }
+
+    async onSelectRextWorkshopDirectory(): Promise<void> {
+        try {
+            const selected = await open({
+                directory: true,
+                multiple: false,
+                title: this.translocoService.translate(
+                    'settings.rextWorkshop.selectDirectoryTitle',
+                ),
+            });
+            if (selected && typeof selected === 'string') {
+                await this.settingsService.setRextWorkshopDirectory(selected);
+            }
+        } catch (e) {
+            console.error('Failed to select REXT Workshop directory:', e);
+        }
+    }
+
+    async onClearRextWorkshopDirectory(): Promise<void> {
+        await this.settingsService.setRextWorkshopDirectory(null);
     }
 
     /**
