@@ -222,6 +222,17 @@ API 限制说明：
 - `src/app/shared/components/` - 共享组件层
 - `docs/UI.md` - 规范权威来源
 
+#### 10. REXT 插件管理后端（协议 / 扫描 / 安装事务）—— 后端完成，UI 未接 (100% 后端范围)
+
+- [x] `.rextpkg` / `manifest.yaml` 严格解析校验（v0.7 spec §3/§6/§7），strict X.Y.Z、依赖区间、RExtCore 兼容公式
+- [x] 游戏目录 / Workshop 扫描、插件状态推导（installed/enabled/broken/needs_update）、`plugins.yaml` 原子读写
+- [x] 子插件安装/启用/禁用/卸载事务（§9.3 staging/备份/journal/回滚），沙箱验证，未触碰真实游戏目录
+- [x] 147 项 Rust 测试；样本包集成测试（`REXT_SAMPLE_ZIP` 可选启用）
+- [ ] CP4+（未做，见 `docs/archive/2026-12-06-rext-plugin-backend.md`）：EXE 补丁与 VERSIONINFO Tag、gameFiles 安装、Tauri 命令与前端 UI、游戏安装锁、打包器
+
+关键文件：`src-tauri/src/rext/`（manifest / compat / package / state / scanner / installer）
+归档：`docs/archive/2026-12-06-rext-plugin-backend.md`
+
 ### 已知技术债
 
 - **items / weapons 模板重复**：两页各约 1000 行，CDK 双表格表头同步实现逐段对应，
