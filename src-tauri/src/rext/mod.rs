@@ -5,7 +5,10 @@
 //! persistence, game directory state derivation, Workshop package discovery.
 //! Install transactions: staging / backup / journal rollback plus sub-plugin
 //! install, enable, disable and uninstall (spec §9.3, §9.8–§9.13).
+//! Tauri command layer: thin scan / mutation commands plus the game-running
+//! lock and the serializable error shape.
 
+pub mod commands;
 pub mod compat;
 pub mod installer;
 pub mod manifest;

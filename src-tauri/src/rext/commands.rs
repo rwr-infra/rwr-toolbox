@@ -1,0 +1,2384 @@
+//! Tauri command layer for RExt sub-plugin management (spec §5.2 / §9.1 /
+//! §9.2 step 7 / §9.8–§9.12).
+//!
+//! This module is intentionally thin: it validates no protocol rules and
+//! mutates no files on its own. The read-only scan delegates to
+//! [`super::scanner::scan`], which derives installed state through
+//! [`super::state::read_installed_view`]. Every mutating command first checks
+//! that `rwr_game.exe` is not running (spec §9.2 step 7) and then delegates to
+//! [`super::installer`], whose transactions use
+//! `<game>/RExtPlugins/.rext-manager` as the management root.
+//!
+//! Errors cross the Tauri boundary as [`SerializedError`]: every backend error
+//! keeps its `code`, `specRef` and a human readable `message` instead of being
+//! flattened into a string.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(test)]
+use std::sync::{Mutex, MutexGuard};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use super::compat::{is_core_compatible, CoreCompatError, StrictVersion};
+use super::installer::{
+    disable_subplugin, enable_subplugin, install_and_enable_subplugin, install_subplugin,
+    uninstall_subplugin, ConflictSource, DisableReport, EnableReport, InstallAndEnableReport,
+    InstallReport, InstallerError, UninstallReport,
+};
+use super::manifest::{names_conflict, ManifestError, ManifestKind};
+use super::package::PackageError;
+use super::scanner::{scan, ScanError, ScanReport, WorkshopPackage};
+use super::state::{
+    read_installed_view, BrokenReason, CoreStatus, CoreView, InstalledPlugin, InstalledView,
+    PluginStatus, PluginsConfigError, ScanWarning, StateError,
+};
+
+/// Canonical serializable shape for every RExt error crossing the Tauri
+/// boundary.
+///
+/// `code` is the machine readable reason code (`rext.game_running`,
+/// `installer.*`, `state.*`, `package.*`, ...), `spec_ref` the spec chapter the
+/// rule comes from and `message` a human readable diagnostic. No command turns
+/// a structured backend error into a plain string. `details` only carries
+/// structured payloads the UI renders (dependents, dependency names, required
+/// versions, ...); internal error types and source chains never leak.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SerializedError {
+    /// Machine readable reason code.
+    pub code: String,
+    /// Spec chapter this rule comes from.
+    pub spec_ref: String,
+    /// Human readable diagnostic.
+    pub message: String,
+    /// Structured payload for UI display.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<Map<String, Value>>,
+}
+
+impl SerializedError {
+    /// Build one structured error.
+    pub fn new(
+        code: impl Into<String>,
+        spec_ref: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            code: code.into(),
+            spec_ref: spec_ref.into(),
+            message: message.into(),
+            details: None,
+        }
+    }
+
+    /// Attach the structured payload rendered by the UI.
+    fn with_details(mut self, details: Option<Value>) -> Self {
+        self.details = details.and_then(|value| value.as_object().cloned());
+        self
+    }
+
+    /// The game is running; every mutating command is blocked (spec §9.2
+    /// step 7).
+    pub fn game_running() -> Self {
+        Self::new(
+            "rext.game_running",
+            "§9.2",
+            "Running With Rifles (rwr_game.exe) is running; close the game before changing RExt plugins",
+        )
+    }
+}
+
+impl From<InstallerError> for SerializedError {
+    fn from(error: InstallerError) -> Self {
+        installer_error(&error)
+    }
+}
+
+impl From<ScanError> for SerializedError {
+    fn from(error: ScanError) -> Self {
+        scan_error(&error)
+    }
+}
+
+impl From<StateError> for SerializedError {
+    fn from(error: StateError) -> Self {
+        state_error(&error)
+    }
+}
+
+impl From<PluginsConfigError> for SerializedError {
+    fn from(error: PluginsConfigError) -> Self {
+        plugins_config_error(&error)
+    }
+}
+
+impl From<PackageError> for SerializedError {
+    fn from(error: PackageError) -> Self {
+        package_error(&error)
+    }
+}
+
+impl From<ManifestError> for SerializedError {
+    fn from(error: ManifestError) -> Self {
+        manifest_error(&error)
+    }
+}
+
+impl From<CoreCompatError> for SerializedError {
+    fn from(error: CoreCompatError) -> Self {
+        core_compat_error(&error)
+    }
+}
+
+fn conflict_source_label(source: ConflictSource) -> &'static str {
+    match source {
+        ConflictSource::PackageDeclares => "package",
+        ConflictSource::InstalledDeclares => "installed",
+    }
+}
+
+fn core_compat_error(error: &CoreCompatError) -> SerializedError {
+    SerializedError::new(
+        error.code(),
+        error.spec_ref(),
+        format!(
+            "Plugin `{}` requires RExtCore {} but the installed core is {}",
+            error.name, error.required, error.current
+        ),
+    )
+    .with_details(Some(json!({
+        "name": error.name,
+        "required": error.required.to_string(),
+        "current": error.current.to_string(),
+    })))
+}
+
+fn manifest_error(error: &ManifestError) -> SerializedError {
+    SerializedError::new(
+        error.code(),
+        error.spec_ref(),
+        format!("RExt manifest is invalid ({})", error.code()),
+    )
+    .with_details(Some(json!({ "reason": error.code() })))
+}
+
+fn package_error(error: &PackageError) -> SerializedError {
+    let (message, details) = match error {
+        PackageError::Io { context, message } => (
+            format!("Could not read the package while {context}: {message}"),
+            Some(json!({ "context": context })),
+        ),
+        PackageError::Zip { message } => (
+            format!("Package is not a readable ZIP archive: {message}"),
+            None,
+        ),
+        PackageError::Manifest { source } => return manifest_error(source),
+        PackageError::MissingManifest => ("Package has no manifest.yaml".to_string(), None),
+        PackageError::EntryNameEncoding { name } => (
+            format!("Package entry name is not valid UTF-8: {name}"),
+            Some(json!({ "name": name })),
+        ),
+        PackageError::InvalidEntryPath { name, reason } => (
+            format!("Package entry path `{name}` is invalid ({})", reason.code()),
+            Some(json!({ "name": name, "reason": reason.code() })),
+        ),
+        PackageError::DuplicateEntry { name } => (
+            format!("Package entry is duplicated case-insensitively: {name}"),
+            Some(json!({ "name": name })),
+        ),
+        PackageError::UnexpectedRootEntry { name } => (
+            format!("Unexpected package root entry: {name}"),
+            Some(json!({ "name": name })),
+        ),
+        PackageError::UnexpectedPayloadDirectory { name } => (
+            format!("Unexpected payload directory: {name}"),
+            Some(json!({ "name": name })),
+        ),
+        PackageError::PreviewMissing { name } => (
+            format!("Declared preview file is missing: {name}"),
+            Some(json!({ "name": name })),
+        ),
+        PackageError::MissingPayloadFile { path } => (
+            format!("Manifest file has no payload entry: {path}"),
+            Some(json!({ "path": path })),
+        ),
+        PackageError::UnlistedPayloadFile { path } => (
+            format!("Payload file is not listed in the manifest: {path}"),
+            Some(json!({ "path": path })),
+        ),
+        PackageError::CaseMismatch {
+            manifest_path,
+            zip_path,
+        } => (
+            format!(
+                "Manifest path `{manifest_path}` and package entry `{zip_path}` differ in case"
+            ),
+            Some(json!({ "manifestPath": manifest_path, "zipPath": zip_path })),
+        ),
+        PackageError::HashMismatch {
+            path,
+            expected,
+            actual,
+        } => (
+            format!("Payload hash mismatch at {path}"),
+            Some(json!({ "path": path, "expected": expected, "actual": actual })),
+        ),
+        PackageError::EntryCountLimit { count, limit } => (
+            format!("Package has {count} entries, the limit is {limit}"),
+            Some(json!({ "count": count, "limit": limit })),
+        ),
+        PackageError::EntrySizeLimit { name, size, limit } => (
+            format!("Package entry `{name}` declares {size} bytes, the limit is {limit}"),
+            Some(json!({ "name": name, "size": size, "limit": limit })),
+        ),
+        PackageError::TotalSizeLimit { total, limit } => (
+            format!("Package declares {total} uncompressed bytes, the limit is {limit}"),
+            Some(json!({ "total": total, "limit": limit })),
+        ),
+    };
+    SerializedError::new(error.code(), error.spec_ref(), message).with_details(details)
+}
+
+fn plugins_config_error(error: &PluginsConfigError) -> SerializedError {
+    let (message, details) = match error {
+        PluginsConfigError::Io { context, message } => (
+            format!("plugins.yaml could not be accessed while {context}: {message}"),
+            Some(json!({ "context": context })),
+        ),
+        PluginsConfigError::Bom => ("plugins.yaml starts with a UTF-8 BOM".to_string(), None),
+        PluginsConfigError::SymlinkedConfig { path } => (
+            format!("plugins.yaml is a symbolic link: {path}"),
+            Some(json!({ "path": path })),
+        ),
+        PluginsConfigError::InvalidUtf8 => ("plugins.yaml is not valid UTF-8".to_string(), None),
+        PluginsConfigError::YamlSyntax { message } => (
+            format!("plugins.yaml has a YAML syntax error: {message}"),
+            None,
+        ),
+        PluginsConfigError::AliasNotAllowed => {
+            ("plugins.yaml must not use YAML aliases".to_string(), None)
+        }
+        PluginsConfigError::AnchorNotAllowed => {
+            ("plugins.yaml must not use YAML anchors".to_string(), None)
+        }
+        PluginsConfigError::MultipleDocuments { count } => (
+            format!("plugins.yaml has {count} YAML documents, expected one"),
+            Some(json!({ "count": count })),
+        ),
+        PluginsConfigError::RootNotMapping => {
+            ("plugins.yaml root must be a mapping".to_string(), None)
+        }
+        PluginsConfigError::MissingEnabled => {
+            ("plugins.yaml has no `enabled` key".to_string(), None)
+        }
+        PluginsConfigError::UnknownKey { key } => (
+            format!("plugins.yaml has an unknown key: {key}"),
+            Some(json!({ "key": key })),
+        ),
+        PluginsConfigError::InvalidType { index } => match index {
+            Some(index) => (
+                format!("plugins.yaml enabled[{index}] is not a string"),
+                Some(json!({ "index": index })),
+            ),
+            None => (
+                "plugins.yaml `enabled` is not a list of strings".to_string(),
+                None,
+            ),
+        },
+        PluginsConfigError::InvalidName { name, reason } => (
+            format!(
+                "plugins.yaml entry `{name}` is not a valid plugin name ({})",
+                reason.code()
+            ),
+            Some(json!({ "name": name, "reason": reason.code() })),
+        ),
+        PluginsConfigError::DuplicateEntry { name } => (
+            format!("plugins.yaml lists `{name}` more than once"),
+            Some(json!({ "name": name })),
+        ),
+        PluginsConfigError::VerificationMismatch { expected, actual } => (
+            "plugins.yaml did not match after the atomic replace".to_string(),
+            Some(json!({ "expected": expected, "actual": actual })),
+        ),
+    };
+    SerializedError::new(error.code(), error.spec_ref(), message).with_details(details)
+}
+
+fn state_error(error: &StateError) -> SerializedError {
+    let (message, details) = match error {
+        StateError::GameDirectoryMissing { path } => (
+            format!("Game directory does not exist: {path}"),
+            Some(json!({ "path": path })),
+        ),
+        StateError::GameDirectoryNotDirectory { path } => (
+            format!("Game directory path is not a directory: {path}"),
+            Some(json!({ "path": path })),
+        ),
+        StateError::Io { context, message } => (
+            format!("File system error while {context}: {message}"),
+            Some(json!({ "context": context })),
+        ),
+        StateError::PluginsConfig(source) => return plugins_config_error(source),
+    };
+    SerializedError::new(error.code(), error.spec_ref(), message).with_details(details)
+}
+
+fn scan_error(error: &ScanError) -> SerializedError {
+    let (message, details) = match error {
+        ScanError::GameDirectoryMissing { path } => (
+            format!("Game directory does not exist: {path}"),
+            Some(json!({ "path": path })),
+        ),
+        ScanError::GameDirectoryNotDirectory { path } => (
+            format!("Game directory path is not a directory: {path}"),
+            Some(json!({ "path": path })),
+        ),
+        ScanError::WorkshopNotDirectory { path } => (
+            format!("Workshop path is not a directory: {path}"),
+            Some(json!({ "path": path })),
+        ),
+        ScanError::Io { context, message } => (
+            format!("File system error while {context}: {message}"),
+            Some(json!({ "context": context })),
+        ),
+        ScanError::PluginsConfig(source) => return plugins_config_error(source),
+    };
+    SerializedError::new(error.code(), error.spec_ref(), message).with_details(details)
+}
+
+fn installer_error(error: &InstallerError) -> SerializedError {
+    let (message, details) = match error {
+        InstallerError::Io { context, message } => (
+            format!("File system error while {context}: {message}"),
+            Some(json!({ "context": context })),
+        ),
+        InstallerError::Package(source) => return package_error(source),
+        InstallerError::State(source) => return state_error(source),
+        InstallerError::PluginsConfig(source) => return plugins_config_error(source),
+        InstallerError::CoreNotInstalled => (
+            "RExtCore is not installed in the game directory".to_string(),
+            None,
+        ),
+        InstallerError::CoreUnavailable { status, reasons } => (
+            "RExtCore files are present but need repair".to_string(),
+            Some(json!({
+                "status": core_status_label(*status),
+                "reasons": reasons.iter().map(BrokenReason::code).collect::<Vec<_>>(),
+            })),
+        ),
+        InstallerError::CoreManifestMissing => {
+            ("RExtCore has no readable manifest".to_string(), None)
+        }
+        InstallerError::Compat(source) => return core_compat_error(source),
+        InstallerError::PackageNotPlugin { kind } => (
+            format!(
+                "Package kind must be `plugin`, got `{}`",
+                kind.as_str()
+            ),
+            Some(json!({ "kind": kind.as_str() })),
+        ),
+        InstallerError::OriginalExeMismatch {
+            plugin,
+            expected,
+            declared,
+        } => (
+            format!("Plugin `{plugin}` targets a different original rwr_game.exe"),
+            Some(json!({
+                "plugin": plugin,
+                "expected": expected.to_string(),
+                "declared": declared.to_string(),
+            })),
+        ),
+        InstallerError::NameConflict { name, installed } => (
+            format!("Plugin `{name}` conflicts with installed plugin `{installed}`"),
+            Some(json!({ "name": name, "installed": installed })),
+        ),
+        InstallerError::InvalidName { name, reason } => (
+            format!("Plugin name `{name}` is invalid ({})", reason.code()),
+            Some(json!({ "name": name, "reason": reason.code() })),
+        ),
+        InstallerError::DependencyMissing { plugin, dependency } => (
+            format!("Plugin `{plugin}` requires missing dependency `{dependency}`"),
+            Some(json!({ "plugin": plugin, "dependency": dependency })),
+        ),
+        InstallerError::DependencyUnreadable {
+            plugin,
+            dependency,
+            detail,
+        } => (
+            format!("Plugin `{plugin}` cannot use dependency `{dependency}`: {detail}"),
+            Some(json!({
+                "plugin": plugin,
+                "dependency": dependency,
+                "detail": detail,
+            })),
+        ),
+        InstallerError::DependencyVersionUnsatisfied {
+            plugin,
+            dependency,
+            required,
+            installed,
+        } => (
+            format!(
+                "Plugin `{plugin}` requires `{dependency}` {required}, installed version is {installed}"
+            ),
+            Some(json!({
+                "plugin": plugin,
+                "dependency": dependency,
+                "required": required,
+                "installed": installed.to_string(),
+            })),
+        ),
+        InstallerError::DependentVersionUnsatisfied {
+            plugin,
+            dependent,
+            required,
+            version,
+        } => (
+            format!(
+                "Installed plugin `{dependent}` requires `{plugin}` {required}, but {version} would be installed"
+            ),
+            Some(json!({
+                "plugin": plugin,
+                "dependent": dependent,
+                "required": required,
+                "version": version.to_string(),
+            })),
+        ),
+        InstallerError::DependencyNotEnabled { plugin, dependency } => (
+            format!("Plugin `{plugin}` requires `{dependency}` to be enabled"),
+            Some(json!({ "plugin": plugin, "dependency": dependency })),
+        ),
+        InstallerError::DependencyCycle { plugins } => (
+            format!("Dependency cycle between: {}", plugins.join(", ")),
+            Some(json!({ "plugins": plugins })),
+        ),
+        InstallerError::Conflict {
+            plugin,
+            conflicting,
+            source,
+            range,
+        } => (
+            format!("Plugin `{plugin}` conflicts with installed plugin `{conflicting}` ({range})"),
+            Some(json!({
+                "plugin": plugin,
+                "conflicting": conflicting,
+                "source": conflict_source_label(*source),
+                "range": range,
+            })),
+        ),
+        InstallerError::PluginNotInstalled { name } => (
+            format!("Plugin `{name}` is not installed"),
+            Some(json!({ "name": name })),
+        ),
+        InstallerError::PluginBroken { name, reasons } => (
+            format!("Plugin `{name}` needs repair before this action"),
+            Some(json!({
+                "name": name,
+                "reasons": reasons.iter().map(BrokenReason::code).collect::<Vec<_>>(),
+            })),
+        ),
+        InstallerError::RequiredByEnabled { name, dependents } => (
+            format!("Plugin `{name}` is required by enabled plugins"),
+            Some(json!({ "name": name, "dependents": dependents })),
+        ),
+        InstallerError::RequiredByInstalled { name, dependents } => (
+            format!("Plugin `{name}` is required by installed plugins"),
+            Some(json!({ "name": name, "dependents": dependents })),
+        ),
+        InstallerError::StillEnabled { name } => (
+            format!("Plugin `{name}` is still enabled"),
+            Some(json!({ "name": name })),
+        ),
+        InstallerError::UnsupportedFeature { feature } => (
+            format!("Package feature `{feature}` is not supported yet"),
+            Some(json!({ "feature": feature })),
+        ),
+        InstallerError::SymlinkTarget { path } => (
+            format!("Path `{path}` is a symbolic link"),
+            Some(json!({ "path": path })),
+        ),
+        InstallerError::TargetConflict { path, detail } => (
+            format!("Target `{path}` conflicts with the expected file shape: {detail}"),
+            Some(json!({ "path": path, "detail": detail })),
+        ),
+        InstallerError::InvalidTargetPath { path, reason } => (
+            format!("Target path `{path}` is invalid ({})", reason.code()),
+            Some(json!({ "path": path, "reason": reason.code() })),
+        ),
+        InstallerError::VerificationFailed {
+            path,
+            expected,
+            actual,
+        } => (
+            format!("Target `{path}` did not match after commit"),
+            Some(json!({
+                "path": path,
+                "expected": expected,
+                "actual": actual,
+            })),
+        ),
+        InstallerError::PackageChanged => {
+            ("Package file changed between validation and staging".to_string(), None)
+        }
+        InstallerError::TransactionRollback {
+            txid,
+            source,
+            errors,
+        } => (
+            format!("Transaction {txid} failed and rollback was incomplete"),
+            Some(json!({
+                "txid": txid,
+                "sourceCode": source.code(),
+                "errors": errors,
+            })),
+        ),
+    };
+    SerializedError::new(error.code(), error.spec_ref(), message).with_details(details)
+}
+
+/// RExtCore as returned by the scan command (spec §9.1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RextCoreView {
+    /// `installed` or `broken`.
+    pub status: String,
+    /// Manifest name, when the manifest parsed.
+    pub name: Option<String>,
+    /// Manifest version, when the manifest parsed.
+    pub version: Option<String>,
+    /// `rextcoreCompatVersion`, when the manifest parsed.
+    pub rextcore_compat_version: Option<String>,
+    /// Why the core is broken; empty when installed.
+    pub broken_reasons: Vec<SerializedError>,
+}
+
+/// One installed sub-plugin as returned by the scan command (spec §9.1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledPluginView {
+    /// Plugin ID (install directory name).
+    pub name: String,
+    /// Manifest version, when the manifest parsed.
+    pub version: Option<String>,
+    /// `enabled`, `installed` or `broken`.
+    pub status: String,
+    /// 1-based position in `plugins.yaml`, when enabled.
+    pub order: Option<usize>,
+    /// Why the plugin is broken; empty when not broken.
+    pub broken_reasons: Vec<SerializedError>,
+}
+
+/// One installable Workshop package (spec §9.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AvailablePackageView {
+    /// Manifest `name`.
+    pub name: String,
+    /// Manifest `version`.
+    pub version: String,
+    /// Manifest `rextcoreCompatVersion`.
+    pub rextcore_compat_version: String,
+    /// Whether the installed RExtCore satisfies `rextcoreCompatVersion`.
+    pub compatible: bool,
+    /// An installed item with the same name has a lower version.
+    pub needs_update: bool,
+    /// Package file on disk.
+    pub path: String,
+    /// Manifest `entryDll`.
+    pub entry_dll: String,
+}
+
+/// One Workshop package rejected by protocol validation (spec §9.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IncompatiblePackageView {
+    /// Package file name, or the full path when the name is unavailable.
+    pub name: String,
+    /// Package file on disk.
+    pub path: String,
+    /// Structured validation failure.
+    pub error: SerializedError,
+}
+
+/// Complete read-only view returned by `rext_scan` (spec §9.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanView {
+    /// RExtCore state; `None` when not installed.
+    pub core: Option<RextCoreView>,
+    /// Installed sub-plugins, sorted case insensitively by name.
+    pub plugins: Vec<InstalledPluginView>,
+    /// Effective `plugins.yaml` order (ghosts filtered out).
+    pub enabled: Vec<String>,
+    /// Installable plugin packages from the Workshop directory.
+    pub available: Vec<AvailablePackageView>,
+    /// Workshop packages that failed protocol validation.
+    pub incompatible: Vec<IncompatiblePackageView>,
+    /// Fail-soft findings from installed-state scanning.
+    pub warnings: Vec<SerializedError>,
+}
+
+/// Successful install report (spec §9.8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallReportView {
+    /// Plugin `name`.
+    pub name: String,
+    /// Installed product version.
+    pub version: String,
+    /// `installed`, or `enabled` when a reinstall kept an existing entry.
+    pub status: String,
+    /// Transaction id.
+    pub txid: String,
+    /// Installed code directory.
+    pub installed_dir: String,
+    /// Native template directory for this version (spec §9.13).
+    pub defaults_dir: String,
+    /// Log directory (spec §9.8 step 7).
+    pub logs_dir: String,
+    /// Configuration targets copied on first install.
+    pub config_installed: Vec<String>,
+    /// Configuration targets preserved because they existed.
+    pub config_preserved: Vec<String>,
+    /// Backup directory when anything was backed up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_dir: Option<String>,
+}
+
+/// Successful install result, including the optional enable step (spec §9.8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallView {
+    /// Completed install transaction.
+    pub install: InstallReportView,
+    /// Completed enable step for "install and enable".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enable: Option<EnableReportView>,
+}
+
+/// Successful enable report (spec §9.9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnableReportView {
+    /// Plugin name, using the installed directory casing.
+    pub name: String,
+    /// Derived state (`enabled`).
+    pub status: String,
+    /// Effective `plugins.yaml` order after the action.
+    pub enabled: Vec<String>,
+    /// Whether `plugins.yaml` was rewritten.
+    pub changed: bool,
+}
+
+/// Successful disable report (spec §9.10).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisableReportView {
+    /// Plugin name, using the installed directory casing.
+    pub name: String,
+    /// Derived state (`installed` means disabled but still on disk).
+    pub status: String,
+    /// Effective `plugins.yaml` order after the action.
+    pub enabled: Vec<String>,
+    /// Enabled dependents removed by `cascade = true`.
+    pub cascaded: Vec<String>,
+    /// Removal order: cascaded dependents first, then the requested plugin.
+    pub removed: Vec<String>,
+    /// Whether `plugins.yaml` was rewritten.
+    pub changed: bool,
+}
+
+/// Successful uninstall report (spec §9.12).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UninstallReportView {
+    /// Plugin name, using the installed directory casing.
+    pub name: String,
+    /// Removed code directory.
+    pub removed_plugin_dir: String,
+    /// Removed configuration directory, when `removeConfig` was requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed_config_dir: Option<String>,
+    /// Configuration directory kept by default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retained_config_dir: Option<String>,
+    /// Removed native template directory (spec §9.12 step 6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed_defaults_dir: Option<String>,
+    /// Transaction id.
+    pub txid: String,
+    /// Backup directory when anything was backed up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_dir: Option<String>,
+}
+
+impl From<InstallReport> for InstallReportView {
+    fn from(report: InstallReport) -> Self {
+        Self {
+            name: report.name,
+            version: report.version.to_string(),
+            status: plugin_status_label(report.status).to_string(),
+            txid: report.txid,
+            installed_dir: report.installed_dir.display().to_string(),
+            defaults_dir: report.defaults_dir.display().to_string(),
+            logs_dir: report.logs_dir.display().to_string(),
+            config_installed: report.config_installed,
+            config_preserved: report.config_preserved,
+            backup_dir: report.backup_dir.map(|path| path.display().to_string()),
+        }
+    }
+}
+
+impl From<EnableReport> for EnableReportView {
+    fn from(report: EnableReport) -> Self {
+        Self {
+            name: report.name,
+            status: plugin_status_label(report.status).to_string(),
+            enabled: report.enabled,
+            changed: report.changed,
+        }
+    }
+}
+
+impl From<DisableReport> for DisableReportView {
+    fn from(report: DisableReport) -> Self {
+        Self {
+            name: report.name,
+            status: plugin_status_label(report.status).to_string(),
+            enabled: report.enabled,
+            cascaded: report.cascaded,
+            removed: report.removed,
+            changed: report.changed,
+        }
+    }
+}
+
+impl From<UninstallReport> for UninstallReportView {
+    fn from(report: UninstallReport) -> Self {
+        Self {
+            name: report.name,
+            removed_plugin_dir: report.removed_plugin_dir.display().to_string(),
+            removed_config_dir: report
+                .removed_config_dir
+                .map(|path| path.display().to_string()),
+            retained_config_dir: report
+                .retained_config_dir
+                .map(|path| path.display().to_string()),
+            removed_defaults_dir: report
+                .removed_defaults_dir
+                .map(|path| path.display().to_string()),
+            txid: report.txid,
+            backup_dir: report.backup_dir.map(|path| path.display().to_string()),
+        }
+    }
+}
+
+/// Hard deadline for the game process probe (spec §9.2 step 7). A probe that
+/// does not finish in time is fail-closed: the mutation command is blocked.
+#[cfg(not(test))]
+const GAME_CHECK_TIMEOUT: Duration = Duration::from_secs(3);
+/// Poll interval for `Child::try_wait`.
+const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+/// Test override for the real process probe.
+#[cfg(test)]
+static TEST_GAME_RUNNING: AtomicBool = AtomicBool::new(false);
+/// Serializes tests that flip [`TEST_GAME_RUNNING`].
+#[cfg(test)]
+static TEST_GAME_STATE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Whether a platform can probe for the game process (spec §9.2 step 7).
+///
+/// Kept independent of `cfg` so the platform decision is testable on every
+/// host; only Windows can run `tasklist` against `rwr_game.exe`.
+fn platform_supports_game_process_detection(platform: &str) -> bool {
+    platform.eq_ignore_ascii_case("windows")
+}
+
+/// Whether `rwr_game.exe` is currently running (spec §9.2 step 7).
+///
+/// Only the Tauri command wrappers call this. The command cores take the flag
+/// as an argument so tests can inject the state; unit tests also override the
+/// detection itself here to regression-test the public wrappers.
+#[cfg(test)]
+fn detect_game_running() -> Result<bool, SerializedError> {
+    Ok(TEST_GAME_RUNNING.load(Ordering::SeqCst))
+}
+
+/// Whether `rwr_game.exe` is currently running (spec §9.2 step 7).
+#[cfg(not(test))]
+fn detect_game_running() -> Result<bool, SerializedError> {
+    if !platform_supports_game_process_detection(std::env::consts::OS) {
+        return Err(SerializedError::new(
+            "rext.game_check_unsupported",
+            "§9.2",
+            format!(
+                "game process detection is not supported on {}",
+                std::env::consts::OS
+            ),
+        ));
+    }
+    let mut command = Command::new("tasklist");
+    command.args(["/FI", "IMAGENAME eq rwr_game.exe", "/FO", "CSV", "/NH"]);
+    let output = run_process_with_timeout(&mut command, GAME_CHECK_TIMEOUT)?;
+    if !output.status.success() {
+        return Err(game_check_failed(format!(
+            "tasklist exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(tasklist_reports_game(&String::from_utf8_lossy(
+        &output.stdout,
+    )))
+}
+
+/// Run one process with a hard deadline.
+///
+/// Polls `try_wait` instead of blocking in `output()`, so a hung `tasklist`
+/// cannot stall a mutation command. On timeout (or a wait failure) the child is
+/// killed and reaped, and a fail-closed `rext.game_check_failed` is returned.
+fn run_process_with_timeout(
+    command: &mut Command,
+    timeout: Duration,
+) -> Result<Output, SerializedError> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| game_check_failed(format!("failed to start `{program}`: {error}")))?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                return child.wait_with_output().map_err(|error| {
+                    game_check_failed(format!("failed to read `{program}` output: {error}"))
+                });
+            }
+            Ok(None) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(game_check_failed(format!(
+                        "`{program}` did not finish within {} ms",
+                        timeout.as_millis()
+                    )));
+                }
+                thread::sleep((deadline - now).min(PROCESS_POLL_INTERVAL));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(game_check_failed(format!(
+                    "failed to wait for `{program}`: {error}"
+                )));
+            }
+        }
+    }
+}
+
+fn game_check_failed(message: impl Into<String>) -> SerializedError {
+    SerializedError::new("rext.game_check_failed", "§9.2", message)
+}
+
+/// Return the first field of one `tasklist` output line.
+///
+/// Handles quoted CSV fields (including embedded commas and doubled quotes),
+/// unquoted CSV fields and the default table output. Unterminated quotes yield
+/// `None` rather than a partial match.
+fn first_process_field(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        let mut value = String::new();
+        let mut characters = rest.chars();
+        while let Some(character) = characters.next() {
+            if character == '"' {
+                if characters.as_str().starts_with('"') {
+                    value.push('"');
+                    characters.next();
+                } else {
+                    return Some(value);
+                }
+            } else {
+                value.push(character);
+            }
+        }
+        None
+    } else {
+        Some(
+            trimmed
+                .split(|character: char| character == ',' || character.is_whitespace())
+                .next()
+                .unwrap_or("")
+                .to_string(),
+        )
+    }
+}
+
+/// Parse `tasklist` output for the game image name.
+///
+/// Only an exact first-column match of `rwr_game.exe` (case insensitive) counts,
+/// so a comma inside another image name never produces a false positive.
+fn tasklist_reports_game(output: &str) -> bool {
+    output.lines().any(|line| {
+        first_process_field(line).is_some_and(|field| field.eq_ignore_ascii_case("rwr_game.exe"))
+    })
+}
+
+/// Block a mutating command while the game is running (spec §9.2 step 7).
+fn ensure_game_not_running(game_running: bool) -> Result<(), SerializedError> {
+    if game_running {
+        Err(SerializedError::game_running())
+    } else {
+        Ok(())
+    }
+}
+
+/// Validate and normalize the configured game directory (spec §9.2).
+///
+/// An empty value (after trimming) uses the shared `game_dir_missing`
+/// semantics. A relative value is rejected instead of being resolved against
+/// the process working directory; UNC paths are absolute and therefore
+/// accepted.
+fn ensure_game_dir_configured(
+    game_dir: &Path,
+    missing_code: &'static str,
+) -> Result<PathBuf, SerializedError> {
+    let raw = game_dir.to_string_lossy();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(SerializedError::new(
+            missing_code,
+            "§9.2",
+            "game directory is not configured",
+        ));
+    }
+    let normalized = PathBuf::from(trimmed);
+    if !normalized.is_absolute() {
+        return Err(SerializedError::new(
+            "rext.game_dir_invalid",
+            "§9.2",
+            "game directory must be an absolute path",
+        ));
+    }
+    Ok(normalized)
+}
+
+fn core_status_label(status: CoreStatus) -> &'static str {
+    match status {
+        CoreStatus::Installed => "installed",
+        CoreStatus::Broken => "broken",
+    }
+}
+
+fn plugin_status_label(status: PluginStatus) -> &'static str {
+    match status {
+        PluginStatus::Enabled => "enabled",
+        PluginStatus::Installed => "installed",
+        PluginStatus::Broken => "broken",
+    }
+}
+
+fn broken_reason_view(reason: &BrokenReason) -> SerializedError {
+    let (message, details) = match reason {
+        BrokenReason::ManifestMissing => ("manifest.yaml is missing".to_string(), None),
+        BrokenReason::ManifestUnreadable { message } => {
+            (format!("manifest.yaml could not be read: {message}"), None)
+        }
+        BrokenReason::ManifestInvalid(source) => (
+            format!("manifest.yaml is invalid ({})", source.code()),
+            Some(json!({ "reason": source.code() })),
+        ),
+        BrokenReason::EntryDllMissing { entry_dll } => (
+            format!("Entry DLL `{entry_dll}` is missing"),
+            Some(json!({ "entryDll": entry_dll })),
+        ),
+        BrokenReason::NameMismatch {
+            directory,
+            manifest_name,
+        } => (
+            format!("Directory `{directory}` does not match manifest name `{manifest_name}`"),
+            Some(json!({ "directory": directory, "manifestName": manifest_name })),
+        ),
+        BrokenReason::KindMismatch { expected, actual } => (
+            format!(
+                "Manifest kind `{}` does not match install location `{}`",
+                actual.as_str(),
+                expected.as_str()
+            ),
+            Some(json!({
+                "expected": expected.as_str(),
+                "actual": actual.as_str(),
+            })),
+        ),
+        BrokenReason::CoreIdentityMismatch { name, entry_dll } => (
+            format!("RExtCore manifest identity is invalid: `{name}` / `{entry_dll}`"),
+            Some(json!({ "name": name, "entryDll": entry_dll })),
+        ),
+        BrokenReason::DirectoryExpected { path } => (
+            format!("`{path}` is not a directory"),
+            Some(json!({ "path": path })),
+        ),
+        BrokenReason::SymlinkedDirectory { path } => (
+            format!("`{path}` is a symbolic link and was not followed"),
+            Some(json!({ "path": path })),
+        ),
+        BrokenReason::InvalidDirectoryName { directory, reason } => (
+            format!(
+                "Directory name `{directory}` is invalid ({})",
+                reason.code()
+            ),
+            Some(json!({ "directory": directory, "reason": reason.code() })),
+        ),
+    };
+    SerializedError::new(reason.code(), reason.spec_ref(), message).with_details(details)
+}
+
+fn warning_view(warning: &ScanWarning) -> SerializedError {
+    let (message, details) = match warning {
+        ScanWarning::EnabledGhost { name } => (
+            format!("plugins.yaml lists `{name}`, which is not installed"),
+            Some(json!({ "name": name })),
+        ),
+        ScanWarning::SubPluginsNotDirectory { path } => (
+            format!("`{path}` is not a directory; no plugins are installed"),
+            Some(json!({ "path": path })),
+        ),
+        ScanWarning::SubPluginsSymlinked { path } => (
+            format!("`{path}` is a symbolic link; no plugins are installed"),
+            Some(json!({ "path": path })),
+        ),
+    };
+    SerializedError::new(warning.code(), warning.spec_ref(), message).with_details(details)
+}
+
+fn installed_core_compat(installed: &InstalledView) -> Option<StrictVersion> {
+    installed
+        .core
+        .as_ref()?
+        .manifest
+        .as_ref()
+        .map(|manifest| manifest.rextcore_compat_version)
+}
+
+fn core_view(core: &CoreView) -> RextCoreView {
+    RextCoreView {
+        status: core_status_label(core.status).to_string(),
+        name: core.manifest.as_ref().map(|manifest| manifest.name.clone()),
+        version: core
+            .manifest
+            .as_ref()
+            .map(|manifest| manifest.version.to_string()),
+        rextcore_compat_version: core
+            .manifest
+            .as_ref()
+            .map(|manifest| manifest.rextcore_compat_version.to_string()),
+        broken_reasons: core.broken_reasons.iter().map(broken_reason_view).collect(),
+    }
+}
+
+fn installed_plugin_view(plugin: &InstalledPlugin, enabled: &[String]) -> InstalledPluginView {
+    let order = enabled
+        .iter()
+        .position(|entry| names_conflict(entry, &plugin.name))
+        .map(|index| index + 1);
+    InstalledPluginView {
+        name: plugin.name.clone(),
+        version: plugin.version().map(|version| version.to_string()),
+        status: plugin_status_label(plugin.status).to_string(),
+        order,
+        broken_reasons: plugin
+            .broken_reasons
+            .iter()
+            .map(broken_reason_view)
+            .collect(),
+    }
+}
+
+fn scan_view(report: &ScanReport) -> ScanView {
+    let core_compat = installed_core_compat(&report.installed);
+    let mut available = Vec::new();
+    let mut incompatible = Vec::new();
+    for package in &report.workshop.packages {
+        match package {
+            WorkshopPackage::Available(package) if package.kind == ManifestKind::Plugin => {
+                available.push(AvailablePackageView {
+                    name: package.name.clone(),
+                    version: package.version.to_string(),
+                    rextcore_compat_version: package.rextcore_compat_version.to_string(),
+                    compatible: core_compat.is_some_and(|core| {
+                        is_core_compatible(core, package.rextcore_compat_version)
+                    }),
+                    needs_update: package.needs_update,
+                    path: package.path.display().to_string(),
+                    entry_dll: package.entry_dll.clone(),
+                });
+            }
+            // RExtCore installation is outside CP5; core packages stay in the
+            // raw Workshop scan but are not sub-plugin view entries.
+            WorkshopPackage::Available(_) => {}
+            WorkshopPackage::Incompatible(package) => {
+                incompatible.push(IncompatiblePackageView {
+                    name: package
+                        .path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| package.path.display().to_string()),
+                    path: package.path.display().to_string(),
+                    error: SerializedError::from(package.error.clone()),
+                });
+            }
+        }
+    }
+    ScanView {
+        core: report.installed.core.as_ref().map(core_view),
+        plugins: report
+            .installed
+            .plugins
+            .iter()
+            .map(|plugin| installed_plugin_view(plugin, &report.installed.enabled))
+            .collect(),
+        enabled: report.installed.enabled.clone(),
+        available,
+        incompatible,
+        warnings: report.installed.warnings.iter().map(warning_view).collect(),
+    }
+}
+
+/// Read-only scan core (spec §9.1 / §9.2). No game-running lock applies.
+///
+/// An empty `game_dir` is "not configured"; an empty `workshop_dir` means no
+/// Workshop scan. A Workshop path that is not a directory is downgraded to a
+/// warning and an empty available list (TASK decision: invalid Workshop
+/// configuration must not fail the installed view).
+fn scan_rext(game_dir: &Path, workshop_dir: Option<&Path>) -> Result<ScanView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "scanner.game_dir_missing")?;
+    let workshop_dir = workshop_dir.filter(|dir| !dir.as_os_str().is_empty());
+    match scan(&game_dir, workshop_dir) {
+        Ok(report) => Ok(scan_view(&report)),
+        Err(error @ ScanError::WorkshopNotDirectory { .. }) => {
+            let warning = SerializedError::from(error);
+            let report = scan(&game_dir, None)?;
+            let mut view = scan_view(&report);
+            view.warnings.push(warning);
+            Ok(view)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Install core (spec §9.8); the caller supplies the game-running flag.
+fn install_rext(
+    game_dir: &Path,
+    package_path: &Path,
+    enable: bool,
+    game_running: bool,
+) -> Result<InstallView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
+    ensure_game_not_running(game_running)?;
+    if enable {
+        let InstallAndEnableReport { install, enable } =
+            install_and_enable_subplugin(&game_dir, package_path)?;
+        Ok(InstallView {
+            install: install.into(),
+            enable: Some(enable.into()),
+        })
+    } else {
+        Ok(InstallView {
+            install: install_subplugin(&game_dir, package_path)?.into(),
+            enable: None,
+        })
+    }
+}
+
+/// Enable core (spec §9.9); the caller supplies the game-running flag.
+///
+/// Enabling an already enabled plugin is an idempotent no-op: the command
+/// returns `changed = false` without touching `plugins.yaml` (UI switches).
+fn enable_rext(
+    game_dir: &Path,
+    name: &str,
+    game_running: bool,
+) -> Result<EnableReportView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
+    ensure_game_not_running(game_running)?;
+    let view = read_installed_view(&game_dir)?;
+    if let Some(plugin) = view.plugin(name) {
+        if plugin.status == PluginStatus::Enabled {
+            return Ok(EnableReportView {
+                name: plugin.name.clone(),
+                status: plugin_status_label(plugin.status).to_string(),
+                enabled: view.enabled.clone(),
+                changed: false,
+            });
+        }
+    }
+    Ok(enable_subplugin(&game_dir, name)?.into())
+}
+
+/// Disable core (spec §9.10); the caller supplies the game-running flag.
+///
+/// Disabling an already disabled plugin is an idempotent no-op for any
+/// `cascade` value: `changed = false` and no file is touched.
+fn disable_rext(
+    game_dir: &Path,
+    name: &str,
+    cascade: bool,
+    game_running: bool,
+) -> Result<DisableReportView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
+    ensure_game_not_running(game_running)?;
+    let view = read_installed_view(&game_dir)?;
+    if let Some(plugin) = view.plugin(name) {
+        let is_enabled = view
+            .enabled
+            .iter()
+            .any(|entry| names_conflict(entry, &plugin.name));
+        if !is_enabled {
+            return Ok(DisableReportView {
+                name: plugin.name.clone(),
+                status: plugin_status_label(plugin.status).to_string(),
+                enabled: view.enabled.clone(),
+                cascaded: Vec::new(),
+                removed: Vec::new(),
+                changed: false,
+            });
+        }
+    }
+    Ok(disable_subplugin(&game_dir, name, cascade)?.into())
+}
+
+/// Uninstall core (spec §9.12); the caller supplies the game-running flag.
+fn uninstall_rext(
+    game_dir: &Path,
+    name: &str,
+    remove_config: bool,
+    game_running: bool,
+) -> Result<UninstallReportView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
+    ensure_game_not_running(game_running)?;
+    Ok(uninstall_subplugin(&game_dir, name, remove_config)?.into())
+}
+
+/// Scan RExt state in one game directory (read only; spec §9.1 / §9.2).
+///
+/// Read-only command: it deliberately has no game-running check. When
+/// `workshop_dir` is absent or invalid as a scan input, no available packages
+/// are returned.
+#[tauri::command]
+pub fn rext_scan(
+    game_dir: String,
+    workshop_dir: Option<String>,
+) -> Result<ScanView, SerializedError> {
+    scan_rext(Path::new(&game_dir), workshop_dir.as_deref().map(Path::new))
+}
+
+/// Install one `.rextpkg` sub-plugin, optionally enabling it after the install
+/// transaction committed (spec §9.8).
+#[tauri::command]
+pub fn rext_install(
+    game_dir: String,
+    package_path: String,
+    enable: bool,
+) -> Result<InstallView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
+    let game_running = detect_game_running()?;
+    install_rext(&game_dir, Path::new(&package_path), enable, game_running)
+}
+
+/// Enable one installed sub-plugin (spec §9.9).
+#[tauri::command]
+pub fn rext_enable(game_dir: String, name: String) -> Result<EnableReportView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
+    let game_running = detect_game_running()?;
+    enable_rext(&game_dir, &name, game_running)
+}
+
+/// Disable one sub-plugin, optionally cascading to enabled dependents
+/// (spec §9.10).
+#[tauri::command]
+pub fn rext_disable(
+    game_dir: String,
+    name: String,
+    cascade: bool,
+) -> Result<DisableReportView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
+    let game_running = detect_game_running()?;
+    disable_rext(&game_dir, &name, cascade, game_running)
+}
+
+/// Uninstall one disabled sub-plugin, optionally removing its user
+/// configuration (spec §9.12).
+#[tauri::command]
+pub fn rext_uninstall(
+    game_dir: String,
+    name: String,
+    remove_config: bool,
+) -> Result<UninstallReportView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
+    let game_running = detect_game_running()?;
+    uninstall_rext(&game_dir, &name, remove_config, game_running)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rext::state::{read_plugins_yaml, write_plugins_yaml};
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::io::Write;
+    use tempfile::TempDir;
+
+    const SHA_EXE: &str = "303fdba4cf6e61075eb8d6a7a1f835eea995d25b37a265bfb6a17465b53d8fec";
+    const DLL: &[u8] = b"MZ\x90\x00 synthetic command layer payload";
+    const CONFIG: &[u8] = b"# default config\nkey: default\n";
+
+    /// All writes happen inside a `std::env::temp_dir()` sandbox.
+    fn sandbox() -> TempDir {
+        let dir = tempfile::tempdir().expect("temp dir");
+        assert!(
+            dir.path().starts_with(std::env::temp_dir()),
+            "test sandbox escaped temp_dir: {:?}",
+            dir.path()
+        );
+        dir
+    }
+
+    fn write(path: &Path, bytes: &[u8]) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("create parent");
+        }
+        fs::write(path, bytes).expect("write fixture");
+    }
+
+    fn sha_hex(bytes: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(bytes);
+        hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    fn game_sandbox() -> (TempDir, PathBuf) {
+        let dir = sandbox();
+        let game = dir.path().join("game");
+        fs::create_dir_all(&game).expect("game dir");
+        (dir, game)
+    }
+
+    fn core_manifest(version: &str, compat: &str) -> String {
+        let sha = sha_hex(b"MZ-core");
+        format!(
+            "schemaVersion: 1\n\
+             kind: core\n\
+             name: RExtCore\n\
+             version: {version}\n\
+             rextcoreCompatVersion: {compat}\n\
+             entryDll: RExtCore.dll\n\
+             originalInfo:\n\
+             \x20 rwr_game.exe:\n\
+             \x20   originalExeSha256: {SHA_EXE}\n\
+             files:\n\
+             \x20 plugin:\n\
+             \x20 - path: payload/plugin/RExtCore.dll\n\
+             \x20   target: RExtPlugins/RExtCore/RExtCore.dll\n\
+             \x20   sha256: {sha}\n\
+             \x20 gameFiles: []\n\
+             \x20 config: []\n"
+        )
+    }
+
+    fn install_core(game: &Path) {
+        let core = game.join("RExtPlugins/RExtCore");
+        write(
+            &core.join("manifest.yaml"),
+            core_manifest("1.2.2", "1.0.0").as_bytes(),
+        );
+        write(&core.join("RExtCore.dll"), b"MZ-core");
+    }
+
+    fn installed_plugin_manifest(
+        name: &str,
+        version: &str,
+        dependencies: &[(String, String)],
+    ) -> String {
+        let sha = sha_hex(b"MZ");
+        let mut text = format!(
+            "schemaVersion: 1\n\
+             kind: plugin\n\
+             name: {name}\n\
+             version: {version}\n\
+             rextcoreCompatVersion: 1.0.0\n\
+             entryDll: {name}.dll\n\
+             originalInfo:\n\
+             \x20 rwr_game.exe:\n\
+             \x20   originalExeSha256: {SHA_EXE}\n"
+        );
+        if !dependencies.is_empty() {
+            text.push_str("dependencies:\n");
+            for (dependency, range) in dependencies {
+                text.push_str(&format!("  {dependency}: '{range}'\n"));
+            }
+        }
+        text.push_str(&format!(
+            "files:\n\
+             \x20 plugin:\n\
+             \x20 - path: payload/plugin/{name}.dll\n\
+             \x20   target: RExtPlugins/SubPlugins/{name}/{name}.dll\n\
+             \x20   sha256: {sha}\n\
+             \x20 gameFiles: []\n\
+             \x20 config: []\n"
+        ));
+        text
+    }
+
+    fn install_fixture_plugin(
+        game: &Path,
+        name: &str,
+        version: &str,
+        dependencies: &[(String, String)],
+    ) {
+        let dir = plugin_dir(game, name);
+        write(
+            &dir.join("manifest.yaml"),
+            installed_plugin_manifest(name, version, dependencies).as_bytes(),
+        );
+        write(&dir.join(format!("{name}.dll")), b"MZ");
+    }
+
+    struct PackageSpec {
+        name: String,
+        version: String,
+        dll: Vec<u8>,
+        config: Option<(String, Vec<u8>)>,
+    }
+
+    impl PackageSpec {
+        fn plugin(name: &str, version: &str) -> Self {
+            Self {
+                name: name.to_string(),
+                version: version.to_string(),
+                dll: DLL.to_vec(),
+                config: None,
+            }
+        }
+
+        fn with_config(mut self, file: &str, bytes: &[u8]) -> Self {
+            self.config = Some((file.to_string(), bytes.to_vec()));
+            self
+        }
+
+        fn manifest_yaml(&self) -> String {
+            let dll_sha = sha_hex(&self.dll);
+            let name = &self.name;
+            let mut text = format!(
+                "schemaVersion: 1\n\
+                 kind: plugin\n\
+                 name: {name}\n\
+                 version: {version}\n\
+                 rextcoreCompatVersion: 1.0.0\n\
+                 entryDll: {name}.dll\n\
+                 originalInfo:\n\
+                 \x20 rwr_game.exe:\n\
+                 \x20   originalExeSha256: {SHA_EXE}\n\
+                 files:\n\
+                 \x20 plugin:\n\
+                 \x20 - path: payload/plugin/{name}.dll\n\
+                 \x20   target: RExtPlugins/SubPlugins/{name}/{name}.dll\n\
+                 \x20   sha256: {dll_sha}\n",
+                version = self.version,
+            );
+            match &self.config {
+                Some((file, bytes)) => text.push_str(&format!(
+                    "  config:\n\
+                     \x20 - path: payload/config/{file}\n\
+                     \x20   target: RExtPlugins/Configs/{name}/{file}\n\
+                     \x20   sha256: {sha}\n\
+                     \x20 gameFiles: []\n",
+                    sha = sha_hex(bytes),
+                )),
+                None => text.push_str("  gameFiles: []\n  config: []\n"),
+            }
+            text
+        }
+
+        fn zip_entries(&self) -> Vec<(String, Vec<u8>)> {
+            let mut entries = vec![
+                (
+                    "manifest.yaml".to_string(),
+                    self.manifest_yaml().into_bytes(),
+                ),
+                (
+                    format!("payload/plugin/{}.dll", self.name),
+                    self.dll.clone(),
+                ),
+            ];
+            if let Some((file, bytes)) = &self.config {
+                entries.push((format!("payload/config/{file}"), bytes.clone()));
+            }
+            entries
+        }
+    }
+
+    fn write_package(path: &Path, spec: &PackageSpec) {
+        let file = fs::File::create(path).expect("create package");
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, bytes) in spec.zip_entries() {
+            zip.start_file(name, options).expect("zip entry");
+            zip.write_all(&bytes).expect("write zip entry");
+        }
+        zip.finish().expect("finish zip");
+    }
+
+    fn package_path(sandbox: &Path, spec: &PackageSpec) -> PathBuf {
+        let path = sandbox.join(format!("{}-{}.rextpkg", spec.name, spec.version));
+        write_package(&path, spec);
+        path
+    }
+
+    fn plugin_dir(game: &Path, name: &str) -> PathBuf {
+        game.join(format!("RExtPlugins/SubPlugins/{name}"))
+    }
+
+    fn config_dir(game: &Path, name: &str) -> PathBuf {
+        game.join(format!("RExtPlugins/Configs/{name}"))
+    }
+
+    fn defaults_dir(game: &Path, name: &str) -> PathBuf {
+        game.join(format!("RExtPlugins/.rext-manager/defaults/{name}"))
+    }
+
+    fn plugins_yaml_path(game: &Path) -> PathBuf {
+        game.join("RExtPlugins/plugins.yaml")
+    }
+
+    fn assert_file(path: &Path, expected: &[u8]) {
+        assert_eq!(
+            fs::read(path).expect("read fixture"),
+            expected,
+            "unexpected content at {}",
+            path.display()
+        );
+    }
+
+    fn assert_absent(path: &Path) {
+        assert!(!path.exists(), "unexpected path {}", path.display());
+    }
+
+    /// Full game-directory snapshot (paths plus file hashes), including the
+    /// manager directory so the lock test detects any side effect.
+    fn snapshot(root: &Path) -> BTreeMap<String, Option<String>> {
+        fn walk(root: &Path, current: &Path, entries: &mut BTreeMap<String, Option<String>>) {
+            let Ok(dir) = fs::read_dir(current) else {
+                return;
+            };
+            for entry in dir.flatten() {
+                let path = entry.path();
+                let relative = path
+                    .strip_prefix(root)
+                    .expect("walk below root")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                match fs::symlink_metadata(&path) {
+                    Ok(metadata) if metadata.is_dir() => {
+                        entries.insert(format!("{relative}/"), None);
+                        walk(root, &path, entries);
+                    }
+                    Ok(_) => {
+                        entries.insert(
+                            relative,
+                            Some(sha_hex(&fs::read(&path).unwrap_or_default())),
+                        );
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+        let mut entries = BTreeMap::new();
+        walk(root, root, &mut entries);
+        entries
+    }
+
+    /// Test-only override for the real `tasklist` probe. The lock serializes
+    /// tests that flip the switch; `Drop` always restores "not running".
+    struct GameRunningGuard {
+        _lock: MutexGuard<'static, ()>,
+    }
+
+    impl GameRunningGuard {
+        fn enter(running: bool) -> Self {
+            let lock = TEST_GAME_STATE_LOCK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            TEST_GAME_RUNNING.store(running, Ordering::SeqCst);
+            Self { _lock: lock }
+        }
+    }
+
+    impl Drop for GameRunningGuard {
+        fn drop(&mut self) {
+            TEST_GAME_RUNNING.store(false, Ordering::SeqCst);
+        }
+    }
+
+    fn assert_view_round_trip<T>(view: &T, keys: &[&str])
+    where
+        T: Serialize + serde::de::DeserializeOwned + std::fmt::Debug + PartialEq,
+    {
+        let json = serde_json::to_value(view).expect("serialize view");
+        for key in keys {
+            assert!(json.get(*key).is_some(), "missing camelCase key {key}");
+        }
+        let parsed: T = serde_json::from_value(json).expect("deserialize view");
+        assert_eq!(&parsed, view);
+    }
+
+    #[cfg(target_os = "windows")]
+    fn long_running_command() -> Command {
+        let mut command = Command::new("ping");
+        command.args(["-n", "30", "127.0.0.1"]);
+        command
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn long_running_command() -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 30"]);
+        command
+    }
+
+    #[test]
+    fn rext_game_running_blocks_every_mutation_without_side_effects() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &["Alpha".to_string(), "Beta".to_string()],
+        )
+        .expect("plugins.yaml");
+        let package = package_path(dir.path(), &PackageSpec::plugin("Gamma", "1.0.0"));
+        let before = snapshot(&game);
+
+        let attempts: Vec<(&str, Result<(), SerializedError>)> = vec![
+            (
+                "install",
+                install_rext(&game, &package, false, true).map(|_| ()),
+            ),
+            (
+                "install and enable",
+                install_rext(&game, &package, true, true).map(|_| ()),
+            ),
+            ("enable", enable_rext(&game, "Beta", true).map(|_| ())),
+            (
+                "disable",
+                disable_rext(&game, "Alpha", false, true).map(|_| ()),
+            ),
+            (
+                "cascade disable",
+                disable_rext(&game, "Alpha", true, true).map(|_| ()),
+            ),
+            (
+                "uninstall",
+                uninstall_rext(&game, "Beta", false, true).map(|_| ()),
+            ),
+        ];
+
+        for (label, attempt) in attempts {
+            let error = attempt.expect_err(&format!("{label} must be blocked"));
+            assert_eq!(error.code, "rext.game_running", "{label}");
+            assert_eq!(error.spec_ref, "§9.2", "{label}");
+            assert_eq!(snapshot(&game), before, "{label} changed the game tree");
+        }
+    }
+
+    #[test]
+    fn rext_install_installs_without_enabling() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        let package = package_path(
+            dir.path(),
+            &PackageSpec::plugin("Alpha", "1.0.0").with_config("alpha.yaml", CONFIG),
+        );
+
+        let result = install_rext(&game, &package, false, false).expect("install");
+
+        assert_eq!(result.install.name, "Alpha");
+        assert_eq!(result.install.version, "1.0.0");
+        assert_eq!(result.install.status, "installed");
+        assert!(result.enable.is_none());
+        assert_file(&plugin_dir(&game, "Alpha").join("Alpha.dll"), DLL);
+        assert_file(&config_dir(&game, "Alpha").join("alpha.yaml"), CONFIG);
+        assert_eq!(
+            result.install.config_installed,
+            vec!["RExtPlugins/Configs/Alpha/alpha.yaml".to_string()]
+        );
+        assert_eq!(
+            read_plugins_yaml(&plugins_yaml_path(&game)).expect("plugins.yaml"),
+            Vec::<String>::new()
+        );
+        assert!(
+            crate::rext::installer::manager_dir(&game).is_dir(),
+            "management root must be <game>/RExtPlugins/.rext-manager"
+        );
+
+        let json = serde_json::to_value(&result).expect("serialize install view");
+        assert!(json["install"].get("installedDir").is_some());
+        assert!(json["install"].get("configInstalled").is_some());
+        assert!(json.get("enable").is_none(), "enable step omitted");
+        let round_trip: InstallView =
+            serde_json::from_value(json).expect("deserialize install view");
+        assert_eq!(round_trip, result);
+    }
+
+    #[test]
+    fn rext_install_and_enable_adds_plugin_to_plugins_yaml() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        let package = package_path(dir.path(), &PackageSpec::plugin("Alpha", "1.0.0"));
+
+        let result = install_rext(&game, &package, true, false).expect("install and enable");
+
+        let enable = result.enable.as_ref().expect("enable step");
+        assert_eq!(result.install.name, "Alpha");
+        assert_eq!(enable.name, "Alpha");
+        assert_eq!(enable.status, "enabled");
+        assert_eq!(enable.enabled, vec!["Alpha".to_string()]);
+        assert!(enable.changed);
+        assert_eq!(
+            read_plugins_yaml(&plugins_yaml_path(&game)).expect("plugins.yaml"),
+            vec!["Alpha".to_string()]
+        );
+
+        let json = serde_json::to_value(&result).expect("serialize install view");
+        assert!(json["install"].get("installedDir").is_some());
+        assert!(json["enable"].get("changed").is_some());
+        let round_trip: InstallView =
+            serde_json::from_value(json).expect("deserialize install view");
+        assert_eq!(round_trip, result);
+    }
+
+    #[test]
+    fn rext_enable_appends_to_existing_plugins_yaml() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(&game, "Beta", "1.0.0", &[]);
+        write_plugins_yaml(&plugins_yaml_path(&game), &["Alpha".to_string()])
+            .expect("plugins.yaml");
+
+        let result = enable_rext(&game, "Beta", false).expect("enable");
+
+        assert_eq!(result.name, "Beta");
+        assert_eq!(result.status, "enabled");
+        assert_eq!(
+            result.enabled,
+            vec!["Alpha".to_string(), "Beta".to_string()]
+        );
+        assert!(result.changed);
+        assert_eq!(
+            read_plugins_yaml(&plugins_yaml_path(&game)).expect("plugins.yaml"),
+            vec!["Alpha".to_string(), "Beta".to_string()]
+        );
+
+        let view = scan_rext(&game, None).expect("scan");
+        let alpha = view
+            .plugins
+            .iter()
+            .find(|plugin| plugin.name == "Alpha")
+            .expect("Alpha");
+        let beta = view
+            .plugins
+            .iter()
+            .find(|plugin| plugin.name == "Beta")
+            .expect("Beta");
+        assert_eq!(alpha.order, Some(1));
+        assert_eq!(beta.order, Some(2));
+        assert_view_round_trip(&result, &["name", "status", "enabled", "changed"]);
+    }
+
+    #[test]
+    fn rext_enable_is_idempotent_for_enabled_plugin() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        write_plugins_yaml(&plugins_yaml_path(&game), &["Alpha".to_string()])
+            .expect("plugins.yaml");
+        let yaml = fs::read(plugins_yaml_path(&game)).expect("read plugins.yaml");
+        let before = snapshot(&game);
+
+        let result = enable_rext(&game, "alpha", false).expect("idempotent enable");
+
+        assert_eq!(result.name, "Alpha");
+        assert_eq!(result.status, "enabled");
+        assert_eq!(result.enabled, vec!["Alpha".to_string()]);
+        assert!(!result.changed);
+        assert_eq!(
+            fs::read(plugins_yaml_path(&game)).expect("read plugins.yaml"),
+            yaml
+        );
+        assert_eq!(snapshot(&game), before, "idempotent enable wrote files");
+    }
+
+    #[test]
+    fn rext_disable_is_idempotent_for_disabled_plugin() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(&game, "Beta", "1.0.0", &[]);
+        write_plugins_yaml(&plugins_yaml_path(&game), &["Beta".to_string()]).expect("plugins.yaml");
+        let yaml = fs::read(plugins_yaml_path(&game)).expect("read plugins.yaml");
+        let before = snapshot(&game);
+
+        for cascade in [false, true] {
+            let result = disable_rext(&game, "Alpha", cascade, false).expect("idempotent disable");
+
+            assert_eq!(result.name, "Alpha");
+            assert_eq!(result.status, "installed");
+            assert_eq!(result.enabled, vec!["Beta".to_string()]);
+            assert!(result.cascaded.is_empty());
+            assert!(result.removed.is_empty());
+            assert!(!result.changed);
+            assert_eq!(
+                fs::read(plugins_yaml_path(&game)).expect("read plugins.yaml"),
+                yaml
+            );
+            assert_eq!(snapshot(&game), before, "idempotent disable wrote files");
+        }
+    }
+
+    #[test]
+    fn rext_disable_removes_only_the_requested_plugin() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(&game, "Beta", "1.0.0", &[]);
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &["Alpha".to_string(), "Beta".to_string()],
+        )
+        .expect("plugins.yaml");
+
+        let result = disable_rext(&game, "Alpha", false, false).expect("disable");
+
+        assert_eq!(result.name, "Alpha");
+        assert_eq!(result.status, "installed");
+        assert_eq!(result.enabled, vec!["Beta".to_string()]);
+        assert!(result.cascaded.is_empty());
+        assert_eq!(result.removed, vec!["Alpha".to_string()]);
+        assert!(result.changed);
+        assert_eq!(
+            read_plugins_yaml(&plugins_yaml_path(&game)).expect("plugins.yaml"),
+            vec!["Beta".to_string()]
+        );
+        assert!(plugin_dir(&game, "Alpha").is_dir(), "code must be kept");
+        assert_view_round_trip(
+            &result,
+            &[
+                "name", "status", "enabled", "cascaded", "removed", "changed",
+            ],
+        );
+    }
+
+    #[test]
+    fn rext_disable_cascades_to_enabled_dependents() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &["Alpha".to_string(), "Beta".to_string()],
+        )
+        .expect("plugins.yaml");
+
+        let result = disable_rext(&game, "Alpha", true, false).expect("cascade disable");
+
+        assert_eq!(result.enabled, Vec::<String>::new());
+        assert_eq!(result.cascaded, vec!["Beta".to_string()]);
+        assert_eq!(
+            result.removed,
+            vec!["Beta".to_string(), "Alpha".to_string()]
+        );
+        assert!(result.changed);
+        assert_eq!(
+            read_plugins_yaml(&plugins_yaml_path(&game)).expect("plugins.yaml"),
+            Vec::<String>::new()
+        );
+        assert_view_round_trip(
+            &result,
+            &[
+                "name", "status", "enabled", "cascaded", "removed", "changed",
+            ],
+        );
+    }
+
+    #[test]
+    fn rext_uninstall_keeps_user_config_by_default() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        let package = package_path(
+            dir.path(),
+            &PackageSpec::plugin("Alpha", "1.0.0").with_config("alpha.yaml", CONFIG),
+        );
+        install_rext(&game, &package, false, false).expect("install");
+
+        let result = uninstall_rext(&game, "Alpha", false, false).expect("uninstall");
+
+        assert_eq!(result.name, "Alpha");
+        assert!(result.removed_config_dir.is_none());
+        assert_eq!(
+            result.retained_config_dir.as_deref(),
+            Some(config_dir(&game, "Alpha").display().to_string().as_str())
+        );
+        assert_absent(&plugin_dir(&game, "Alpha"));
+        assert_absent(&defaults_dir(&game, "Alpha"));
+        assert!(result.removed_defaults_dir.is_some());
+        assert_file(&config_dir(&game, "Alpha").join("alpha.yaml"), CONFIG);
+
+        let json = serde_json::to_value(&result).expect("serialize uninstall view");
+        assert!(json.get("removedPluginDir").is_some());
+        assert!(json.get("retainedConfigDir").is_some());
+        assert!(json.get("removedConfigDir").is_none());
+        let round_trip: UninstallReportView =
+            serde_json::from_value(json).expect("deserialize uninstall view");
+        assert_eq!(round_trip, result);
+    }
+
+    #[test]
+    fn rext_uninstall_removes_config_on_request() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        let package = package_path(
+            dir.path(),
+            &PackageSpec::plugin("Alpha", "1.0.0").with_config("alpha.yaml", CONFIG),
+        );
+        install_rext(&game, &package, false, false).expect("install");
+
+        let result = uninstall_rext(&game, "Alpha", true, false).expect("uninstall");
+
+        assert_eq!(
+            result.removed_config_dir.as_deref(),
+            Some(config_dir(&game, "Alpha").display().to_string().as_str())
+        );
+        assert!(result.retained_config_dir.is_none());
+        assert_absent(&plugin_dir(&game, "Alpha"));
+        assert_absent(&config_dir(&game, "Alpha"));
+
+        assert_view_round_trip(
+            &result,
+            &["name", "removedPluginDir", "removedConfigDir", "txid"],
+        );
+    }
+
+    #[test]
+    fn rext_errors_are_serialized_with_code_and_camel_case_spec_ref() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &["Alpha".to_string(), "Beta".to_string()],
+        )
+        .expect("plugins.yaml");
+
+        let error = enable_rext(&game, "Alpha", true).expect_err("game running");
+        let value = serde_json::to_value(&error).expect("serialize error");
+        let object = value.as_object().expect("error object");
+        assert_eq!(
+            object.get("code").and_then(|value| value.as_str()),
+            Some("rext.game_running")
+        );
+        assert_eq!(
+            object.get("specRef").and_then(|value| value.as_str()),
+            Some("§9.2")
+        );
+        assert!(object
+            .get("message")
+            .and_then(|value| value.as_str())
+            .is_some_and(|message| !message.is_empty()));
+        assert!(!object.contains_key("spec_ref"), "camelCase keys only");
+        assert!(
+            !object.contains_key("details"),
+            "the lock error carries no payload"
+        );
+        let round_trip: SerializedError = serde_json::from_value(value).expect("deserialize error");
+        assert_eq!(round_trip, error);
+
+        // Dependency blockers carry structured details for the UI; the message
+        // must not leak Rust enum names or source chains.
+        let error = disable_rext(&game, "Alpha", false, false).expect_err("required by Beta");
+        assert_eq!(error.code, "installer.required_by_enabled");
+        assert_eq!(error.spec_ref, "§9.10");
+        assert!(!error.message.contains("RequiredByEnabled"));
+        let value = serde_json::to_value(&error).expect("serialize details");
+        assert_eq!(value["details"]["name"], "Alpha");
+        assert_eq!(value["details"]["dependents"][0], "Beta");
+        let round_trip: SerializedError =
+            serde_json::from_value(value).expect("deserialize details");
+        assert_eq!(round_trip, error);
+
+        let no_core = game_sandbox();
+        let package = package_path(dir.path(), &PackageSpec::plugin("Gamma", "1.0.0"));
+        let error =
+            install_rext(no_core.1.as_path(), &package, false, false).expect_err("missing core");
+        assert_eq!(error.code, "installer.core_not_installed");
+        assert_eq!(error.spec_ref, "§9.8");
+        assert!(!error.message.contains("CoreNotInstalled"));
+        let value = serde_json::to_value(&error).expect("serialize installer error");
+        assert_eq!(
+            value.get("specRef").and_then(|value| value.as_str()),
+            Some("§9.8")
+        );
+    }
+
+    #[test]
+    fn rext_missing_game_dir_returns_structured_errors() {
+        let dir = sandbox();
+        let missing = dir.path().join("missing-game");
+        let package = package_path(dir.path(), &PackageSpec::plugin("Alpha", "1.0.0"));
+
+        let error = scan_rext(&missing, None).expect_err("scan must fail");
+        assert_eq!(error.code, "scanner.game_dir_missing");
+        assert_eq!(error.spec_ref, "§9.2");
+
+        let attempts = [
+            install_rext(&missing, &package, false, false).map(|_| ()),
+            enable_rext(&missing, "Alpha", false).map(|_| ()),
+            disable_rext(&missing, "Alpha", false, false).map(|_| ()),
+            uninstall_rext(&missing, "Alpha", false, false).map(|_| ()),
+        ];
+        for attempt in attempts {
+            let error = attempt.expect_err("missing game dir must fail");
+            assert_eq!(error.code, "state.game_dir_missing");
+            assert_eq!(error.spec_ref, "§9.2");
+            assert!(error.message.contains("missing-game"));
+        }
+
+        let empty = Path::new("");
+        let error = scan_rext(empty, None).expect_err("empty scan path");
+        assert_eq!(error.code, "scanner.game_dir_missing");
+        assert_eq!(error.spec_ref, "§9.2");
+        assert_eq!(error.message, "game directory is not configured");
+        let error = install_rext(empty, &package, false, false).expect_err("empty install path");
+        assert_eq!(error.code, "state.game_dir_missing");
+        assert_eq!(error.spec_ref, "§9.2");
+        assert_eq!(error.message, "game directory is not configured");
+        let error = enable_rext(empty, "Alpha", false).expect_err("empty enable path");
+        assert_eq!(error.code, "state.game_dir_missing");
+        assert_eq!(error.spec_ref, "§9.2");
+        assert_eq!(error.message, "game directory is not configured");
+
+        // Guard order: an unconfigured directory wins over the running lock.
+        let error = enable_rext(empty, "Alpha", true).expect_err("guard order");
+        assert_eq!(error.code, "state.game_dir_missing");
+
+        let whitespace = Path::new("   ");
+        let error = scan_rext(whitespace, None).expect_err("whitespace scan path");
+        assert_eq!(error.code, "scanner.game_dir_missing");
+
+        let relative = Path::new("relative/game");
+        let error = scan_rext(relative, None).expect_err("relative scan path");
+        assert_eq!(error.code, "rext.game_dir_invalid");
+        assert_eq!(error.spec_ref, "§9.2");
+        let error =
+            install_rext(relative, &package, false, false).expect_err("relative install path");
+        assert_eq!(error.code, "rext.game_dir_invalid");
+        assert_eq!(error.spec_ref, "§9.2");
+
+        #[cfg(target_os = "windows")]
+        assert!(
+            ensure_game_dir_configured(Path::new(r"\\server\share\game"), "state.game_dir_missing")
+                .is_ok(),
+            "UNC paths must be accepted"
+        );
+    }
+
+    #[test]
+    fn rext_scan_merges_installed_and_workshop_views() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(&game, "Beta", "1.0.0", &[]);
+        write_plugins_yaml(&plugins_yaml_path(&game), &["Alpha".to_string()])
+            .expect("plugins.yaml");
+
+        let workshop = dir.path().join("workshop");
+        fs::create_dir_all(&workshop).expect("workshop dir");
+        write_package(
+            &workshop.join("Alpha-1.1.0.rextpkg"),
+            &PackageSpec::plugin("Alpha", "1.1.0"),
+        );
+        write(&workshop.join("Broken.rextpkg"), b"not a zip archive");
+
+        let view = scan_rext(&game, Some(&workshop)).expect("scan");
+
+        let core = view.core.as_ref().expect("core view");
+        assert_eq!(core.status, "installed");
+        assert_eq!(core.name.as_deref(), Some("RExtCore"));
+        assert_eq!(core.version.as_deref(), Some("1.2.2"));
+        assert_eq!(core.rextcore_compat_version.as_deref(), Some("1.0.0"));
+        assert!(core.broken_reasons.is_empty());
+        assert_eq!(view.enabled, vec!["Alpha".to_string()]);
+
+        let alpha = view
+            .plugins
+            .iter()
+            .find(|plugin| plugin.name == "Alpha")
+            .expect("Alpha");
+        assert_eq!(alpha.status, "enabled");
+        assert_eq!(alpha.order, Some(1));
+        assert_eq!(alpha.version.as_deref(), Some("1.0.0"));
+        let beta = view
+            .plugins
+            .iter()
+            .find(|plugin| plugin.name == "Beta")
+            .expect("Beta");
+        assert_eq!(beta.status, "installed");
+        assert_eq!(beta.order, None);
+
+        assert_eq!(view.available.len(), 1);
+        let package = &view.available[0];
+        assert_eq!(package.name, "Alpha");
+        assert_eq!(package.version, "1.1.0");
+        assert_eq!(package.rextcore_compat_version, "1.0.0");
+        assert!(package.compatible);
+        assert!(package.needs_update);
+
+        assert_eq!(view.incompatible.len(), 1);
+        assert_eq!(view.incompatible[0].name, "Broken.rextpkg");
+        assert_eq!(view.incompatible[0].error.code, "package.zip");
+        assert_eq!(view.incompatible[0].error.spec_ref, "§3.2");
+        assert!(view.warnings.is_empty());
+
+        let json = serde_json::to_value(&view).expect("serialize scan view");
+        assert!(json["available"][0].get("rextcoreCompatVersion").is_some());
+        assert!(json["available"][0].get("needsUpdate").is_some());
+        assert!(json["plugins"][0].get("brokenReasons").is_some());
+        let round_trip: ScanView = serde_json::from_value(json).expect("deserialize scan view");
+        assert_eq!(round_trip, view);
+
+        let without_workshop = scan_rext(&game, None).expect("scan without workshop");
+        assert!(without_workshop.available.is_empty());
+        assert!(without_workshop.incompatible.is_empty());
+        assert_eq!(without_workshop.enabled, vec!["Alpha".to_string()]);
+
+        let empty_workshop = scan_rext(&game, Some(Path::new("")))
+            .expect("empty workshop path means not configured");
+        assert!(empty_workshop.available.is_empty());
+        assert!(empty_workshop.incompatible.is_empty());
+    }
+
+    #[test]
+    fn rext_scan_reports_broken_plugin_reasons_camel_case() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        fs::remove_file(plugin_dir(&game, "Alpha").join("Alpha.dll")).expect("remove entry dll");
+
+        let view = scan_rext(&game, None).expect("scan");
+        let alpha = view
+            .plugins
+            .iter()
+            .find(|plugin| plugin.name == "Alpha")
+            .expect("Alpha");
+        assert_eq!(alpha.status, "broken");
+        assert!(!alpha.broken_reasons.is_empty());
+        assert_eq!(alpha.broken_reasons[0].code, "state.entry_dll_missing");
+        assert_eq!(alpha.broken_reasons[0].spec_ref, "§9.1");
+
+        let json = serde_json::to_value(&view).expect("serialize broken view");
+        assert!(json["plugins"][0]["brokenReasons"][0]
+            .get("specRef")
+            .is_some());
+        let round_trip: ScanView = serde_json::from_value(json).expect("deserialize broken view");
+        assert_eq!(round_trip, view);
+    }
+
+    #[test]
+    fn rext_scan_downgrades_invalid_workshop_dir_to_warning() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        let workshop_file = dir.path().join("workshop-file");
+        write(&workshop_file, b"not a directory");
+
+        let view = scan_rext(&game, Some(&workshop_file)).expect("scan must not fail");
+
+        assert!(view.available.is_empty());
+        assert!(view.incompatible.is_empty());
+        assert_eq!(view.plugins.len(), 1);
+        let warning = view
+            .warnings
+            .iter()
+            .find(|warning| warning.code == "scanner.workshop_dir_not_directory")
+            .expect("invalid workshop warning");
+        assert_eq!(warning.spec_ref, "§9.2");
+        assert!(!warning.message.is_empty());
+    }
+
+    #[test]
+    fn rext_invalid_inputs_are_structured_without_panicking() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+
+        let empty_package = Path::new("");
+        let missing_package = dir.path().join("missing.rextpkg");
+        for package in [empty_package, missing_package.as_path()] {
+            let error = install_rext(&game, package, false, false).expect_err("invalid package");
+            assert_eq!(error.code, "package.io");
+            assert_eq!(error.spec_ref, "§3.2");
+            assert!(!error.message.is_empty());
+        }
+
+        for name in ["", "Alpha/Beta", "Missing"] {
+            let expected = if name == "Missing" {
+                "installer.plugin_not_installed"
+            } else {
+                "installer.invalid_name"
+            };
+            let attempts = [
+                enable_rext(&game, name, false).map(|_| ()),
+                disable_rext(&game, name, false, false).map(|_| ()),
+                uninstall_rext(&game, name, false, false).map(|_| ()),
+            ];
+            for attempt in attempts {
+                let error = attempt.expect_err("invalid plugin name must be structured");
+                assert_eq!(error.code, expected, "name {name:?}");
+                assert!(!error.spec_ref.is_empty());
+                assert!(!error.message.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn rext_game_check_platform_classification() {
+        assert!(platform_supports_game_process_detection("windows"));
+        assert!(platform_supports_game_process_detection("Windows"));
+        assert!(!platform_supports_game_process_detection("linux"));
+        assert!(!platform_supports_game_process_detection("macos"));
+    }
+
+    #[test]
+    fn rext_game_check_timeout_kills_and_fails_closed() {
+        let mut command = long_running_command();
+        let started = Instant::now();
+
+        let error = run_process_with_timeout(&mut command, Duration::from_millis(250))
+            .expect_err("long process must time out");
+        let elapsed = started.elapsed();
+
+        assert_eq!(error.code, "rext.game_check_failed");
+        assert_eq!(error.spec_ref, "§9.2");
+        assert!(
+            error.message.contains("did not finish"),
+            "unexpected message: {}",
+            error.message
+        );
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "child was not killed and reaped: {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn rext_tasklist_output_detects_only_the_game_image() {
+        assert!(tasklist_reports_game(
+            "\"rwr_game.exe\",\"4321\",\"Console\",\"1\",\"123,456 K\"\n"
+        ));
+        assert!(tasklist_reports_game(
+            "rwr_game.exe    4321 Console            1    123,456 K\n"
+        ));
+        assert!(tasklist_reports_game(
+            "\"RWR_GAME.EXE\",\"4321\",\"Console\",\"1\",\"123,456 K\"\n"
+        ));
+        assert!(!tasklist_reports_game(
+            "\"rwr_game.exe,foo.exe\",\"4321\",\"Console\",\"1\",\"123,456 K\"\n"
+        ));
+        assert!(!tasklist_reports_game(
+            "INFO: No tasks are running which match the specified criteria.\n"
+        ));
+        assert!(!tasklist_reports_game(
+            "\"rwr.exe\",\"4321\",\"Console\",\"1\",\"123,456 K\"\n"
+        ));
+        assert!(!tasklist_reports_game(""));
+    }
+
+    #[test]
+    fn rext_public_wrapper_enforces_game_running_lock() {
+        let _running = GameRunningGuard::enter(true);
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+
+        let error = rext_enable(game.to_string_lossy().into_owned(), "Alpha".to_string())
+            .expect_err("public wrapper must block while the game is running");
+
+        assert_eq!(error.code, "rext.game_running");
+        assert_eq!(error.spec_ref, "§9.2");
+    }
+
+    #[test]
+    fn rext_public_scan_wrapper_ignores_game_running_lock() {
+        let _running = GameRunningGuard::enter(true);
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+
+        let view = rext_scan(game.to_string_lossy().into_owned(), None)
+            .expect("scan must not be blocked by the running lock");
+
+        assert_eq!(view.plugins.len(), 1);
+        assert_eq!(view.plugins[0].status, "installed");
+    }
+
+    #[test]
+    fn rext_public_wrapper_validates_game_dir_before_lock() {
+        let _running = GameRunningGuard::enter(true);
+
+        let error = rext_enable(String::new(), "Alpha".to_string()).expect_err("empty path");
+        assert_eq!(error.code, "state.game_dir_missing");
+        assert_eq!(error.spec_ref, "§9.2");
+
+        let error = rext_enable("relative/game".to_string(), "Alpha".to_string())
+            .expect_err("relative path");
+        assert_eq!(error.code, "rext.game_dir_invalid");
+        assert_eq!(error.spec_ref, "§9.2");
+    }
+}
