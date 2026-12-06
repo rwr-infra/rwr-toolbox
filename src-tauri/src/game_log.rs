@@ -33,7 +33,10 @@ pub fn reveal_rwr_game_log(app: tauri::AppHandle) -> RevealGameLogResult {
         };
     }
     if folder.exists() {
-        return match app.opener().open_path(folder.to_string_lossy().to_string(), None::<String>) {
+        return match app
+            .opener()
+            .open_path(folder.to_string_lossy().to_string(), None::<String>)
+        {
             Ok(_) => RevealGameLogResult::OpenedFolder,
             Err(e) => RevealGameLogResult::Failed {
                 message: e.to_string(),

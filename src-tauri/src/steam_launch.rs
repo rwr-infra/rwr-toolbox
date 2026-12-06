@@ -1,4 +1,3 @@
-use dirs::home_dir;
 use std::fs;
 use std::path::{Path, PathBuf};
 
