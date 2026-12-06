@@ -322,6 +322,66 @@ pub fn is_core_compatible(core: StrictVersion, plugin_required: StrictVersion) -
     core.major == plugin_required.major && core >= plugin_required
 }
 
+/// RExtCore compatibility failure carrying both versions (spec §7.3).
+///
+/// Spec §7.3 requires failure logs to print the plugin requirement and the
+/// current RExtCore value, so both are kept structured instead of formatting a
+/// message in the checker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreCompatError {
+    /// Plugin `name` the check was performed for.
+    pub name: String,
+    /// Plugin `rextcoreCompatVersion` (the required baseline).
+    pub required: StrictVersion,
+    /// Current RExtCore `rextcoreCompatVersion`.
+    pub current: StrictVersion,
+}
+
+impl CoreCompatError {
+    /// Machine readable reason code.
+    pub const fn code(&self) -> &'static str {
+        "compat.core_mismatch"
+    }
+
+    /// Spec chapter this rule comes from.
+    pub const fn spec_ref(&self) -> &'static str {
+        "§7.3"
+    }
+}
+
+impl fmt::Display for CoreCompatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // exact log shape required by spec §7.3.
+        write!(
+            f,
+            "RExtCore compatibility mismatch: {}, required={}, current={}",
+            self.name, self.required, self.current
+        )
+    }
+}
+
+impl std::error::Error for CoreCompatError {}
+
+/// [`is_core_compatible`] that returns the structured mismatch instead of a
+/// bare `false` (spec §7.3).
+///
+/// `core` and `plugin_required` keep the order of [`is_core_compatible`];
+/// `plugin_name` is only used for the error payload.
+pub fn ensure_core_compatible(
+    core: StrictVersion,
+    plugin_required: StrictVersion,
+    plugin_name: &str,
+) -> Result<(), CoreCompatError> {
+    if is_core_compatible(core, plugin_required) {
+        return Ok(());
+    }
+    Err(CoreCompatError {
+        name: plugin_name.to_string(),
+        required: plugin_required,
+        current: core,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,5 +570,43 @@ mod tests {
 
         let error = VersionRange::parse(">=01.2.0").expect_err("rejected");
         assert_eq!(error.reason, VersionRangeErrorReason::InvalidVersion);
+    }
+
+    #[test]
+    fn rext_compat_error_carries_required_and_current() {
+        let error = ensure_core_compatible(
+            StrictVersion::new(2, 4, 9),
+            StrictVersion::new(2, 5, 0),
+            "EnhancedUX",
+        )
+        .expect_err("incompatible");
+        assert_eq!(error.name, "EnhancedUX");
+        assert_eq!(error.required, StrictVersion::new(2, 5, 0));
+        assert_eq!(error.current, StrictVersion::new(2, 4, 9));
+        assert_eq!(error.code(), "compat.core_mismatch");
+        assert_eq!(error.spec_ref(), "§7.3");
+        // Spec §7.3 fixes this exact log shape.
+        assert_eq!(
+            error.to_string(),
+            "RExtCore compatibility mismatch: EnhancedUX, required=2.5.0, current=2.4.9"
+        );
+    }
+
+    #[test]
+    fn rext_compat_ensure_accepts_compatible_matrix() {
+        let case = |core: &str, plugin: &str| {
+            ensure_core_compatible(
+                StrictVersion::parse(core).expect("core"),
+                StrictVersion::parse(plugin).expect("plugin"),
+                "Plugin",
+            )
+            .is_ok()
+        };
+        assert!(case("2.5.1", "2.5.0"));
+        assert!(case("1.1.0", "1.0.0"));
+        assert!(case("2.5.0", "2.5.0"));
+        assert!(!case("2.4.9", "2.5.0"));
+        assert!(!case("2.5.1", "2.5.3"));
+        assert!(!case("1.4.0", "2.0.0"));
     }
 }

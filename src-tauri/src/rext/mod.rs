@@ -3,8 +3,11 @@
 //! Protocol layer: manifest parsing, version compatibility rules and
 //! `.rextpkg` package validation. Installed state and scanning: `plugins.yaml`
 //! persistence, game directory state derivation, Workshop package discovery.
+//! Install transactions: staging / backup / journal rollback plus sub-plugin
+//! install, enable, disable and uninstall (spec §9.3, §9.8–§9.13).
 
 pub mod compat;
+pub mod installer;
 pub mod manifest;
 pub mod package;
 pub mod scanner;
