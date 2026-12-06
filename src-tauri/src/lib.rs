@@ -5,6 +5,7 @@ mod hotkeys;
 mod items;
 mod localization;
 mod ping;
+pub mod rext;
 mod rwrmi;
 mod steam_launch;
 mod utils;
