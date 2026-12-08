@@ -7,11 +7,14 @@
 //! install, enable, disable and uninstall (spec §9.3, §9.8–§9.13).
 //! Tauri command layer: thin scan / mutation commands plus the game-running
 //! lock and the serializable error shape.
+//! PE layer: minimal header / section table reading, the §8.3 section
+//! fingerprint, the §8.4 VERSIONINFO tag reader and §8.5 EXE identification.
 
 pub mod commands;
 pub mod compat;
 pub mod installer;
 pub mod manifest;
 pub mod package;
+pub mod pe;
 pub mod scanner;
 pub mod state;
