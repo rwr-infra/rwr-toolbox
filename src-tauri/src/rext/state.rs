@@ -19,6 +19,7 @@ use super::manifest::{
     names_conflict, parse_manifest_bytes, validate_name, Manifest, ManifestError, ManifestKind,
     NameErrorReason,
 };
+use super::pe::{identify_exe, ExeIdentity};
 
 /// Header written at the top of every regenerated `plugins.yaml` (spec §5.2).
 const PLUGINS_YAML_HEADER: &str = "# 仅列出需要加载的子插件；顺序就是实际加载顺序。\n";
@@ -372,7 +373,10 @@ fn validate_entries(enabled: &[String]) -> Result<(), PluginsConfigError> {
     Ok(())
 }
 
-fn render_plugins_yaml(enabled: &[String]) -> String {
+/// Render the `plugins.yaml` document for `enabled` (spec §5.2). Exposed so
+/// the installer can stage the first-install empty file inside its transaction
+/// instead of writing it out of band.
+pub(crate) fn render_plugins_yaml(enabled: &[String]) -> String {
     let mut text = String::from(PLUGINS_YAML_HEADER);
     if enabled.is_empty() {
         text.push_str("enabled: []\n");
@@ -469,12 +473,28 @@ fn scan_path_kind(path: &Path) -> Result<Option<ScanPathKind>, StateError> {
 }
 
 /// RExtCore status derived from disk (spec §9.1).
+///
+/// `Active` / `Disabled` are derived at scan time from the EXE state (spec
+/// §8.5): with the manifest and entry DLL complete, a managed modification
+/// means the core is active and the pristine original means it is disabled.
+/// Nothing is persisted for this; the EXE itself is the state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreStatus {
     /// Files are present and the manifest / entry DLL validate.
     Installed,
+    /// Files are complete and `rwr_game.exe` is a managed modification.
+    Active,
+    /// Files are complete and `rwr_game.exe` is the pristine original.
+    Disabled,
     /// Files are present but need repair.
     Broken,
+}
+
+impl CoreStatus {
+    /// Whether the core files themselves are complete (spec §9.1).
+    pub const fn files_complete(self) -> bool {
+        matches!(self, Self::Installed | Self::Active | Self::Disabled)
+    }
 }
 
 /// Sub-plugin status derived from disk and `plugins.yaml` (spec §9.1).
@@ -544,6 +564,21 @@ pub enum BrokenReason {
         /// Name rule that failed.
         reason: NameErrorReason,
     },
+    /// The game executable is missing (spec §8.5).
+    GameExeMissing {
+        /// Game relative path.
+        path: String,
+        /// Underlying error text.
+        message: String,
+    },
+    /// The game executable is neither a known original nor a managed
+    /// modification (spec §8.5).
+    GameExeUnknown {
+        /// Game relative path.
+        path: String,
+        /// Why the EXE could not be classified.
+        detail: String,
+    },
 }
 
 impl BrokenReason {
@@ -560,6 +595,8 @@ impl BrokenReason {
             Self::DirectoryExpected { .. } => "state.directory_expected",
             Self::SymlinkedDirectory { .. } => "state.symlinked_directory",
             Self::InvalidDirectoryName { .. } => "state.invalid_directory_name",
+            Self::GameExeMissing { .. } => "state.game_exe_missing",
+            Self::GameExeUnknown { .. } => "state.game_exe_unknown",
         }
     }
 
@@ -568,6 +605,7 @@ impl BrokenReason {
         match self {
             Self::CoreIdentityMismatch { .. } => "§9.4.1",
             Self::InvalidDirectoryName { .. } => "§6.6",
+            Self::GameExeMissing { .. } | Self::GameExeUnknown { .. } => "§8.5",
             _ => "§9.1",
         }
     }
@@ -782,7 +820,7 @@ pub fn read_installed_view(game_dir: &Path) -> Result<InstalledView, StateError>
 
     let rext_root = game_dir.join("RExtPlugins");
     let configured = read_plugins_yaml(&rext_root.join("plugins.yaml"))?;
-    let core = read_core_view(&rext_root)?;
+    let core = read_core_view(game_dir, &rext_root)?;
     let mut warnings = Vec::new();
     let mut plugins = read_subplugins(&rext_root, &mut warnings)?;
 
@@ -822,7 +860,7 @@ pub fn read_installed_view(game_dir: &Path) -> Result<InstalledView, StateError>
     })
 }
 
-fn read_core_view(rext_root: &Path) -> Result<Option<CoreView>, StateError> {
+fn read_core_view(game_dir: &Path, rext_root: &Path) -> Result<Option<CoreView>, StateError> {
     let core_dir = rext_root.join("RExtCore");
     match scan_path_kind(&core_dir)? {
         None => return Ok(None),
@@ -878,15 +916,58 @@ fn read_core_view(rext_root: &Path) -> Result<Option<CoreView>, StateError> {
             entry_dll: manifest.entry_dll.clone(),
         });
     }
+    let mut status = CoreStatus::Broken;
+    if broken_reasons.is_empty() {
+        // §9.1 / §8.5: the EXE itself decides `active` vs `disabled`; an
+        // unreadable or unclassifiable EXE leaves the core broken.
+        status = core_exe_status(game_dir, &manifest, &mut broken_reasons);
+    }
     Ok(Some(CoreView {
-        status: if broken_reasons.is_empty() {
-            CoreStatus::Installed
-        } else {
-            CoreStatus::Broken
-        },
+        status,
         manifest: Some(manifest),
         broken_reasons,
     }))
+}
+
+/// Derive `active` / `disabled` from the game EXE identity (spec §8.5).
+///
+/// A missing or unclassifiable EXE is reported as [`CoreStatus::Broken`] with
+/// a structured reason instead of a silent `installed`.
+fn core_exe_status(
+    game_dir: &Path,
+    manifest: &Manifest,
+    broken_reasons: &mut Vec<BrokenReason>,
+) -> CoreStatus {
+    let exe_path = game_dir.join("rwr_game.exe");
+    let bytes = match fs::read(&exe_path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            broken_reasons.push(BrokenReason::GameExeMissing {
+                path: exe_path.display().to_string(),
+                message: error.to_string(),
+            });
+            return CoreStatus::Broken;
+        }
+    };
+    let known_original = [manifest.original_info.original_exe_sha256];
+    match identify_exe(&bytes, &known_original) {
+        Ok(ExeIdentity::Managed(_)) => CoreStatus::Active,
+        Ok(ExeIdentity::Original) => CoreStatus::Disabled,
+        Ok(ExeIdentity::Unknown) => {
+            broken_reasons.push(BrokenReason::GameExeUnknown {
+                path: exe_path.display().to_string(),
+                detail: "no known original hash and no complete VERSIONINFO tags".to_string(),
+            });
+            CoreStatus::Broken
+        }
+        Err(error) => {
+            broken_reasons.push(BrokenReason::GameExeUnknown {
+                path: exe_path.display().to_string(),
+                detail: error.to_string(),
+            });
+            CoreStatus::Broken
+        }
+    }
 }
 
 fn broken_core(broken_reasons: Vec<BrokenReason>) -> CoreView {
@@ -1027,6 +1108,8 @@ fn broken_plugin(directory_name: String, broken_reasons: Vec<BrokenReason>) -> I
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rext::pe::tests::managed_exe_fixture;
+    use sha2::{Digest, Sha256};
     use std::path::PathBuf;
     use tempfile::TempDir;
 
@@ -1116,6 +1199,9 @@ mod tests {
         let core = game.join("RExtPlugins/RExtCore");
         write(&core.join("manifest.yaml"), &core_manifest(version));
         write(&core.join("RExtCore.dll"), "MZ");
+        // A managed game EXE: without one the core derives `broken`
+        // (spec §8.5).
+        fs::write(game.join("rwr_game.exe"), managed_exe_fixture()).expect("write game exe");
     }
 
     fn install_plugin(game: &Path, name: &str, version: &str) {
@@ -1462,7 +1548,8 @@ mod tests {
 
         let view = read_installed_view(&game).expect("installed view");
         let core = view.core.as_ref().expect("core installed");
-        assert_eq!(core.status, CoreStatus::Installed);
+        // The fixture game EXE is a managed modification (spec §8.5).
+        assert_eq!(core.status, CoreStatus::Active);
         assert_eq!(
             core.manifest.as_ref().expect("core manifest").version,
             StrictVersion::new(1, 2, 2)
@@ -1674,10 +1761,7 @@ mod tests {
         write(&game.join("RExtPlugins/SubPlugins"), "not a directory");
 
         let view = read_installed_view(&game).expect("view still returned");
-        assert_eq!(
-            view.core.as_ref().expect("core").status,
-            CoreStatus::Installed
-        );
+        assert_eq!(view.core.as_ref().expect("core").status, CoreStatus::Active);
         assert!(view.plugins.is_empty());
         let warning = view
             .warnings
@@ -1868,5 +1952,72 @@ mod tests {
         let error = read_installed_view(&game).expect_err("invalid plugins.yaml must fail");
         assert_eq!(error.code(), "plugins_yaml.duplicate_entry");
         assert_eq!(error.spec_ref(), "§5.2");
+    }
+
+    // Fix 2: the game EXE decides `active` / `disabled`; a missing or
+    // unclassifiable EXE is `broken` with a structured reason (spec §8.5).
+    #[test]
+    fn rext_state_core_exe_missing_is_broken_with_structured_reason() {
+        let (_dir, game) = game_sandbox();
+        let core = game.join("RExtPlugins/RExtCore");
+        write(&core.join("manifest.yaml"), &core_manifest("1.2.2"));
+        write(&core.join("RExtCore.dll"), "MZ");
+
+        let view = read_installed_view(&game).expect("installed view");
+        let core = view.core.as_ref().expect("core installed");
+        assert_eq!(core.status, CoreStatus::Broken);
+        let reason = core
+            .broken_reasons
+            .iter()
+            .find(|reason| matches!(reason, BrokenReason::GameExeMissing { .. }))
+            .expect("missing EXE reason");
+        assert_eq!(reason.code(), "state.game_exe_missing");
+        assert_eq!(reason.spec_ref(), "§8.5");
+    }
+
+    #[test]
+    fn rext_state_core_unknown_exe_is_broken_with_structured_reason() {
+        let (_dir, game) = game_sandbox();
+        let core = game.join("RExtPlugins/RExtCore");
+        write(&core.join("manifest.yaml"), &core_manifest("1.2.2"));
+        write(&core.join("RExtCore.dll"), "MZ");
+        // Not a known original and without complete tags: unknown
+        // modification (spec §8.5).
+        write(&game.join("rwr_game.exe"), "not a managed modification");
+        let view = read_installed_view(&game).expect("installed view");
+        let core = view.core.as_ref().expect("core installed");
+        assert_eq!(core.status, CoreStatus::Broken);
+        let reason = core
+            .broken_reasons
+            .iter()
+            .find(|reason| matches!(reason, BrokenReason::GameExeUnknown { .. }))
+            .expect("unknown EXE reason");
+        assert_eq!(reason.code(), "state.game_exe_unknown");
+        assert_eq!(reason.spec_ref(), "§8.5");
+    }
+
+    #[test]
+    fn rext_state_core_original_exe_derives_disabled() {
+        let (_dir, game) = game_sandbox();
+        let exe = "pristine game executable";
+        let mut hasher = Sha256::new();
+        hasher.update(exe.as_bytes());
+        let original_sha: String = hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        write(&game.join("rwr_game.exe"), exe);
+        let core = game.join("RExtPlugins/RExtCore");
+        write(
+            &core.join("manifest.yaml"),
+            &core_manifest("1.2.2").replace(SHA, &original_sha),
+        );
+        write(&core.join("RExtCore.dll"), "MZ");
+
+        let view = read_installed_view(&game).expect("installed view");
+        let core = view.core.as_ref().expect("core installed");
+        assert_eq!(core.status, CoreStatus::Disabled);
+        assert!(core.broken_reasons.is_empty());
     }
 }

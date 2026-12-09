@@ -618,6 +618,231 @@ pub fn trim_dir_suffix(name: &str) -> &str {
     name.strip_suffix('/').unwrap_or(name)
 }
 
+/// Structured failure of [`backfill_scalar`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackfillError {
+    /// The document is not valid UTF-8.
+    InvalidUtf8,
+    /// The target scalar was not found, or was found more than once.
+    NotFound {
+        /// Dotted path of the target scalar.
+        key: String,
+        /// Number of matching lines.
+        matches: usize,
+    },
+}
+
+impl BackfillError {
+    /// Machine readable reason code.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidUtf8 => "manifest.backfill_utf8",
+            Self::NotFound { .. } => "manifest.backfill_key",
+        }
+    }
+
+    /// Spec chapter this rule comes from.
+    pub const fn spec_ref(&self) -> &'static str {
+        "§8.2"
+    }
+}
+
+impl std::fmt::Display for BackfillError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({}): {:?}", self.code(), self.spec_ref(), self)
+    }
+}
+
+pub(crate) fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// Replace one YAML scalar in place, preserving comments and layout
+/// (spec §8.2 rule 6).
+///
+/// `key_path` is the chain of mapping keys leading to the scalar
+/// (`patchInfo` → `replacements` → `rwr_game.exe` → `patchedSectionFingerprint`)
+/// and `value` replaces the scalar after the `key:`. The mapping indentation,
+/// the key text, the whitespace around the value, any trailing `#` comment and
+/// the line ending are kept, so the rewritten document stays byte-identical
+/// outside the replaced scalar. The scalar must live on the same line as its
+/// key and must be a plain or quoted scalar; anything else is reported as
+/// [`BackfillError::NotFound`] instead of being guessed at.
+pub fn backfill_scalar(
+    text: &str,
+    key_path: &[&str],
+    value: &str,
+) -> Result<String, BackfillError> {
+    if key_path.is_empty() {
+        return Err(BackfillError::NotFound {
+            key: String::new(),
+            matches: 0,
+        });
+    }
+    let target = key_path[key_path.len() - 1];
+    let mut rewritten = String::with_capacity(text.len() + 64);
+    let mut ancestors: Vec<(usize, String)> = Vec::new();
+    let mut matches = 0usize;
+    let mut in_block_scalar = false;
+    let mut block_indent = 0usize;
+
+    for line in text.split_inclusive('\n') {
+        let ending = line_ending(line);
+        let content = &line[..line.len() - ending.len()];
+        let trimmed = content.trim_start();
+        let indent = indent_of(content);
+        if in_block_scalar && (trimmed.is_empty() || indent > block_indent) {
+            rewritten.push_str(line);
+            continue;
+        }
+        in_block_scalar = false;
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            rewritten.push_str(line);
+            continue;
+        }
+
+        let (key, colon, rest) = match split_key(trimmed) {
+            Some(parts) => parts,
+            None => {
+                rewritten.push_str(line);
+                continue;
+            }
+        };
+        while ancestors
+            .last()
+            .is_some_and(|(ancestor_indent, _)| *ancestor_indent >= indent)
+        {
+            ancestors.pop();
+        }
+        let matches_path = ancestors.len() + 1 == key_path.len()
+            && ancestors
+                .iter()
+                .zip(key_path)
+                .all(|((_, actual), expected)| actual == expected)
+            && key == target;
+        if matches_path {
+            let (pre, old, tail) = split_scalar(rest);
+            if old.is_empty() || old.starts_with('|') || old.starts_with('>') {
+                // A block scalar is not a value on this line: refuse instead
+                // of corrupting the document.
+                return Err(BackfillError::NotFound {
+                    key: key_path.join("."),
+                    matches: 0,
+                });
+            }
+            matches += 1;
+            let head = content.len() - trimmed.len() + colon + 1;
+            rewritten.push_str(&content[..head]);
+            rewritten.push_str(pre);
+            rewritten.push_str(value);
+            rewritten.push_str(tail);
+            rewritten.push_str(ending);
+            continue;
+        }
+        let (_, old, _) = split_scalar(rest);
+        if old.is_empty() {
+            ancestors.push((indent, key.to_string()));
+        } else if old.starts_with('|') || old.starts_with('>') {
+            in_block_scalar = true;
+            block_indent = indent;
+        }
+        rewritten.push_str(line);
+    }
+
+    if matches != 1 {
+        return Err(BackfillError::NotFound {
+            key: key_path.join("."),
+            matches,
+        });
+    }
+    Ok(rewritten)
+}
+
+/// Backfill `patchInfo.replacements.<exe>.patchedSectionFingerprint` after a
+/// patch is written (spec §8.2 rule 6). The rest of the document, including
+/// comments and blank lines, is preserved.
+pub fn backfill_patched_section_fingerprint(
+    manifest_bytes: &[u8],
+    exe_name: &str,
+    fingerprint: &Sha256Hex,
+) -> Result<Vec<u8>, BackfillError> {
+    let text = std::str::from_utf8(manifest_bytes).map_err(|_| BackfillError::InvalidUtf8)?;
+    let updated = backfill_scalar(
+        text,
+        &[
+            "patchInfo",
+            "replacements",
+            exe_name,
+            "patchedSectionFingerprint",
+        ],
+        &fingerprint.to_string(),
+    )?;
+    Ok(updated.into_bytes())
+}
+
+/// Split `key: value` at the first `:` outside quotes; `None` for sequence
+/// items, plain scalars and keys that are not simple identifiers. Returns the
+/// trimmed key, the index of the `:` and the text after it.
+fn split_key(trimmed: &str) -> Option<(&str, usize, &str)> {
+    if trimmed.starts_with('-') {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut quote = 0u8;
+    for (index, byte) in bytes.iter().enumerate() {
+        match byte {
+            b'\'' | b'"' if quote == 0 => quote = *byte,
+            b'\'' | b'"' if quote == *byte => quote = 0,
+            b':' if quote == 0 => {
+                let key = trimmed[..index].trim_end();
+                if key.is_empty() {
+                    return None;
+                }
+                return Some((key, index, &trimmed[index + 1..]));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Split the text after `key:` into the whitespace before the scalar, the
+/// scalar itself and the tail after it (trailing whitespace plus any `#`
+/// comment).
+fn split_scalar(rest: &str) -> (&str, &str, &str) {
+    let trimmed = rest.trim_start();
+    let pre_len = rest.len() - trimmed.len();
+    let scalar_len = match trimmed.as_bytes().first() {
+        Some(quote @ (b'\'' | b'"')) => trimmed
+            .as_bytes()
+            .iter()
+            .skip(1)
+            .position(|byte| byte == quote)
+            .map(|index| index + 2)
+            .unwrap_or(trimmed.len()),
+        _ => trimmed
+            .find(|character: char| character.is_whitespace() || character == '#')
+            .unwrap_or(trimmed.len()),
+    };
+    (
+        &rest[..pre_len],
+        &rest[pre_len..pre_len + scalar_len],
+        &rest[pre_len + scalar_len..],
+    )
+}
+
+fn line_ending(line: &str) -> &str {
+    if line.ends_with("\r\n") {
+        "\r\n"
+    } else if line.ends_with('\n') {
+        "\n"
+    } else if line.ends_with('\r') {
+        "\r"
+    } else {
+        ""
+    }
+}
+
 const fn is_invalid_path_char(character: char) -> bool {
     match character {
         '<' | '>' | '"' | '|' | '?' | '*' => true,
@@ -2267,5 +2492,186 @@ mod tests {
             Err(PathErrorReason::Backslash)
         );
         assert_eq!(validate_relative_path(""), Err(PathErrorReason::Empty));
+    }
+
+    const FINGERPRINT: &str = "22743f71e8412bfca0d817234bff74abcc53398a0af8f3739280337c82934b27";
+
+    #[test]
+    fn rext_manifest_backfill_scalar_replaces_only_the_target_value() {
+        let text = core_manifest().replace(
+            "patchedSectionFingerprint: null\n",
+            "patchedSectionFingerprint: null  # filled by the toolbox\n",
+        );
+        let out = backfill_scalar(
+            &text,
+            &[
+                "patchInfo",
+                "replacements",
+                "rwr_game.exe",
+                "patchedSectionFingerprint",
+            ],
+            FINGERPRINT,
+        )
+        .expect("backfill");
+        assert_eq!(
+            out,
+            text.replace(
+                "patchedSectionFingerprint: null  # filled by the toolbox",
+                &format!("patchedSectionFingerprint: {FINGERPRINT}  # filled by the toolbox")
+            )
+        );
+        // The manifest still parses and reads back the fingerprint.
+        let manifest = parse_manifest_str(&out).expect("parse backfilled");
+        let replacement = &manifest.patch_info.expect("patchInfo").replacements[0].1;
+        assert_eq!(
+            replacement
+                .patched_section_fingerprint
+                .map(|value| value.to_string()),
+            Some(FINGERPRINT.to_string())
+        );
+    }
+
+    #[test]
+    fn rext_manifest_backfill_scalar_preserves_crlf_and_quoted_values() {
+        let text = "patchInfo:\r\n\
+                    \x20 replacements:\r\n\
+                    \x20   rwr_game.exe:\r\n\
+                    \x20     patchedSectionFingerprint: 'null' # old\r\n";
+        let out = backfill_scalar(
+            text,
+            &[
+                "patchInfo",
+                "replacements",
+                "rwr_game.exe",
+                "patchedSectionFingerprint",
+            ],
+            FINGERPRINT,
+        )
+        .expect("backfill");
+        assert_eq!(
+            out,
+            format!(
+                "patchInfo:\r\n\
+                 \x20 replacements:\r\n\
+                 \x20   rwr_game.exe:\r\n\
+                 \x20     patchedSectionFingerprint: {FINGERPRINT} # old\r\n"
+            )
+        );
+    }
+
+    #[test]
+    fn rext_manifest_backfill_scalar_reports_missing_and_ambiguous_keys() {
+        let error = backfill_scalar(
+            "files:\n  gameFiles: []\n",
+            &[
+                "patchInfo",
+                "replacements",
+                "rwr_game.exe",
+                "patchedSectionFingerprint",
+            ],
+            FINGERPRINT,
+        )
+        .expect_err("missing key");
+        assert_eq!(error.code(), "manifest.backfill_key");
+        assert_eq!(error.spec_ref(), "§8.2");
+
+        let twice = "patchInfo:\n\
+                     \x20 replacements:\n\
+                     \x20   rwr_game.exe:\n\
+                     \x20     patchedSectionFingerprint: null\n\
+                     \x20     patchedSectionFingerprint: null\n";
+        let error = backfill_scalar(
+            twice,
+            &[
+                "patchInfo",
+                "replacements",
+                "rwr_game.exe",
+                "patchedSectionFingerprint",
+            ],
+            FINGERPRINT,
+        )
+        .expect_err("ambiguous key");
+        assert!(matches!(error, BackfillError::NotFound { matches: 2, .. }));
+
+        // A same-named scalar under another exe is not the target.
+        let other = "patchInfo:\n\
+                     \x20 replacements:\n\
+                     \x20   other.exe:\n\
+                     \x20     patchedSectionFingerprint: null\n\
+                     \x20   rwr_game.exe:\n\
+                     \x20     patchedSectionFingerprint: null\n";
+        let out = backfill_scalar(
+            other,
+            &[
+                "patchInfo",
+                "replacements",
+                "rwr_game.exe",
+                "patchedSectionFingerprint",
+            ],
+            FINGERPRINT,
+        )
+        .expect("backfill the right exe");
+        assert!(out.contains(&format!("patchedSectionFingerprint: {FINGERPRINT}")));
+        assert!(
+            out.contains("patchedSectionFingerprint: null"),
+            "other.exe must be untouched"
+        );
+        assert_eq!(
+            out.matches(&format!("patchedSectionFingerprint: {FINGERPRINT}"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn rext_manifest_backfill_scalar_rejects_block_scalar_targets() {
+        let text = "patchInfo:\n\
+                    \x20 replacements:\n\
+                    \x20   rwr_game.exe:\n\
+                    \x20     patchedSectionFingerprint: |\n\
+                    \x20       null\n\
+                    \x20     writes: []\n";
+        let error = backfill_scalar(
+            text,
+            &[
+                "patchInfo",
+                "replacements",
+                "rwr_game.exe",
+                "patchedSectionFingerprint",
+            ],
+            FINGERPRINT,
+        )
+        .expect_err("block scalar target must be rejected");
+        assert_eq!(error.code(), "manifest.backfill_key");
+        assert_eq!(error.spec_ref(), "§8.2");
+    }
+
+    #[test]
+    fn rext_manifest_backfill_patched_section_fingerprint_round_trips() {
+        let manifest = core_manifest().replace(
+            "patchedSectionFingerprint: null",
+            "patchedSectionFingerprint: null  # filled after patching",
+        );
+        let fingerprint = Sha256Hex::parse(FINGERPRINT).expect("fingerprint");
+        let bytes =
+            backfill_patched_section_fingerprint(manifest.as_bytes(), "rwr_game.exe", &fingerprint)
+                .expect("backfill");
+        let text = String::from_utf8(bytes).expect("utf-8");
+        assert!(!text.contains("patchedSectionFingerprint: null"));
+        assert!(text.contains(&format!(
+            "patchedSectionFingerprint: {FINGERPRINT}  # filled after patching"
+        )));
+        let parsed = parse_manifest_str(&text).expect("parse backfilled manifest");
+        let replacement = &parsed.patch_info.expect("patchInfo").replacements[0].1;
+        assert_eq!(
+            replacement
+                .patched_section_fingerprint
+                .map(|value| value.to_string()),
+            Some(FINGERPRINT.to_string())
+        );
+
+        let error = backfill_patched_section_fingerprint(b"\xff\xfe", "rwr_game.exe", &fingerprint)
+            .expect_err("not utf-8");
+        assert_eq!(error.code(), "manifest.backfill_utf8");
     }
 }

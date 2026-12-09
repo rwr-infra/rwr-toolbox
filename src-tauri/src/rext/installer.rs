@@ -52,14 +52,18 @@ use zip::ZipArchive;
 
 use super::compat::{ensure_core_compatible, CoreCompatError, StrictVersion};
 use super::manifest::{
-    names_conflict, parse_manifest_bytes, validate_name, validate_relative_path, FileSection,
-    Manifest, ManifestKind, NameErrorReason, PathErrorReason, Sha256Hex,
+    backfill_patched_section_fingerprint, names_conflict, parse_manifest_bytes, validate_name,
+    validate_relative_path, BackfillError, FileEntry, FileSection, Manifest, ManifestKind,
+    NameErrorReason, PatchReplacement, PathErrorReason, Sha256Hex,
 };
 use super::package::{validate_package, PackageError};
+use super::patch::{apply_patch, PatchError};
+use super::pe::{identify_exe, section_fingerprint, ExeIdentity, PeError, VersionTags};
 use super::state::{
-    read_installed_view, write_plugins_yaml, BrokenReason, CoreStatus, InstalledPlugin,
-    InstalledView, PluginStatus, PluginsConfigError, StateError,
+    read_installed_view, render_plugins_yaml, write_plugins_yaml, BrokenReason, CoreStatus,
+    InstalledPlugin, InstalledView, PluginStatus, PluginsConfigError, StateError,
 };
+use super::versioninfo::{add_version_resource, VersionInfoError};
 
 /// Game relative directory holding all RExt runtime files (spec §4).
 pub const REXT_ROOT_REL: &str = "RExtPlugins";
@@ -67,6 +71,8 @@ pub const REXT_ROOT_REL: &str = "RExtPlugins";
 pub const MANAGER_REL: &str = "RExtPlugins/.rext-manager";
 /// Sub-plugin code root (spec §4).
 pub const SUBPLUGINS_REL: &str = "RExtPlugins/SubPlugins";
+/// RExtCore code root (spec §4).
+pub const CORE_REL: &str = "RExtPlugins/RExtCore";
 /// Plugin configuration root (spec §4).
 pub const CONFIGS_REL: &str = "RExtPlugins/Configs";
 /// Plugin log root (spec §4).
@@ -75,6 +81,17 @@ pub const LOGS_REL: &str = "RExtPlugins/Logs";
 pub const DEFAULTS_REL: &str = "RExtPlugins/.rext-manager/defaults";
 /// Loader configuration (spec §5.2).
 pub const PLUGINS_YAML_REL: &str = "RExtPlugins/plugins.yaml";
+/// The game executable patched by RExtCore (spec §8).
+pub const GAME_EXE_REL: &str = "rwr_game.exe";
+/// Persistent backup of the pristine game EXE (spec §8.5 step 3).
+pub const ORIGINAL_EXE_BACKUP_REL: &str = "RExtPlugins/.rext-manager/backups/original/rwr_game.exe";
+/// Persistent backups of game files a plugin overwrote (spec §9.12 step 3).
+pub const GAME_FILE_BACKUP_ROOT_REL: &str = "RExtPlugins/.rext-manager/backups/game-files";
+/// RExtCore loader configuration (spec §5.1).
+pub const OGRE_INIT_CFG_REL: &str = "RExtPlugins/RExtCore/ogre_init.cfg";
+/// Fixed `ogre_init.cfg` content (spec §5.1): CRLF line endings, 54 bytes.
+pub const OGRE_INIT_CFG_CONTENT: &[u8] =
+    b"PluginFolder=.\\RExtPlugins\\RExtCore\r\nPlugin=RExtCore\r\n";
 
 const JOURNAL_SCHEMA_VERSION: u32 = 1;
 static SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -127,6 +144,71 @@ pub enum InstallerError {
     PackageNotPlugin {
         /// Declared `kind`.
         kind: ManifestKind,
+    },
+    /// The package is not `kind: core` (spec §9.4).
+    PackageNotCore {
+        /// Declared `kind`.
+        kind: ManifestKind,
+    },
+    /// A core package does not identify itself as RExtCore (spec §9.4.1).
+    CoreIdentityInvalid {
+        /// Manifest `name`.
+        name: String,
+        /// Manifest `entryDll`.
+        entry_dll: String,
+    },
+    /// `<game>/rwr_game.exe` is missing (spec §8.5).
+    GameExeMissing {
+        /// Expected game relative path.
+        path: String,
+    },
+    /// The current EXE is neither a known original nor a managed modification
+    /// (spec §8.5 step 1).
+    ExeUnknown {
+        /// Game relative EXE path.
+        path: String,
+        /// Why the EXE could not be classified.
+        detail: String,
+    },
+    /// The pristine EXE backup is missing (spec §8.5 step 6).
+    OriginalBackupMissing {
+        /// Game relative backup path.
+        path: String,
+    },
+    /// The pristine EXE backup does not hash to `originalExeSha256`
+    /// (spec §8.5 step 6).
+    OriginalBackupMismatch {
+        /// Game relative backup path.
+        path: String,
+        /// Manifest `originalExeSha256`.
+        expected: Sha256Hex,
+        /// Actual backup hash.
+        actual: Sha256Hex,
+    },
+    /// RExtCore cannot be disabled while sub-plugins are enabled (spec §9.5).
+    CoreHasEnabledPlugins {
+        /// Enabled sub-plugin names from `plugins.yaml`.
+        plugins: Vec<String>,
+    },
+    /// RExtCore cannot be uninstalled while sub-plugins are enabled
+    /// (spec §9.7 step 1).
+    CoreUninstallHasEnabledPlugins {
+        /// Enabled sub-plugin names from `plugins.yaml`.
+        plugins: Vec<String>,
+    },
+    /// A core manifest has no `patchInfo.replacements` entry for the game EXE
+    /// (spec §9.4 step 5).
+    CorePatchMissing {
+        /// Executable the replacement was expected for.
+        exe: String,
+    },
+    /// The computed §8.3 fingerprint contradicts the manifest declaration
+    /// (spec §8.2 rule 6).
+    FingerprintMismatch {
+        /// `patchedSectionFingerprint` declared by the manifest.
+        expected: Sha256Hex,
+        /// Fingerprint computed from the patched EXE.
+        actual: Sha256Hex,
     },
     /// `originalExeSha256` does not match the installed RExtCore (spec §9.8).
     OriginalExeMismatch {
@@ -290,6 +372,14 @@ pub enum InstallerError {
         /// Rollback failures.
         errors: Vec<String>,
     },
+    /// §8.2 patch application failed.
+    Patch(PatchError),
+    /// §8.4 VERSIONINFO write failed.
+    VersionInfo(VersionInfoError),
+    /// §8.1 PE read failed.
+    Pe(PeError),
+    /// §8.2 rule 6 manifest backfill failed.
+    Backfill(BackfillError),
 }
 
 impl InstallerError {
@@ -305,6 +395,16 @@ impl InstallerError {
             Self::CoreManifestMissing => "installer.core_manifest_missing",
             Self::Compat(source) => source.code(),
             Self::PackageNotPlugin { .. } => "installer.package_not_plugin",
+            Self::PackageNotCore { .. } => "installer.package_not_core",
+            Self::CoreIdentityInvalid { .. } => "installer.core_identity",
+            Self::GameExeMissing { .. } => "installer.game_exe_missing",
+            Self::ExeUnknown { .. } => "installer.exe_unknown",
+            Self::OriginalBackupMissing { .. } => "installer.original_backup_missing",
+            Self::OriginalBackupMismatch { .. } => "installer.original_backup_mismatch",
+            Self::CoreHasEnabledPlugins { .. } => "installer.core_has_enabled_plugins",
+            Self::CoreUninstallHasEnabledPlugins { .. } => "installer.core_uninstall_has_plugins",
+            Self::CorePatchMissing { .. } => "installer.core_patch_missing",
+            Self::FingerprintMismatch { .. } => "installer.fingerprint_mismatch",
             Self::OriginalExeMismatch { .. } => "installer.original_exe_mismatch",
             Self::NameConflict { .. } => "installer.name_conflict",
             Self::InvalidName { .. } => "installer.invalid_name",
@@ -327,6 +427,10 @@ impl InstallerError {
             Self::VerificationFailed { .. } => "installer.verification",
             Self::PackageChanged => "installer.package_changed",
             Self::TransactionRollback { .. } => "installer.rollback",
+            Self::Patch(source) => source.code(),
+            Self::VersionInfo(source) => source.code(),
+            Self::Pe(source) => source.code(),
+            Self::Backfill(source) => source.code(),
         }
     }
 
@@ -344,6 +448,19 @@ impl InstallerError {
             | Self::DependencyMissing { .. }
             | Self::DependencyUnreadable { .. }
             | Self::UnsupportedFeature { .. } => "§9.8",
+            Self::CoreIdentityInvalid { .. } | Self::PackageNotCore { .. } => "§9.4.1",
+            Self::GameExeMissing { .. }
+            | Self::ExeUnknown { .. }
+            | Self::OriginalBackupMissing { .. }
+            | Self::OriginalBackupMismatch { .. } => "§8.5",
+            Self::CoreHasEnabledPlugins { .. } => "§9.5",
+            Self::CoreUninstallHasEnabledPlugins { .. } => "§9.7",
+            Self::CorePatchMissing { .. } => "§9.4",
+            Self::FingerprintMismatch { .. } => "§8.3",
+            Self::Patch(source) => source.spec_ref(),
+            Self::VersionInfo(source) => source.spec_ref(),
+            Self::Pe(source) => source.spec_ref(),
+            Self::Backfill(source) => source.spec_ref(),
             Self::OriginalExeMismatch { .. } => "§7.5",
             Self::NameConflict { .. } | Self::InvalidName { .. } => "§6.6",
             Self::DependencyVersionUnsatisfied { .. } | Self::Conflict { .. } => "§7.4",
@@ -396,6 +513,30 @@ impl From<CoreCompatError> for InstallerError {
     }
 }
 
+impl From<PatchError> for InstallerError {
+    fn from(source: PatchError) -> Self {
+        Self::Patch(source)
+    }
+}
+
+impl From<VersionInfoError> for InstallerError {
+    fn from(source: VersionInfoError) -> Self {
+        Self::VersionInfo(source)
+    }
+}
+
+impl From<PeError> for InstallerError {
+    fn from(source: PeError) -> Self {
+        Self::Pe(source)
+    }
+}
+
+impl From<BackfillError> for InstallerError {
+    fn from(source: BackfillError) -> Self {
+        Self::Backfill(source)
+    }
+}
+
 /// Result of a successful sub-plugin install (spec §9.8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallReport {
@@ -418,6 +559,8 @@ pub struct InstallReport {
     pub config_installed: Vec<String>,
     /// Game relative configuration targets preserved because they existed.
     pub config_preserved: Vec<String>,
+    /// `gameFiles` targets installed and backed up (spec §9.8 step 8).
+    pub game_files: Vec<GameFileInstall>,
     /// Backup directory when anything was backed up.
     pub backup_dir: Option<PathBuf>,
 }
@@ -465,6 +608,10 @@ pub struct UninstallReport {
     pub retained_config_dir: Option<PathBuf>,
     /// Removed native template directory (spec §9.12 step 6).
     pub removed_defaults_dir: Option<PathBuf>,
+    /// `gameFiles` targets resolved by the uninstall (spec §9.12 step 3).
+    pub game_files: Vec<GameFileOutcome>,
+    /// Game-file originals kept because conflicts remained on disk.
+    pub game_files_backup_retained: Option<PathBuf>,
     /// Transaction id.
     pub txid: String,
     /// Backup directory when anything was backed up.
@@ -478,6 +625,149 @@ pub struct InstallAndEnableReport {
     pub install: InstallReport,
     /// Completed enable step.
     pub enable: EnableReport,
+}
+
+/// One `gameFiles` target installed by a package (spec §6.5 / §9.8 step 8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameFileInstall {
+    /// Game relative target.
+    pub target: String,
+    /// Where the pre-install original was saved, when the target existed.
+    pub backup: Option<PathBuf>,
+}
+
+/// One `gameFiles` target resolved while uninstalling (spec §9.12 step 3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameFileOutcome {
+    /// The file was unchanged since install and its pre-install original was
+    /// written back.
+    Restored {
+        /// Game relative target.
+        target: String,
+        /// SHA-256 of the restored original.
+        restored_sha256: Sha256Hex,
+    },
+    /// The file was unchanged since install and no pre-install original
+    /// existed, so the installed file was removed.
+    Removed {
+        /// Game relative target.
+        target: String,
+    },
+    /// The file was already gone at uninstall time; nothing was restored.
+    Missing {
+        /// Game relative target.
+        target: String,
+    },
+    /// The file changed since install: it was left in place and the conflict
+    /// is reported (spec §9.12 step 3).
+    Conflict {
+        /// Game relative target.
+        target: String,
+        /// SHA-256 recorded at install time.
+        expected_sha256: Sha256Hex,
+        /// SHA-256 found at uninstall time.
+        actual_sha256: Sha256Hex,
+    },
+}
+
+impl GameFileOutcome {
+    /// Game relative target this outcome is about.
+    pub const fn target(&self) -> &String {
+        match self {
+            Self::Restored { target, .. }
+            | Self::Removed { target }
+            | Self::Missing { target }
+            | Self::Conflict { target, .. } => target,
+        }
+    }
+}
+
+/// Result of installing RExtCore (spec §9.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreInstallReport {
+    /// Manifest `name`, always `RExtCore`.
+    pub name: String,
+    /// Installed core version.
+    pub version: StrictVersion,
+    /// Derived state after the install (`active`, spec §9.1).
+    pub status: CoreStatus,
+    /// Transaction id.
+    pub txid: String,
+    /// Installed core directory.
+    pub core_dir: PathBuf,
+    /// Patched game executable.
+    pub exe_path: PathBuf,
+    /// SHA-256 of the patched game executable.
+    pub exe_sha256: Sha256Hex,
+    /// §8.3 fingerprint of the patched executable, backfilled into the
+    /// installed manifest.
+    pub section_fingerprint: Sha256Hex,
+    /// Persistent pristine EXE backup (spec §8.5 step 3).
+    pub original_backup: PathBuf,
+    /// Generated loader configuration (spec §5.1).
+    pub ogre_init_path: PathBuf,
+    /// Whether an empty `plugins.yaml` was created (spec §9.4 step 12).
+    pub plugins_yaml_created: bool,
+    /// Configuration targets copied on first install (spec §9.13).
+    pub config_installed: Vec<String>,
+    /// Configuration targets preserved because they existed.
+    pub config_preserved: Vec<String>,
+    /// `gameFiles` targets installed and backed up (spec §9.8 step 8).
+    pub game_files: Vec<GameFileInstall>,
+    /// Backup directory when anything was backed up.
+    pub backup_dir: Option<PathBuf>,
+}
+
+/// Result of enabling or disabling RExtCore (spec §9.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreToggleReport {
+    /// Derived state after the action (`active` / `disabled`).
+    pub status: CoreStatus,
+    /// Whether the game executable was rewritten.
+    pub changed: bool,
+    /// SHA-256 of the game executable after the action.
+    pub exe_sha256: Sha256Hex,
+    /// §8.3 fingerprint of the game executable after the action.
+    pub section_fingerprint: Sha256Hex,
+    /// Transaction id when the executable was rewritten.
+    pub txid: Option<String>,
+    /// Backup directory when anything was backed up.
+    pub backup_dir: Option<PathBuf>,
+}
+
+/// Result of uninstalling RExtCore (spec §9.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreUninstallReport {
+    /// Transaction id.
+    pub txid: String,
+    /// Whether a managed modification was reverted to the pristine original.
+    pub exe_restored: bool,
+    /// SHA-256 of the game executable after the uninstall.
+    pub exe_sha256: Sha256Hex,
+    /// Removed core directory (also hosts `manifest.yaml` and `ogre_init.cfg`).
+    pub removed_core_dir: PathBuf,
+    /// Whether `ogre_init.cfg` was present inside the removed directory.
+    pub removed_ogre_init: bool,
+    /// Whether `plugins.yaml` was removed (spec §9.7 step 3).
+    pub removed_plugins_yaml: bool,
+    /// Removed user configuration directory, with `remove_config`.
+    pub removed_config_dir: Option<PathBuf>,
+    /// Kept user configuration directory, by default.
+    pub retained_config_dir: Option<PathBuf>,
+    /// Removed runtime log directory, with `remove_config`.
+    pub removed_logs_dir: Option<PathBuf>,
+    /// Kept runtime log directory, by default.
+    pub retained_logs_dir: Option<PathBuf>,
+    /// Removed native template record, with `remove_config` (spec §9.13).
+    pub removed_defaults_dir: Option<PathBuf>,
+    /// `gameFiles` targets resolved by the uninstall (spec §9.12 step 3).
+    pub game_files: Vec<GameFileOutcome>,
+    /// Game-file originals kept because conflicts remained on disk.
+    pub game_files_backup_retained: Option<PathBuf>,
+    /// Persistent pristine EXE backup, kept for a future reinstall.
+    pub original_backup: PathBuf,
+    /// Backup directory when anything was backed up.
+    pub backup_dir: Option<PathBuf>,
 }
 
 /// One target operation recorded in a transaction (spec §9.3 step 3).
@@ -634,6 +924,23 @@ impl Transaction {
         }
         fs::write(&staged, bytes)
             .map_err(|error| io_error(format!("write {}", staged.display()), error))?;
+        Ok(staged)
+    }
+
+    /// Copy an existing file into staging under its game relative path. Used
+    /// for persistent backups whose content already lives on disk, so large
+    /// game files are never buffered in memory.
+    pub fn stage_file(&self, relative: &str, source: &Path) -> Result<PathBuf, InstallerError> {
+        validate_target_path(relative)?;
+        let staged = self
+            .staging_dir
+            .join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if let Some(parent) = staged.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| io_error(format!("create {}", parent.display()), error))?;
+        }
+        fs::copy(source, &staged)
+            .map_err(|error| io_error(format!("stage {}", source.display()), error))?;
         Ok(staged)
     }
 
@@ -1117,13 +1424,6 @@ pub fn install_subplugin(
             kind: manifest.kind,
         });
     }
-    if !manifest.files.game_files.is_empty() {
-        // CP4+: gameFiles ownership and uninstall hash restoration are not part
-        // of this checkpoint. Reject instead of silently skipping declarations.
-        return Err(InstallerError::UnsupportedFeature {
-            feature: "gameFiles",
-        });
-    }
 
     let view = read_installed_view(game_dir)?;
     let core = require_installed_core(&view)?;
@@ -1200,6 +1500,7 @@ pub fn install_subplugin(
 
     // §9.8 step 7: create Logs/<name>/, keeping an existing directory as-is.
     transaction.create_dir(&logs_dir_rel)?;
+    let game_files = install_game_files(&mut transaction, game_dir, &manifest.name, &staged.files)?;
     transaction.commit()?;
 
     let status = match installed_status(game_dir, &manifest.name) {
@@ -1216,6 +1517,7 @@ pub fn install_subplugin(
         logs_dir: game_dir.join(&logs_dir_rel),
         config_installed,
         config_preserved,
+        game_files,
         backup_dir: transaction.backup_dir(),
     })
 }
@@ -1415,6 +1717,14 @@ pub fn uninstall_subplugin(
     }
 
     let mut transaction = Transaction::begin(game_dir)?;
+    // §9.12 step 3: resolve owned `gameFiles` before the plugin directory goes.
+    let owned_game_files: Vec<FileEntry> = plugin
+        .manifest
+        .as_ref()
+        .map(|manifest| manifest.files.game_files.clone())
+        .unwrap_or_default();
+    let (game_files, game_files_backup_retained) =
+        uninstall_game_files(&mut transaction, game_dir, &canonical, &owned_game_files)?;
     transaction.delete_path(&plugin_dir_rel)?;
     if config_removed {
         transaction.delete_path(&config_dir_rel)?;
@@ -1435,13 +1745,487 @@ pub fn uninstall_subplugin(
         return Err(transaction.rollback_after_commit(cause));
     }
     Ok(UninstallReport {
-        name: canonical,
+        name: canonical.clone(),
         removed_plugin_dir: plugin_dir,
         removed_config_dir: config_removed.then_some(config_dir),
         retained_config_dir: (!config_removed && config_exists)
             .then_some(game_dir.join(config_dir_rel)),
         removed_defaults_dir: defaults_exists.then_some(defaults_dir),
+        game_files,
+        game_files_backup_retained,
         txid: transaction.txid().to_string(),
+        backup_dir: transaction.backup_dir(),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// RExtCore lifecycle (spec §9.4–§9.7)
+//
+// RExtCore update (spec §9.6) is deliberately not implemented here: it needs
+// coordinated old/new package fixtures and belongs to the real-game validation
+// phase. Installing over an existing core is only allowed as a same-version,
+// same-original reinstall; anything else is rejected up front.
+// ---------------------------------------------------------------------------
+
+/// Install RExtCore from a `kind: core` package (spec §9.4).
+///
+/// Steps: classify the current EXE (§8.5) and pick the patch baseline, apply
+/// `patchInfo` (§8.2), write the four VERSIONINFO tags (§8.4), backfill the
+/// §8.3 fingerprint into the installed manifest, install the core files,
+/// generate `ogre_init.cfg` (§5.1) and create an empty `plugins.yaml` on first
+/// install (§9.4 step 12). Everything goes through one [`Transaction`].
+pub fn install_rext_core(
+    game_dir: &Path,
+    package_path: &Path,
+) -> Result<CoreInstallReport, InstallerError> {
+    let package = validate_package(package_path)?;
+    let manifest = package.manifest.clone();
+    if manifest.kind != ManifestKind::Core {
+        return Err(InstallerError::PackageNotCore {
+            kind: manifest.kind,
+        });
+    }
+    if manifest.name != "RExtCore" || manifest.entry_dll != "RExtCore.dll" {
+        return Err(InstallerError::CoreIdentityInvalid {
+            name: manifest.name.clone(),
+            entry_dll: manifest.entry_dll.clone(),
+        });
+    }
+    check_reinstall_only(game_dir, &manifest)?;
+
+    let original_sha256 = manifest.original_info.original_exe_sha256;
+    let exe_path = game_dir.join(GAME_EXE_REL);
+    let exe_bytes = read_game_exe(game_dir)?;
+    let identity = classify_exe(&exe_bytes, original_sha256)?;
+    let (baseline, write_original_backup) = match identity {
+        ExeIdentity::Original => {
+            // Guard against `identify_exe` semantics drifting: the original
+            // branch must hash to `originalExeSha256` before anything writes.
+            let actual = Sha256Hex::from_bytes(sha256_bytes(&exe_bytes));
+            if actual != original_sha256 {
+                return Err(InstallerError::VerificationFailed {
+                    path: GAME_EXE_REL.to_string(),
+                    expected: original_sha256.to_string(),
+                    actual: actual.to_string(),
+                });
+            }
+            (exe_bytes.clone(), true)
+        }
+        ExeIdentity::Managed(tags) => {
+            if tags.original_sha256_hash() != Some(original_sha256) {
+                return Err(InstallerError::ExeUnknown {
+                    path: GAME_EXE_REL.to_string(),
+                    detail: "managed EXE OriginalSha256 tag does not match the package \
+                             originalExeSha256"
+                        .to_string(),
+                });
+            }
+            (read_original_backup(game_dir, original_sha256)?, false)
+        }
+        ExeIdentity::Unknown => {
+            return Err(InstallerError::ExeUnknown {
+                path: GAME_EXE_REL.to_string(),
+                detail: "no known original hash and no complete VERSIONINFO tags".to_string(),
+            })
+        }
+    };
+
+    // §9.4 steps 5–7: patch, tags, fingerprint.
+    let patch = core_replacement(&manifest)?;
+    let patched = apply_patch(
+        &baseline,
+        &patch
+            .writes
+            .iter()
+            .map(|write| (write.foa, write.bytes.clone()))
+            .collect::<Vec<_>>(),
+    )?;
+    let section_fingerprint = section_fingerprint(&patched)?;
+    if let Some(expected) = patch.patched_section_fingerprint {
+        if expected != section_fingerprint {
+            return Err(InstallerError::FingerprintMismatch {
+                expected,
+                actual: section_fingerprint,
+            });
+        }
+    }
+    let tags = build_core_tags(&manifest, section_fingerprint);
+    let exe_out = add_version_resource(&patched, &tags)?;
+
+    // §9.4 step 7: backfill `patchedSectionFingerprint` into the installed
+    // manifest, keeping comments and layout (§8.2 rule 6).
+    // §8.5 step 3: the pristine EXE backup is deliberately written *outside*
+    // the transaction journal — a rollback must never delete the only copy of
+    // the original executable.
+    if write_original_backup {
+        persist_original_backup(game_dir, &baseline, original_sha256)?;
+    }
+    let mut transaction = Transaction::begin(game_dir)?;
+    let staged = stage_package(&transaction, package_path, &manifest)?;
+    let backfilled = backfill_patched_section_fingerprint(
+        &staged.manifest_bytes,
+        GAME_EXE_REL,
+        &section_fingerprint,
+    )?;
+    let backfilled_sha256 = Sha256Hex::from_bytes(sha256_bytes(&backfilled));
+
+    // A reinstall replaces the whole core directory (spec §9.4 step 13).
+    if path_exists(&game_dir.join(CORE_REL))? {
+        transaction.delete_path(CORE_REL)?;
+    }
+
+    // The EXE is replaced first so a late failure exercises the full journal
+    // rollback over an already written executable.
+    let exe_staged = transaction.stage_bytes("installed/rwr_game.exe", &exe_out)?;
+    transaction.replace_file(
+        GAME_EXE_REL,
+        &exe_staged,
+        Sha256Hex::from_bytes(sha256_bytes(&exe_out)),
+    )?;
+
+    for file in &staged.files {
+        if file.section == FileSection::Plugin {
+            transaction.replace_file(&file.target, &file.staged, file.sha256)?;
+        }
+    }
+    let (config_installed, config_preserved) = plan_config_files(
+        &mut transaction,
+        game_dir,
+        &manifest.name,
+        manifest.version,
+        &staged.files,
+    )?;
+
+    let manifest_staged = transaction.stage_bytes("installed/manifest.yaml", &backfilled)?;
+    transaction.replace_file(
+        &format!("{CORE_REL}/manifest.yaml"),
+        &manifest_staged,
+        backfilled_sha256,
+    )?;
+    let ogre_staged = transaction.stage_bytes("installed/ogre_init.cfg", OGRE_INIT_CFG_CONTENT)?;
+    transaction.replace_file(
+        OGRE_INIT_CFG_REL,
+        &ogre_staged,
+        Sha256Hex::from_bytes(sha256_bytes(OGRE_INIT_CFG_CONTENT)),
+    )?;
+
+    // §9.4 step 12: an empty `plugins.yaml` on first install only.
+    let plugins_yaml_created = !path_exists(&game_dir.join(PLUGINS_YAML_REL))?;
+    if plugins_yaml_created {
+        let content = render_plugins_yaml(&[]);
+        let staged_yaml = transaction.stage_bytes("installed/plugins.yaml", content.as_bytes())?;
+        transaction.replace_file(
+            PLUGINS_YAML_REL,
+            &staged_yaml,
+            Sha256Hex::from_bytes(sha256_bytes(content.as_bytes())),
+        )?;
+    }
+
+    // §9.4 step 10.
+    let logs_dir_rel = format!("{LOGS_REL}/{}", manifest.name);
+    ensure_directory_if_present(game_dir, &logs_dir_rel)?;
+    transaction.create_dir(&logs_dir_rel)?;
+
+    let game_files = install_game_files(&mut transaction, game_dir, &manifest.name, &staged.files)?;
+    transaction.commit()?;
+
+    // §9.3 step 7 plus the §9.4 acceptance: the written EXE must classify as a
+    // managed modification carrying exactly the written tags.
+    if let Err(cause) = verify_core_exe(&exe_path, original_sha256, &tags, section_fingerprint) {
+        return Err(transaction.rollback_after_commit(cause));
+    }
+    let status = match read_installed_view(game_dir) {
+        Ok(view) => view
+            .core
+            .map(|core| core.status)
+            .unwrap_or(CoreStatus::Installed),
+        Err(cause) => return Err(transaction.rollback_after_commit(cause.into())),
+    };
+
+    Ok(CoreInstallReport {
+        name: manifest.name.clone(),
+        version: manifest.version,
+        status,
+        txid: transaction.txid().to_string(),
+        core_dir: game_dir.join(CORE_REL),
+        exe_path,
+        exe_sha256: Sha256Hex::from_bytes(sha256_bytes(&exe_out)),
+        section_fingerprint,
+        original_backup: game_dir.join(ORIGINAL_EXE_BACKUP_REL),
+        ogre_init_path: game_dir.join(OGRE_INIT_CFG_REL),
+        plugins_yaml_created,
+        config_installed,
+        config_preserved,
+        game_files,
+        backup_dir: transaction.backup_dir(),
+    })
+}
+
+/// Enable RExtCore: re-apply the patch from the pristine backup (spec §9.5).
+///
+/// Every enabled sub-plugin must stay compatible before the EXE is written.
+/// Enabling an already active core is a no-op (`changed = false`).
+pub fn enable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerError> {
+    let view = read_installed_view(game_dir)?;
+    let core = require_installed_core(&view)?;
+    let original_sha256 = core.original_info.original_exe_sha256;
+    // §9.5 step 2: the pristine backup is the patch input and must verify.
+    let baseline = read_original_backup(game_dir, original_sha256)?;
+    // §9.5 step 4: refuse to write the EXE while an enabled sub-plugin is
+    // incompatible with the current core.
+    check_enabled_plugins_compatible(&view, core)?;
+
+    let patch = core_replacement(core)?;
+    let patched = apply_patch(
+        &baseline,
+        &patch
+            .writes
+            .iter()
+            .map(|write| (write.foa, write.bytes.clone()))
+            .collect::<Vec<_>>(),
+    )?;
+    let section_fingerprint = section_fingerprint(&patched)?;
+    if let Some(expected) = patch.patched_section_fingerprint {
+        if expected != section_fingerprint {
+            return Err(InstallerError::FingerprintMismatch {
+                expected,
+                actual: section_fingerprint,
+            });
+        }
+    }
+
+    let exe_path = game_dir.join(GAME_EXE_REL);
+    let exe_bytes = read_game_exe(game_dir)?;
+    let identity = classify_exe(&exe_bytes, original_sha256)?;
+    match identity {
+        ExeIdentity::Managed(tags)
+            if tags.original_sha256_hash() == Some(original_sha256)
+                && tags.section_fingerprint == Some(section_fingerprint.to_string()) =>
+        {
+            return Ok(CoreToggleReport {
+                status: CoreStatus::Active,
+                changed: false,
+                exe_sha256: Sha256Hex::from_bytes(sha256_bytes(&exe_bytes)),
+                section_fingerprint,
+                txid: None,
+                backup_dir: None,
+            });
+        }
+        ExeIdentity::Original => {}
+        ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(original_sha256) => {}
+        ExeIdentity::Managed(_) | ExeIdentity::Unknown => {
+            return Err(InstallerError::ExeUnknown {
+                path: GAME_EXE_REL.to_string(),
+                detail: "the game EXE is not the known original nor a matching managed \
+                         modification"
+                    .to_string(),
+            })
+        }
+    }
+
+    // §9.5 steps 3 and 5: re-patch, write tags and restore `ogre_init.cfg`.
+    let tags = build_core_tags(core, section_fingerprint);
+    let exe_out = add_version_resource(&patched, &tags)?;
+    let mut transaction = Transaction::begin(game_dir)?;
+    let exe_staged = transaction.stage_bytes("enabled/rwr_game.exe", &exe_out)?;
+    transaction.replace_file(
+        GAME_EXE_REL,
+        &exe_staged,
+        Sha256Hex::from_bytes(sha256_bytes(&exe_out)),
+    )?;
+    let ogre_staged = transaction.stage_bytes("enabled/ogre_init.cfg", OGRE_INIT_CFG_CONTENT)?;
+    transaction.replace_file(
+        OGRE_INIT_CFG_REL,
+        &ogre_staged,
+        Sha256Hex::from_bytes(sha256_bytes(OGRE_INIT_CFG_CONTENT)),
+    )?;
+    transaction.commit()?;
+
+    if let Err(cause) = verify_core_exe(&exe_path, original_sha256, &tags, section_fingerprint) {
+        return Err(transaction.rollback_after_commit(cause));
+    }
+    Ok(CoreToggleReport {
+        status: CoreStatus::Active,
+        changed: true,
+        exe_sha256: Sha256Hex::from_bytes(sha256_bytes(&exe_out)),
+        section_fingerprint,
+        txid: Some(transaction.txid().to_string()),
+        backup_dir: transaction.backup_dir(),
+    })
+}
+
+/// Disable RExtCore: restore the pristine EXE from the backup (spec §9.5).
+///
+/// RExtCore files, sub-plugin files, configuration and `plugins.yaml` are kept
+/// so the core can be enabled again. All sub-plugins must be disabled first.
+pub fn disable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerError> {
+    let view = read_installed_view(game_dir)?;
+    let core = require_installed_core(&view)?;
+    if !view.enabled.is_empty() {
+        return Err(InstallerError::CoreHasEnabledPlugins {
+            plugins: view.enabled.clone(),
+        });
+    }
+    let original_sha256 = core.original_info.original_exe_sha256;
+    let backup = read_original_backup(game_dir, original_sha256)?;
+
+    let exe_bytes = read_game_exe(game_dir)?;
+    let exe_fingerprint = section_fingerprint(&exe_bytes)?;
+    match classify_exe(&exe_bytes, original_sha256)? {
+        ExeIdentity::Original => {
+            return Ok(CoreToggleReport {
+                status: CoreStatus::Disabled,
+                changed: false,
+                exe_sha256: Sha256Hex::from_bytes(sha256_bytes(&exe_bytes)),
+                section_fingerprint: exe_fingerprint,
+                txid: None,
+                backup_dir: None,
+            })
+        }
+        ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(original_sha256) => {}
+        ExeIdentity::Managed(_) | ExeIdentity::Unknown => {
+            return Err(InstallerError::ExeUnknown {
+                path: GAME_EXE_REL.to_string(),
+                detail: "the game EXE is not the known original nor a matching managed \
+                         modification"
+                    .to_string(),
+            })
+        }
+    }
+
+    let mut transaction = Transaction::begin(game_dir)?;
+    let exe_staged = transaction.stage_bytes("disabled/rwr_game.exe", &backup)?;
+    transaction.replace_file(GAME_EXE_REL, &exe_staged, original_sha256)?;
+    transaction.commit()?;
+
+    let restored =
+        read_game_exe(game_dir).map_err(|cause| transaction.rollback_after_commit(cause))?;
+    if Sha256Hex::from_bytes(sha256_bytes(&restored)) != original_sha256 {
+        let cause = InstallerError::VerificationFailed {
+            path: GAME_EXE_REL.to_string(),
+            expected: original_sha256.to_string(),
+            actual: Sha256Hex::from_bytes(sha256_bytes(&restored)).to_string(),
+        };
+        return Err(transaction.rollback_after_commit(cause));
+    }
+    Ok(CoreToggleReport {
+        status: CoreStatus::Disabled,
+        changed: true,
+        exe_sha256: original_sha256,
+        section_fingerprint: section_fingerprint(&restored)?,
+        txid: Some(transaction.txid().to_string()),
+        backup_dir: transaction.backup_dir(),
+    })
+}
+
+/// Uninstall RExtCore (spec §9.7).
+///
+/// Requires an empty `plugins.yaml` enabled list. A managed EXE modification
+/// is reverted to the pristine original. `RExtPlugins/RExtCore/` (which hosts
+/// `manifest.yaml` and `ogre_init.cfg`) and `plugins.yaml` are removed;
+/// sub-plugin directories stay. User configuration, runtime logs and the
+/// pristine EXE backup are kept unless `remove_config` is set (spec §9.7
+/// step 4); the backup is deliberately kept by default so the core can be
+/// reinstalled without a Steam verification.
+pub fn uninstall_rext_core(
+    game_dir: &Path,
+    remove_config: bool,
+) -> Result<CoreUninstallReport, InstallerError> {
+    let view = read_installed_view(game_dir)?;
+    let core = require_core_manifest(&view)?;
+    if !view.enabled.is_empty() {
+        return Err(InstallerError::CoreUninstallHasEnabledPlugins {
+            plugins: view.enabled.clone(),
+        });
+    }
+    let config_dir_rel = format!("{CONFIGS_REL}/{}", core.name);
+    let logs_dir_rel = format!("{LOGS_REL}/{}", core.name);
+    let defaults_dir_rel = format!("{DEFAULTS_REL}/{}", core.name);
+    let config_exists = path_exists(&game_dir.join(&config_dir_rel))?;
+    let logs_exists = path_exists(&game_dir.join(&logs_dir_rel))?;
+    let defaults_exists = path_exists(&game_dir.join(&defaults_dir_rel))?;
+    let removed_ogre_init = path_exists(&game_dir.join(OGRE_INIT_CFG_REL))?;
+    let plugins_yaml_exists = path_exists(&game_dir.join(PLUGINS_YAML_REL))?;
+
+    // §9.7 step 2: a pristine EXE needs no restore and therefore no backup.
+    let original_sha256 = core.original_info.original_exe_sha256;
+    let restore_bytes = match classify_exe(&read_game_exe(game_dir)?, original_sha256)? {
+        ExeIdentity::Original => None,
+        ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(original_sha256) => {
+            Some(read_original_backup(game_dir, original_sha256)?)
+        }
+        ExeIdentity::Managed(_) | ExeIdentity::Unknown => {
+            return Err(InstallerError::ExeUnknown {
+                path: GAME_EXE_REL.to_string(),
+                detail: "the game EXE is not the known original nor a matching managed \
+                         modification"
+                    .to_string(),
+            })
+        }
+    };
+    let exe_restored = restore_bytes.is_some();
+
+    let mut transaction = Transaction::begin(game_dir)?;
+    if let Some(backup) = &restore_bytes {
+        let exe_staged = transaction.stage_bytes("uninstalled/rwr_game.exe", backup)?;
+        transaction.replace_file(GAME_EXE_REL, &exe_staged, original_sha256)?;
+    }
+    let (game_files, game_files_backup_retained) = uninstall_game_files(
+        &mut transaction,
+        game_dir,
+        &core.name,
+        &core.files.game_files,
+    )?;
+
+    transaction.delete_path(CORE_REL)?;
+    if plugins_yaml_exists {
+        transaction.delete_path(PLUGINS_YAML_REL)?;
+    }
+    let removed_config_dir = if remove_config && config_exists {
+        transaction.delete_path(&config_dir_rel)?;
+        Some(game_dir.join(&config_dir_rel))
+    } else {
+        None
+    };
+    let removed_logs_dir = if remove_config && logs_exists {
+        transaction.delete_path(&logs_dir_rel)?;
+        Some(game_dir.join(&logs_dir_rel))
+    } else {
+        None
+    };
+    let removed_defaults_dir = if remove_config && defaults_exists {
+        transaction.delete_path(&defaults_dir_rel)?;
+        Some(game_dir.join(&defaults_dir_rel))
+    } else {
+        None
+    };
+    transaction.commit()?;
+
+    let view_after = read_installed_view(game_dir)?;
+    if view_after.core.is_some() {
+        let cause = InstallerError::VerificationFailed {
+            path: CORE_REL.to_string(),
+            expected: "absent".to_string(),
+            actual: "present".to_string(),
+        };
+        return Err(transaction.rollback_after_commit(cause));
+    }
+    Ok(CoreUninstallReport {
+        txid: transaction.txid().to_string(),
+        exe_restored,
+        exe_sha256: Sha256Hex::from_bytes(sha256_bytes(&read_game_exe(game_dir)?)),
+        removed_core_dir: game_dir.join(CORE_REL),
+        removed_ogre_init,
+        removed_plugins_yaml: plugins_yaml_exists,
+        removed_config_dir,
+        retained_config_dir: (config_exists && !remove_config)
+            .then(|| game_dir.join(&config_dir_rel)),
+        removed_logs_dir,
+        retained_logs_dir: (logs_exists && !remove_config).then(|| game_dir.join(&logs_dir_rel)),
+        removed_defaults_dir,
+        game_files,
+        game_files_backup_retained,
+        original_backup: game_dir.join(ORIGINAL_EXE_BACKUP_REL),
         backup_dir: transaction.backup_dir(),
     })
 }
@@ -1450,11 +2234,412 @@ pub fn uninstall_subplugin(
 // Precondition helpers
 // ---------------------------------------------------------------------------
 
+/// Read `<game>/rwr_game.exe` (spec §8).
+fn read_game_exe(game_dir: &Path) -> Result<Vec<u8>, InstallerError> {
+    let path = game_dir.join(GAME_EXE_REL);
+    fs::read(&path).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => InstallerError::GameExeMissing {
+            path: GAME_EXE_REL.to_string(),
+        },
+        _ => io_error(format!("read {}", path.display()), error),
+    })
+}
+
+/// Classify the current game EXE against one known original (spec §8.5).
+fn classify_exe(exe_bytes: &[u8], original: Sha256Hex) -> Result<ExeIdentity, InstallerError> {
+    identify_exe(exe_bytes, &[original]).map_err(InstallerError::Pe)
+}
+
+/// The `patchInfo.replacements.rwr_game.exe` entry of a core manifest
+/// (spec §8.2).
+fn core_replacement(manifest: &Manifest) -> Result<&PatchReplacement, InstallerError> {
+    manifest
+        .patch_info
+        .as_ref()
+        .and_then(|info| {
+            info.replacements
+                .iter()
+                .find(|(exe, _)| exe.eq_ignore_ascii_case(GAME_EXE_REL))
+        })
+        .map(|(_, replacement)| replacement)
+        .ok_or(InstallerError::CorePatchMissing {
+            exe: GAME_EXE_REL.to_string(),
+        })
+}
+
+/// Build the four §8.4 tags for a patched core install.
+///
+/// `GameVersion` comes from `originalInfo.rwr_game.exe.gameVersionLabel`
+/// (spec §8.4); an informational label is not mandatory in the manifest, so a
+/// missing one is written as `unknown` rather than blocking the install.
+fn build_core_tags(manifest: &Manifest, section_fingerprint: Sha256Hex) -> VersionTags {
+    VersionTags {
+        original_sha256: Some(manifest.original_info.original_exe_sha256.to_string()),
+        section_fingerprint: Some(section_fingerprint.to_string()),
+        game_version: Some(
+            manifest
+                .original_info
+                .game_version_label
+                .clone()
+                .unwrap_or_else(|| "unknown".to_string()),
+        ),
+        patched_timestamp: Some(iso8601_utc_now()),
+    }
+}
+
+/// Current time as `YYYY-MM-DDTHH:MM:SSZ` (spec §8.4).
+fn iso8601_utc_now() -> String {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0);
+    iso8601_utc_from_unix_seconds(seconds)
+}
+
+/// Format a Unix timestamp as `YYYY-MM-DDTHH:MM:SSZ` without a date crate.
+fn iso8601_utc_from_unix_seconds(seconds: i64) -> String {
+    let days = seconds.div_euclid(86_400);
+    let time_of_day = seconds.rem_euclid(86_400);
+    let (year, month, day) = civil_from_unix_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        time_of_day / 3600,
+        (time_of_day % 3600) / 60,
+        time_of_day % 60
+    )
+}
+
+/// Days since 1970-01-01 to a civil date (Howard Hinnant's `civil_from_days`).
+fn civil_from_unix_days(days: i64) -> (i64, u32, u32) {
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * shifted_month + 2) / 5 + 1) as u32;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    } as u32;
+    (year + i64::from(month <= 2), month, day)
+}
+
+/// Read the pristine EXE backup and verify it against `originalExeSha256`
+/// (spec §8.5 step 4).
+fn read_original_backup(game_dir: &Path, expected: Sha256Hex) -> Result<Vec<u8>, InstallerError> {
+    let path = game_dir.join(ORIGINAL_EXE_BACKUP_REL);
+    let bytes = fs::read(&path).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => InstallerError::OriginalBackupMissing {
+            path: ORIGINAL_EXE_BACKUP_REL.to_string(),
+        },
+        _ => io_error(format!("read {}", path.display()), error),
+    })?;
+    let actual = Sha256Hex::from_bytes(sha256_bytes(&bytes));
+    if actual != expected {
+        return Err(InstallerError::OriginalBackupMismatch {
+            path: ORIGINAL_EXE_BACKUP_REL.to_string(),
+            expected,
+            actual,
+        });
+    }
+    Ok(bytes)
+}
+
+/// Write the pristine EXE backup outside any transaction (spec §8.5 step 3).
+///
+/// Idempotent: an existing backup that already hashes to `originalExeSha256`
+/// is left untouched. The write itself is atomic (staged temporary file plus
+/// same-volume rename and `sync_all`), and because it never enters a
+/// transaction journal, a rollback can never delete it.
+fn persist_original_backup(
+    game_dir: &Path,
+    baseline: &[u8],
+    expected: Sha256Hex,
+) -> Result<(), InstallerError> {
+    let path = game_dir.join(ORIGINAL_EXE_BACKUP_REL);
+    if path_exists(&path)? {
+        let actual = hash_file(&path)
+            .map_err(|error| io_error(format!("read {}", path.display()), error))?;
+        if actual == expected {
+            return Ok(());
+        }
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| io_error(format!("create {}", parent.display()), error))?;
+    }
+    write_atomic(&path, baseline)?;
+    let actual =
+        hash_file(&path).map_err(|error| io_error(format!("read {}", path.display()), error))?;
+    if actual != expected {
+        return Err(InstallerError::VerificationFailed {
+            path: ORIGINAL_EXE_BACKUP_REL.to_string(),
+            expected: expected.to_string(),
+            actual: actual.to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// Re-read the written EXE and check identity, tags and fingerprint
+/// (spec §9.3 step 7).
+fn verify_core_exe(
+    exe_path: &Path,
+    original: Sha256Hex,
+    tags: &VersionTags,
+    expected_fingerprint: Sha256Hex,
+) -> Result<(), InstallerError> {
+    let bytes = fs::read(exe_path)
+        .map_err(|error| io_error(format!("read {}", exe_path.display()), error))?;
+    match classify_exe(&bytes, original)? {
+        ExeIdentity::Managed(found) if &found == tags => {}
+        found => {
+            return Err(InstallerError::VerificationFailed {
+                path: GAME_EXE_REL.to_string(),
+                expected: format!("managed modification with tags {tags:?}"),
+                actual: format!("{found:?}"),
+            })
+        }
+    }
+    let actual_fingerprint = section_fingerprint(&bytes)?;
+    if actual_fingerprint != expected_fingerprint {
+        return Err(InstallerError::VerificationFailed {
+            path: GAME_EXE_REL.to_string(),
+            expected: expected_fingerprint.to_string(),
+            actual: actual_fingerprint.to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// Reject an install that is not a same-core reinstall (spec §9.4 premise).
+///
+/// RExtCore update (spec §9.6) is not implemented in this checkpoint: a core
+/// package for a different game baseline is rejected instead of half-applied.
+/// A core directory whose manifest cannot be read is treated as a repair
+/// reinstall of the same core.
+fn check_reinstall_only(game_dir: &Path, manifest: &Manifest) -> Result<(), InstallerError> {
+    let core_manifest_path = game_dir.join(format!("{CORE_REL}/manifest.yaml"));
+    let Ok(bytes) = fs::read(&core_manifest_path) else {
+        return Ok(());
+    };
+    let Ok(installed) = parse_manifest_bytes(&bytes) else {
+        return Ok(());
+    };
+    if installed.name != manifest.name
+        || installed.original_info.original_exe_sha256 != manifest.original_info.original_exe_sha256
+        || installed.version != manifest.version
+    {
+        // §9.6 (RExtCore update) is not implemented in this checkpoint: a
+        // different game baseline or a different core version is an update,
+        // and updates must never be half-applied as a reinstall.
+        return Err(InstallerError::UnsupportedFeature {
+            feature: "rextcore-update",
+        });
+    }
+    Ok(())
+}
+
+/// Every enabled sub-plugin must stay compatible with `core` before the EXE
+/// is written (spec §9.5 step 4).
+fn check_enabled_plugins_compatible(
+    view: &InstalledView,
+    core: &Manifest,
+) -> Result<(), InstallerError> {
+    for name in &view.enabled {
+        let plugin = view
+            .plugin(name)
+            .ok_or_else(|| InstallerError::PluginNotInstalled { name: name.clone() })?;
+        let manifest = require_plugin_manifest(plugin)?;
+        ensure_core_compatible(
+            core.rextcore_compat_version,
+            manifest.rextcore_compat_version,
+            &manifest.name,
+        )?;
+        ensure_original_exe_matches(manifest, core)?;
+    }
+    Ok(())
+}
+
+/// Record `gameFiles` backups and queue their installation (spec §9.8 step 8).
+///
+/// Every target that is overwritten and has no recorded original yet is copied
+/// to `<manager>/backups/game-files/<owner>/<target>` inside the same
+/// transaction, so an uninstall can restore it (spec §9.12 step 3). Targets
+/// created by the install have no backup and are deleted on uninstall.
+fn install_game_files(
+    transaction: &mut Transaction,
+    game_dir: &Path,
+    owner: &str,
+    staged_files: &[StagedFile],
+) -> Result<Vec<GameFileInstall>, InstallerError> {
+    let mut installed = Vec::new();
+    for file in staged_files
+        .iter()
+        .filter(|file| file.section == FileSection::GameFiles)
+    {
+        ensure_ancestors_are_directories(game_dir, &file.target, true)?;
+        let backup_rel = game_file_backup_rel(owner, &file.target);
+        let target = game_dir.join(&file.target);
+        let backup = game_dir.join(&backup_rel);
+        let mut recorded_backup = None;
+        if !path_exists(&backup)? && path_exists(&target)? {
+            // Only the first overwrite records an original: a reinstall must
+            // not replace the pristine pre-RExt file with our own payload.
+            let staged_backup = transaction.stage_file(&backup_rel, &target)?;
+            let original_hash = hash_file(&target)
+                .map_err(|error| io_error(format!("read {}", target.display()), error))?;
+            transaction.replace_file(&backup_rel, &staged_backup, original_hash)?;
+            recorded_backup = Some(backup);
+        } else if path_exists(&backup)? {
+            recorded_backup = Some(backup);
+        }
+        transaction.replace_file(&file.target, &file.staged, file.sha256)?;
+        installed.push(GameFileInstall {
+            target: file.target.clone(),
+            backup: recorded_backup,
+        });
+    }
+    Ok(installed)
+}
+
+/// Resolve owned `gameFiles` on uninstall (spec §9.12 step 3).
+///
+/// Unchanged files get their recorded original back (or are deleted when the
+/// install created them), modified files are kept and reported as conflicts,
+/// and already deleted files are only recorded. The backup tree is dropped
+/// once everything is resolved and kept while conflicts remain.
+fn uninstall_game_files(
+    transaction: &mut Transaction,
+    game_dir: &Path,
+    owner: &str,
+    owned: &[FileEntry],
+) -> Result<(Vec<GameFileOutcome>, Option<PathBuf>), InstallerError> {
+    let mut outcomes = Vec::new();
+    // Missing and conflict outcomes both leave the recorded originals as the
+    // only recovery path, so the backup tree survives either (spec §9.12
+    // step 3).
+    let mut keep_backups = false;
+    for entry in owned {
+        let backup_rel = game_file_backup_rel(owner, &entry.target);
+        let backup = game_dir.join(&backup_rel);
+        let target = game_dir.join(&entry.target);
+        let current = match hash_file(&target) {
+            Ok(hash) => hash,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                keep_backups = true;
+                outcomes.push(GameFileOutcome::Missing {
+                    target: entry.target.clone(),
+                });
+                continue;
+            }
+            Err(error) => return Err(io_error(format!("read {}", target.display()), error)),
+        };
+        if current != entry.sha256 {
+            keep_backups = true;
+            outcomes.push(GameFileOutcome::Conflict {
+                target: entry.target.clone(),
+                expected_sha256: entry.sha256,
+                actual_sha256: current,
+            });
+            continue;
+        }
+        if path_exists(&backup)? {
+            let staged = transaction.stage_file(&entry.target, &backup)?;
+            let restored_sha256 = hash_file(&backup)
+                .map_err(|error| io_error(format!("read {}", backup.display()), error))?;
+            transaction.replace_file(&entry.target, &staged, restored_sha256)?;
+            outcomes.push(GameFileOutcome::Restored {
+                target: entry.target.clone(),
+                restored_sha256,
+            });
+        } else {
+            transaction.delete_path(&entry.target)?;
+            outcomes.push(GameFileOutcome::Removed {
+                target: entry.target.clone(),
+            });
+        }
+    }
+
+    let backup_root_rel = format!("{GAME_FILE_BACKUP_ROOT_REL}/{owner}");
+    let backup_root = game_dir.join(&backup_root_rel);
+    if keep_backups {
+        // Keep the recorded originals so the user can still recover them.
+        Ok((outcomes, Some(backup_root)))
+    } else {
+        if path_exists(&backup_root)? {
+            transaction.delete_path(&backup_root_rel)?;
+        }
+        Ok((outcomes, None))
+    }
+}
+
+/// `<manager>/backups/game-files/<owner>/<target>` for one owned game file.
+fn game_file_backup_rel(owner: &str, target: &str) -> String {
+    format!("{GAME_FILE_BACKUP_ROOT_REL}/{owner}/{target}")
+}
+
+/// Queue §9.13 configuration handling for every `payload/config` file.
+///
+/// The native template is always recorded under
+/// `.rext-manager/defaults/<name>/<version>/`; the user target is only copied
+/// when it does not exist yet. Returns `(installed, preserved)` targets.
+fn plan_config_files(
+    transaction: &mut Transaction,
+    game_dir: &Path,
+    name: &str,
+    version: StrictVersion,
+    staged_files: &[StagedFile],
+) -> Result<(Vec<String>, Vec<String>), InstallerError> {
+    let defaults_dir_rel = format!("{DEFAULTS_REL}/{name}/{version}");
+    let config_root = format!("{CONFIGS_REL}/{name}");
+    let mut installed = Vec::new();
+    let mut preserved = Vec::new();
+    for file in staged_files
+        .iter()
+        .filter(|file| file.section == FileSection::Config)
+    {
+        let rest = file
+            .target
+            .strip_prefix(&format!("{config_root}/"))
+            .ok_or_else(|| InstallerError::TargetConflict {
+                path: file.target.clone(),
+                detail: format!("configuration target is outside {config_root}"),
+            })?;
+        let defaults_target = format!("{defaults_dir_rel}/{rest}");
+        ensure_ancestors_are_directories(game_dir, &defaults_target, true)?;
+        transaction.replace_file(&defaults_target, &file.staged, file.sha256)?;
+
+        let config_target = game_dir.join(&file.target);
+        ensure_ancestors_are_directories(game_dir, &file.target, true)?;
+        if path_exists(&config_target)? {
+            preserved.push(file.target.clone());
+        } else {
+            transaction.replace_file(&file.target, &file.staged, file.sha256)?;
+            installed.push(file.target.clone());
+        }
+    }
+    Ok((installed, preserved))
+}
+
+fn require_core_manifest(view: &InstalledView) -> Result<&Manifest, InstallerError> {
+    let Some(core) = view.core.as_ref() else {
+        return Err(InstallerError::CoreNotInstalled);
+    };
+    core.manifest
+        .as_ref()
+        .ok_or(InstallerError::CoreManifestMissing)
+}
+
 fn require_installed_core(view: &InstalledView) -> Result<&Manifest, InstallerError> {
     let Some(core) = view.core.as_ref() else {
         return Err(InstallerError::CoreNotInstalled);
     };
-    if core.status != CoreStatus::Installed {
+    if !core.status.files_complete() {
         return Err(InstallerError::CoreUnavailable {
             status: core.status,
             reasons: core.broken_reasons.clone(),
@@ -1800,6 +2985,8 @@ struct StagedFile {
 struct StagedPackage {
     manifest_staged: PathBuf,
     manifest_sha256: Sha256Hex,
+    /// Raw `manifest.yaml` bytes as validated (spec §8.2 rule 6 backfill).
+    manifest_bytes: Vec<u8>,
     files: Vec<StagedFile>,
 }
 
@@ -1839,10 +3026,6 @@ fn stage_package(
 
     let mut files = Vec::new();
     for (section, entry) in manifest.files.all() {
-        if section == FileSection::GameFiles {
-            // Rejected before the transaction starts; kept as a guard.
-            continue;
-        }
         let mut zip_entry = archive
             .by_name(&entry.path)
             .map_err(|error| InstallerError::Io {
@@ -1872,6 +3055,7 @@ fn stage_package(
     Ok(StagedPackage {
         manifest_staged,
         manifest_sha256,
+        manifest_bytes,
         files,
     })
 }
@@ -2219,12 +3403,46 @@ fn copy_path_io(source: &Path, destination: &Path) -> io::Result<()> {
         }
         Ok(())
     } else {
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::copy(source, destination)?;
-        Ok(())
+        copy_file_atomic(source, destination)
     }
+}
+
+/// Copy one file through a staged temporary file, `sync_all` and a
+/// same-volume rename — the backup copies must be atomic like every other
+/// write (spec §9.3 step 6).
+fn copy_file_atomic(source: &Path, destination: &Path) -> io::Result<()> {
+    let parent = destination.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} has no parent directory", destination.display()),
+        )
+    })?;
+    fs::create_dir_all(parent)?;
+    let file_name = destination.file_name().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} has no file name", destination.display()),
+        )
+    })?;
+    let temp = parent.join(format!(
+        ".{}.rext-copy-{}",
+        file_name.to_string_lossy(),
+        SESSION_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = (|| {
+        // A manual stream copy keeps the temporary file writable on Windows
+        // (`fs::copy` would carry over a read-only source attribute).
+        let mut source_file = fs::File::open(source)?;
+        let mut temp_file = fs::File::create(&temp)?;
+        io::copy(&mut source_file, &mut temp_file)?;
+        temp_file.sync_all()?;
+        drop(temp_file);
+        fs::rename(&temp, destination)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
 }
 
 /// Remove a file or directory, clearing read-only attributes first so a
@@ -2360,7 +3578,13 @@ fn new_txid() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rext::state::read_plugins_yaml;
+    use crate::rext::pe::tests::{
+        build_pe, icon_resources, managed_exe_fixture, reloc_section_bytes, resource_blob,
+        TestSection,
+    };
+    use crate::rext::pe::PeImage;
+    use crate::rext::state::{read_plugins_yaml, write_plugins_yaml};
+    use base64::Engine;
     use tempfile::TempDir;
 
     const SHA_EXE: &str = "303fdba4cf6e61075eb8d6a7a1f835eea995d25b37a265bfb6a17465b53d8fec";
@@ -2434,6 +3658,9 @@ mod tests {
             core_manifest(version, compat, original_sha).as_bytes(),
         );
         write(&core.join("RExtCore.dll"), b"MZ-core");
+        // A managed game EXE: without one the core derives `broken`
+        // (spec §8.5).
+        write(&game.join("rwr_game.exe"), &managed_exe_fixture());
     }
 
     fn installed_plugin_manifest(
@@ -3303,17 +4530,31 @@ mod tests {
     }
 
     #[test]
-    fn rext_installer_rejects_game_files_until_cp4() {
+    fn rext_installer_installs_game_files_and_backs_up_originals() {
         let (dir, game) = game_sandbox();
         install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
-        let spec = PackageSpec::plugin("IMExt", "1.2.2")
-            .game_file("media/packages/vanilla/fonts/test.ttf", DLL_OTHER);
-        let path = package_path(dir.path(), &spec);
+        let target = "media/packages/vanilla/fonts/test.ttf";
+        write(&game.join(target), USER_CONFIG);
 
-        let error = install_subplugin(&game, &path).expect_err("gameFiles unsupported");
-        assert_eq!(error.code(), "installer.unsupported_feature");
-        assert_absent(&game.join(MANAGER_REL));
-        assert_absent(&plugin_dir(&game, "IMExt"));
+        let spec = PackageSpec::plugin("IMExt", "1.2.2").game_file(target, DLL_OTHER);
+        let report = install_subplugin(&game, &package_path(dir.path(), &spec))
+            .expect("gameFiles must install");
+
+        assert_file(&game.join(target), DLL_OTHER);
+        let installed = report
+            .game_files
+            .iter()
+            .find(|file| file.target == target)
+            .expect("game file report");
+        let backup = installed.backup.as_ref().expect("original backed up");
+        assert_file(backup, USER_CONFIG);
+
+        // Uninstall restores the pre-install original (spec §9.12 step 3).
+        let uninstall = uninstall_subplugin(&game, "IMExt", false).expect("uninstall");
+        assert_file(&game.join(target), USER_CONFIG);
+        assert!(uninstall.game_files.iter().any(|outcome| {
+            matches!(outcome, GameFileOutcome::Restored { target: restored, .. } if restored == target)
+        }));
     }
 
     #[test]
@@ -3762,5 +5003,1148 @@ mod tests {
         {
             std::os::unix::fs::symlink(target, link).is_ok()
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // CP4c fixtures: a synthetic original EXE and a synthetic RExtCore package
+    // (spec §8 / §9.4). Expected hashes are computed with independent SHA-256
+    // and a §8.3 encoder written from the spec text — never derived from the
+    // identify / fingerprint code under test.
+    // -----------------------------------------------------------------------
+
+    const CORE_DLL: &[u8] = b"MZ\x90\x00 synthetic RExtCore payload";
+    const CORE_CONFIG: &[u8] = b"# RExtCore config\nkey: default\n";
+    const GAME_VERSION_LABEL: &str = "1.98.1";
+    /// Safe-to-patch area inside the fixture `.text` (raw 0x200..0x400).
+    const PATCH_FOA_FIRST: u64 = 0x280;
+    const PATCH_FOA_SECOND: u64 = 0x300;
+    /// `.rsrc` raw range of the fixture; the version write may relocate it.
+    const RSRC_RAW_START: usize = 0x800;
+    const RSRC_RAW_END: usize = 0xC00;
+
+    fn patch_writes_a() -> Vec<(u64, Vec<u8>)> {
+        vec![
+            (PATCH_FOA_FIRST, vec![0xDE, 0xAD, 0xBE, 0xEF]),
+            (PATCH_FOA_SECOND, vec![0x11, 0x22, 0x33, 0x44, 0x55]),
+        ]
+    }
+
+    fn patch_writes_b() -> Vec<(u64, Vec<u8>)> {
+        vec![
+            (PATCH_FOA_FIRST, vec![0x01, 0x02, 0x03, 0x04]),
+            (PATCH_FOA_SECOND, vec![0xA5; 8]),
+        ]
+    }
+
+    /// Three section synthetic PE (`.text`, `.rsrc`, `.reloc`).
+    fn original_exe_sections() -> Vec<TestSection> {
+        let mut rsrc = resource_blob(0x2000, &icon_resources());
+        assert!(rsrc.len() <= 0x400);
+        rsrc.resize(0x400, 0);
+        vec![
+            TestSection {
+                name: ".text",
+                virtual_address: 0x1000,
+                virtual_size: 0x200,
+                raw_address: 0x200,
+                raw_size: 0x200,
+                data: vec![0x90; 0x200],
+            },
+            TestSection {
+                name: ".rsrc",
+                virtual_address: 0x2000,
+                virtual_size: 0x400,
+                raw_address: RSRC_RAW_START as u32,
+                raw_size: 0x400,
+                data: rsrc,
+            },
+            TestSection {
+                name: ".reloc",
+                virtual_address: 0x3000,
+                virtual_size: 0x100,
+                raw_address: 0x600,
+                raw_size: 0x200,
+                data: reloc_section_bytes(),
+            },
+        ]
+    }
+
+    fn patch_u32(target: &mut [u8], offset: usize, value: u32) {
+        target[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    /// The synthetic pristine `rwr_game.exe`.
+    fn original_exe() -> Vec<u8> {
+        let mut bytes = build_pe(&original_exe_sections(), false);
+        // `build_pe` leaves the alignment fields zero; the §8.4 writer needs
+        // them on the relocation path.
+        patch_u32(&mut bytes, 0x58 + 32, 0x1000); // SectionAlignment
+        patch_u32(&mut bytes, 0x58 + 36, 0x200); // FileAlignment
+        patch_u32(&mut bytes, 0x58 + 56, 0x3fff); // SizeOfImage
+        bytes
+    }
+
+    /// §8.3 fingerprint encoded straight from the spec text over the
+    /// non-`.rsrc` fixture sections.
+    fn reference_fingerprint(sections: &[TestSection]) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(b"RWR-PATCHED-SECTIONS-v1\0");
+        for section in sections {
+            if section.name == ".rsrc" {
+                continue;
+            }
+            let name = section.name.as_bytes();
+            hasher.update((name.len() as u32).to_le_bytes());
+            hasher.update(name);
+            hasher.update(section.virtual_address.to_le_bytes());
+            hasher.update(section.virtual_size.to_le_bytes());
+            hasher.update(section.raw_address.to_le_bytes());
+            hasher.update(section.raw_size.to_le_bytes());
+            hasher.update(&section.data);
+        }
+        hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// Fixture sections with `writes` applied (the expected post-patch state).
+    fn patched_sections(writes: &[(u64, Vec<u8>)]) -> Vec<TestSection> {
+        let mut sections = original_exe_sections();
+        let raw_address = sections[0].raw_address as usize;
+        for (foa, bytes) in writes {
+            let start = *foa as usize - raw_address;
+            sections[0].data[start..start + bytes.len()].copy_from_slice(bytes);
+        }
+        sections
+    }
+
+    fn write_zip(path: &Path, entries: &[(String, Vec<u8>)]) {
+        let file = fs::File::create(path).expect("create package");
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, bytes) in entries {
+            zip.start_file(name.as_str(), options).expect("zip entry");
+            zip.write_all(bytes).expect("write zip entry");
+        }
+        zip.finish().expect("finish zip");
+    }
+
+    /// One `patchInfo.replacements` entry for `exe` (spec §8.2).
+    fn replacement_yaml(exe: &str, writes: &[(u64, Vec<u8>)]) -> String {
+        let mut yaml =
+            format!("    {exe}:\n      patchedSectionFingerprint: null\n      writes:\n");
+        for (foa, bytes) in writes {
+            yaml.push_str(&format!(
+                "      - foa: {foa}\n        bytes: {}\n",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            ));
+        }
+        yaml
+    }
+
+    /// Synthetic `kind: core` package targeting the fixture EXE.
+    fn core_package(
+        sandbox: &Path,
+        label: &str,
+        original_sha: &str,
+        writes: &[(u64, Vec<u8>)],
+    ) -> PathBuf {
+        core_package_ex(
+            sandbox,
+            label,
+            &CoreManifestSpec::core(original_sha, replacement_yaml("rwr_game.exe", writes)),
+        )
+    }
+
+    /// Knobs of the synthetic `kind: core` package (spec §6.3).
+    struct CoreManifestSpec {
+        name: String,
+        entry_dll: String,
+        version: String,
+        original_sha: String,
+        /// Raw body under `patchInfo.replacements`.
+        replacements_yaml: String,
+        /// Declared `patchedSectionFingerprint` of the `rwr_game.exe` entry.
+        prefill_fingerprint: String,
+    }
+
+    impl CoreManifestSpec {
+        /// The RExtCore baseline the edge-case tests vary.
+        fn core(original_sha: &str, replacements_yaml: String) -> Self {
+            Self {
+                name: "RExtCore".to_string(),
+                entry_dll: "RExtCore.dll".to_string(),
+                version: "1.2.2".to_string(),
+                original_sha: original_sha.to_string(),
+                replacements_yaml,
+                prefill_fingerprint: "null".to_string(),
+            }
+        }
+    }
+
+    /// Synthetic `kind: core` package with the identity / `patchInfo` knobs
+    /// the edge-case tests need (spec §6.3).
+    fn core_package_ex(sandbox: &Path, label: &str, spec: &CoreManifestSpec) -> PathBuf {
+        let CoreManifestSpec {
+            name,
+            entry_dll,
+            version,
+            original_sha,
+            replacements_yaml,
+            prefill_fingerprint,
+        } = spec;
+        let manifest = format!(
+            "schemaVersion: 1\n\
+             kind: core\n\
+             name: {name}\n\
+             version: {version}\n\
+             rextcoreCompatVersion: 1.0.0\n\
+             entryDll: {entry_dll}\n\
+             originalInfo:\n\
+             \x20 rwr_game.exe:\n\
+             \x20   originalExeSha256: {original_sha}\n\
+             \x20   gameVersionLabel: {GAME_VERSION_LABEL}\n\
+             patchInfo:\n\
+             \x20 patchProtocol: 1\n\
+             \x20 replacements:\n\
+             {replacements_yaml}\
+             files:\n\
+             \x20 plugin:\n\
+             \x20 - path: payload/plugin/{entry_dll}\n\
+             \x20   target: RExtPlugins/RExtCore/{entry_dll}\n\
+             \x20   sha256: {}\n\
+             \x20 gameFiles: []\n\
+             \x20 config:\n\
+             \x20 - path: payload/config/rextcore_config.yaml\n\
+             \x20   target: RExtPlugins/Configs/{name}/rextcore_config.yaml\n\
+             \x20   sha256: {}\n",
+            sha_hex(CORE_DLL),
+            sha_hex(CORE_CONFIG),
+        );
+        let manifest = manifest.replace(
+            "patchedSectionFingerprint: null",
+            &format!("patchedSectionFingerprint: {prefill_fingerprint}"),
+        );
+        let path = sandbox.join(format!("RExtCore-{label}.rextpkg"));
+        write_zip(
+            &path,
+            &[
+                ("manifest.yaml".to_string(), manifest.into_bytes()),
+                (format!("payload/plugin/{entry_dll}"), CORE_DLL.to_vec()),
+                (
+                    "payload/config/rextcore_config.yaml".to_string(),
+                    CORE_CONFIG.to_vec(),
+                ),
+            ],
+        );
+        path
+    }
+
+    /// Sandbox with a synthetic pristine `rwr_game.exe`; returns the EXE bytes
+    /// and its independently computed SHA-256.
+    fn game_with_original_exe() -> (TempDir, PathBuf, Vec<u8>, String) {
+        let (dir, game) = game_sandbox();
+        let exe = original_exe();
+        write(&game.join(GAME_EXE_REL), &exe);
+        let original_sha = sha_hex(&exe);
+        (dir, game, exe, original_sha)
+    }
+
+    fn install_core_package(
+        game: &Path,
+        sandbox: &Path,
+        label: &str,
+        original_sha: &str,
+        writes: &[(u64, Vec<u8>)],
+    ) -> CoreInstallReport {
+        let package = core_package(sandbox, label, original_sha, writes);
+        install_rext_core(game, &package).expect("install RExtCore")
+    }
+
+    /// Byte-exact patch assertion: every write lands verbatim and no byte
+    /// outside a write changes — except the documented §8.4 version-write
+    /// surface (resource data directory, `.rsrc` section row and raw range),
+    /// which `add_version_resource` is allowed to update.
+    fn assert_patched_exe(exe: &[u8], original: &[u8], writes: &[(u64, Vec<u8>)]) {
+        for (foa, bytes) in writes {
+            let start = *foa as usize;
+            assert_eq!(
+                &exe[start..start + bytes.len()],
+                bytes.as_slice(),
+                "patch write at {foa:#x}"
+            );
+        }
+        // Section table row of `.rsrc` (2nd row) and the resource data
+        // directory of the optional header.
+        const OPTIONAL_START: usize = 0x58;
+        const RSRC_ROW_START: usize = OPTIONAL_START + 224 + 40;
+        let resource_directory = OPTIONAL_START + 96 + 2 * 8;
+        for (index, (before, after)) in original.iter().zip(exe).enumerate() {
+            let version_write_surface = (RSRC_RAW_START..RSRC_RAW_END).contains(&index)
+                || (resource_directory..resource_directory + 8).contains(&index)
+                || (RSRC_ROW_START..RSRC_ROW_START + 40).contains(&index)
+                || (OPTIONAL_START + 56..OPTIONAL_START + 60).contains(&index);
+            if version_write_surface {
+                continue;
+            }
+            let in_write = writes.iter().any(|(foa, bytes)| {
+                (index as u64) >= *foa && (index as u64) < *foa + bytes.len() as u64
+            });
+            if in_write {
+                continue;
+            }
+            assert_eq!(
+                before, after,
+                "byte {index:#x} outside a write must not change"
+            );
+        }
+    }
+
+    fn installed_core_manifest(game: &Path) -> Manifest {
+        let bytes = fs::read(game.join(format!("{CORE_REL}/manifest.yaml"))).expect("manifest");
+        parse_manifest_bytes(&bytes).expect("parse installed manifest")
+    }
+
+    fn backfilled_fingerprint(manifest: &Manifest) -> Option<String> {
+        manifest
+            .patch_info
+            .as_ref()?
+            .replacements
+            .iter()
+            .find(|(exe, _)| exe == GAME_EXE_REL)?
+            .1
+            .patched_section_fingerprint
+            .map(|fingerprint| fingerprint.to_string())
+    }
+
+    // TC-IC-001 / TC-IC-003 / TC-IC-004 / TC-TX-002
+    #[test]
+    fn rext_core_install_patches_exe_writes_tags_and_backfills_manifest() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        let writes = patch_writes_a();
+        let report = install_core_package(&game, dir.path(), "a", &original_sha, &writes);
+
+        // TC-IC-001: byte-exact patch, nothing else touched.
+        let exe = fs::read(game.join(GAME_EXE_REL)).expect("read patched exe");
+        assert_patched_exe(&exe, &original, &writes);
+        assert_ne!(exe, original);
+
+        // TC-IC-003: identify == Managed and the four tags read back.
+        let tags = PeImage::parse(&exe)
+            .expect("parse patched exe")
+            .read_version_info()
+            .expect("read tags");
+        assert_eq!(tags.original_sha256.as_deref(), Some(original_sha.as_str()));
+        let fingerprint = tags.section_fingerprint.clone().expect("fingerprint tag");
+        assert_eq!(report.section_fingerprint.to_string(), fingerprint);
+        assert_eq!(tags.game_version.as_deref(), Some(GAME_VERSION_LABEL));
+        let timestamp = tags.patched_timestamp.as_deref().expect("timestamp tag");
+        assert_eq!(timestamp.len(), 20, "ISO8601 shape: {timestamp}");
+        assert!(timestamp.ends_with('Z'), "ISO8601 UTC: {timestamp}");
+        let original_hash = Sha256Hex::parse(&original_sha).expect("original hash");
+        assert_eq!(
+            identify_exe(&exe, &[original_hash]).expect("identify"),
+            ExeIdentity::Managed(tags)
+        );
+
+        // TC-IC-004: backfilled manifest fingerprint == recomputed fingerprint.
+        let expected_fingerprint = reference_fingerprint(&patched_sections(&writes));
+        assert_eq!(fingerprint, expected_fingerprint);
+        assert_eq!(
+            backfilled_fingerprint(&installed_core_manifest(&game)),
+            Some(fingerprint)
+        );
+
+        // §8.5 step 3: pristine backup exists and hashes to originalExeSha256.
+        let backup = fs::read(game.join(ORIGINAL_EXE_BACKUP_REL)).expect("original backup");
+        assert_eq!(backup, original);
+        assert_eq!(sha_hex(&backup), original_sha);
+
+        // §5.1: ogre_init.cfg is byte exact (54 bytes, CRLF).
+        assert_eq!(OGRE_INIT_CFG_CONTENT.len(), 54);
+        assert_eq!(
+            OGRE_INIT_CFG_CONTENT,
+            b"PluginFolder=.\\RExtPlugins\\RExtCore\r\nPlugin=RExtCore\r\n"
+        );
+        assert_file(&game.join(OGRE_INIT_CFG_REL), OGRE_INIT_CFG_CONTENT);
+
+        // §9.4 step 12: empty plugins.yaml on first install.
+        assert!(game.join(PLUGINS_YAML_REL).is_file());
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            Vec::<String>::new()
+        );
+        assert!(report.plugins_yaml_created);
+
+        // §9.4 steps 8-10: core DLL, config, Logs.
+        assert_file(&game.join(format!("{CORE_REL}/RExtCore.dll")), CORE_DLL);
+        assert_file(
+            &game.join("RExtPlugins/Configs/RExtCore/rextcore_config.yaml"),
+            CORE_CONFIG,
+        );
+        assert!(game.join("RExtPlugins/Logs/RExtCore").is_dir());
+        assert_eq!(report.status, CoreStatus::Active);
+
+        // TC-TX-002: staging is cleaned up and no journal is left in flight —
+        // committed journals are deliberately kept as evidence (spec §9.3).
+        assert_eq!(staging_entries(&game), 0);
+        let journals = journal_entries(&game);
+        assert!(
+            journals
+                .iter()
+                .all(|journal| journal.status == JournalStatus::Committed),
+            "no journal may stay prepared after a successful install: {journals:?}"
+        );
+    }
+
+    // TC-DC-001 / TC-DC-003 / TC-EC-001 / TC-UC-001 / TC-UC-003
+    #[test]
+    fn rext_core_disable_enable_uninstall_round_trip() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        // A disabled sub-plugin must survive the core uninstall (spec §9.7).
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        let writes = patch_writes_a();
+        let install = install_core_package(&game, dir.path(), "a", &original_sha, &writes);
+
+        // TC-DC-001: disable restores the pristine EXE byte for byte.
+        let disabled = disable_rext_core(&game).expect("disable");
+        assert!(disabled.changed);
+        assert_eq!(disabled.status, CoreStatus::Disabled);
+        assert_file(&game.join(GAME_EXE_REL), &original);
+        // Core files and plugins.yaml are kept (spec §9.5 step 3).
+        assert_file(&game.join(format!("{CORE_REL}/RExtCore.dll")), CORE_DLL);
+        assert!(game.join(PLUGINS_YAML_REL).is_file());
+
+        // TC-EC-001 / TC-DC-003: enable re-patches; disable restores again.
+        let enabled = enable_rext_core(&game).expect("enable");
+        assert!(enabled.changed);
+        assert_eq!(enabled.status, CoreStatus::Active);
+        assert_eq!(enabled.section_fingerprint, install.section_fingerprint);
+        let exe = fs::read(game.join(GAME_EXE_REL)).expect("read re-patched exe");
+        assert_patched_exe(&exe, &original, &writes);
+        let tags = PeImage::parse(&exe)
+            .expect("parse re-patched exe")
+            .read_version_info()
+            .expect("read tags");
+        assert_eq!(tags.original_sha256.as_deref(), Some(original_sha.as_str()));
+        assert_eq!(
+            tags.section_fingerprint,
+            Some(install.section_fingerprint.to_string())
+        );
+        // The manifest backfill stays correct after the re-patch.
+        assert_eq!(
+            backfilled_fingerprint(&installed_core_manifest(&game)),
+            Some(install.section_fingerprint.to_string())
+        );
+
+        let disabled_again = disable_rext_core(&game).expect("disable again");
+        assert!(disabled_again.changed);
+        assert_file(&game.join(GAME_EXE_REL), &original);
+
+        // TC-UC-001 / TC-UC-003: uninstall with an empty enabled list.
+        let uninstalled = uninstall_rext_core(&game, false).expect("uninstall");
+        assert!(!uninstalled.exe_restored, "EXE was already pristine");
+        assert_file(&game.join(GAME_EXE_REL), &original);
+        assert_absent(&game.join(CORE_REL));
+        assert_absent(&game.join(OGRE_INIT_CFG_REL));
+        assert_absent(&game.join(PLUGINS_YAML_REL));
+        // Disabled sub-plugin directories are retained.
+        assert!(plugin_dir(&game, "Alpha").is_dir());
+        assert_file(&plugin_dir(&game, "Alpha").join("Alpha.dll"), b"MZ");
+        // Configs and Logs are kept by default (spec §9.7 step 4).
+        assert_file(
+            &game.join("RExtPlugins/Configs/RExtCore/rextcore_config.yaml"),
+            CORE_CONFIG,
+        );
+        assert!(game.join("RExtPlugins/Logs/RExtCore").is_dir());
+        // The pristine backup survives for a future reinstall.
+        assert_file(&game.join(ORIGINAL_EXE_BACKUP_REL), &original);
+        assert_eq!(
+            sha_hex(&fs::read(game.join(ORIGINAL_EXE_BACKUP_REL)).unwrap()),
+            original_sha
+        );
+        let view = read_installed_view(&game).expect("view");
+        assert!(view.core.is_none());
+    }
+
+    // TC-UC-004 (plus the managed-EXE restore of §9.7 step 2)
+    #[test]
+    fn rext_core_uninstall_remove_config_deletes_user_files() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        let writes = patch_writes_a();
+        install_core_package(&game, dir.path(), "a", &original_sha, &writes);
+
+        // Uninstall while managed: the pristine EXE comes back (spec §9.7 step 2).
+        let report = uninstall_rext_core(&game, true).expect("uninstall with remove_config");
+        assert!(report.exe_restored);
+        assert_file(&game.join(GAME_EXE_REL), &original);
+        assert_absent(&game.join("RExtPlugins/Configs/RExtCore"));
+        assert_absent(&game.join("RExtPlugins/Logs/RExtCore"));
+        assert_absent(&game.join("RExtPlugins/.rext-manager/defaults/RExtCore"));
+        assert!(report.removed_config_dir.is_some());
+        assert!(report.removed_logs_dir.is_some());
+        assert!(report.removed_defaults_dir.is_some());
+        assert!(report.retained_config_dir.is_none());
+        assert!(report.retained_logs_dir.is_none());
+    }
+
+    // TC-IC-002: reinstall over a managed EXE with new writes.
+    #[test]
+    fn rext_core_reinstall_over_managed_exe_uses_backup_baseline() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        write_plugins_yaml(&game.join(PLUGINS_YAML_REL), &["Alpha".to_string()])
+            .expect("plugins.yaml");
+
+        let first = install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        assert!(
+            !first.plugins_yaml_created,
+            "an existing plugins.yaml must be preserved"
+        );
+
+        let writes_b = patch_writes_b();
+        // Whole-directory replacement: a stale file and a corrupted loader
+        // config inside the core dir must both be gone/rewritten (spec §9.4
+        // step 13 / §5.1).
+        write(
+            &game.join(CORE_REL).join("stale.dll"),
+            b"stale private file",
+        );
+        write(&game.join(OGRE_INIT_CFG_REL), b"stale ogre config");
+        let second = install_core_package(&game, dir.path(), "b", &original_sha, &writes_b);
+
+        // The new writes win; the old ones are gone.
+        let exe = fs::read(game.join(GAME_EXE_REL)).expect("read reinstalled exe");
+        assert_patched_exe(&exe, &original, &writes_b);
+        assert_ne!(
+            &exe[PATCH_FOA_FIRST as usize..PATCH_FOA_FIRST as usize + 4],
+            &[0xDE, 0xAD, 0xBE, 0xEF]
+        );
+        // Fresh tags and a fresh fingerprint, both consistent.
+        let tags = PeImage::parse(&exe)
+            .expect("parse exe")
+            .read_version_info()
+            .expect("read tags");
+        assert_eq!(tags.original_sha256.as_deref(), Some(original_sha.as_str()));
+        assert_ne!(second.section_fingerprint, first.section_fingerprint);
+        assert_eq!(
+            tags.section_fingerprint,
+            Some(second.section_fingerprint.to_string())
+        );
+        assert_eq!(
+            backfilled_fingerprint(&installed_core_manifest(&game)),
+            Some(second.section_fingerprint.to_string())
+        );
+        // The core directory is a new file set and ogre_init.cfg is rewritten.
+        assert_absent(&game.join(CORE_REL).join("stale.dll"));
+        assert_file(&game.join(OGRE_INIT_CFG_REL), OGRE_INIT_CFG_CONTENT);
+        // The pristine backup stays the pre-RExt original: not overwritten,
+        // not duplicated.
+        assert_file(&game.join(ORIGINAL_EXE_BACKUP_REL), &original);
+        let originals: Vec<PathBuf> = fs::read_dir(game.join(MANAGER_REL).join("backups/original"))
+            .expect("originals dir")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .collect();
+        assert_eq!(originals.len(), 1, "exactly one pristine backup");
+        // The enabled list survives the reinstall (spec §9.4 step 12).
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            vec!["Alpha".to_string()]
+        );
+    }
+
+    // TC-IC-005: unknown modification blocks the install (spec §8.5).
+    #[test]
+    fn rext_core_install_rejects_unknown_exe() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        // A valid PE without tags whose hash matches no known original.
+        let mut unknown = original_exe();
+        unknown[0x250] ^= 0xFF;
+        write(&game.join(GAME_EXE_REL), &unknown);
+
+        let package = core_package(dir.path(), "a", &original_sha, &patch_writes_a());
+        let error = install_rext_core(&game, &package).expect_err("unknown EXE");
+        assert_eq!(error.code(), "installer.exe_unknown");
+        assert_eq!(error.spec_ref(), "§8.5");
+        assert_file(&game.join(GAME_EXE_REL), &unknown);
+        assert_absent(&game.join(MANAGER_REL));
+        assert_absent(&game.join(CORE_REL));
+    }
+
+    // TC-IC-006: managed EXE with a mismatched pristine backup (spec §8.5 step 4).
+    #[test]
+    fn rext_core_install_rejects_managed_exe_with_mismatched_backup() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let managed_before = fs::read(game.join(GAME_EXE_REL)).expect("managed exe");
+        write(&game.join(ORIGINAL_EXE_BACKUP_REL), b"not the original");
+
+        let package = core_package(dir.path(), "b", &original_sha, &patch_writes_b());
+        let error = install_rext_core(&game, &package).expect_err("backup mismatch");
+        assert_eq!(error.code(), "installer.original_backup_mismatch");
+        assert_eq!(error.spec_ref(), "§8.5");
+        // The managed EXE is untouched.
+        assert_file(&game.join(GAME_EXE_REL), &managed_before);
+    }
+
+    // TC-EC-003 / TC-EC-004 (and the uninstall of a missing backup).
+    #[test]
+    fn rext_core_lifecycle_rejects_missing_original_backup() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        fs::remove_file(game.join(ORIGINAL_EXE_BACKUP_REL)).expect("remove backup");
+        let managed_before = fs::read(game.join(GAME_EXE_REL)).expect("managed exe");
+
+        for (label, attempt) in [
+            ("enable", enable_rext_core(&game).map(|_| ())),
+            ("disable", disable_rext_core(&game).map(|_| ())),
+            ("uninstall", uninstall_rext_core(&game, false).map(|_| ())),
+        ] {
+            let error = attempt.expect_err(&format!("{label} must reject a missing backup"));
+            assert_eq!(error.code(), "installer.original_backup_missing", "{label}");
+            assert_eq!(error.spec_ref(), "§8.5", "{label}");
+        }
+        // Nothing was written without the verified backup.
+        assert_file(&game.join(GAME_EXE_REL), &managed_before);
+        assert!(game.join(CORE_REL).is_dir());
+    }
+
+    // TC-DC-002 / TC-UC-002: enabled sub-plugins block core disable/uninstall.
+    #[test]
+    fn rext_core_disable_uninstall_reject_enabled_subplugins() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        write_plugins_yaml(&game.join(PLUGINS_YAML_REL), &["Alpha".to_string()])
+            .expect("plugins.yaml");
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let managed_before = fs::read(game.join(GAME_EXE_REL)).expect("managed exe");
+
+        let error = disable_rext_core(&game).expect_err("enabled sub-plugin blocks disable");
+        assert_eq!(error.code(), "installer.core_has_enabled_plugins");
+        assert_eq!(error.spec_ref(), "§9.5");
+        let InstallerError::CoreHasEnabledPlugins { plugins } = &error else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(plugins, &vec!["Alpha".to_string()]);
+
+        let error =
+            uninstall_rext_core(&game, true).expect_err("enabled sub-plugin blocks uninstall");
+        assert_eq!(error.code(), "installer.core_uninstall_has_plugins");
+        assert_eq!(error.spec_ref(), "§9.7");
+
+        assert_file(&game.join(GAME_EXE_REL), &managed_before);
+        assert!(game.join(CORE_REL).is_dir());
+        assert!(game.join(PLUGINS_YAML_REL).is_file());
+    }
+
+    // TC-EC-002: incomplete core files block enable/disable (spec §9.1).
+    #[test]
+    fn rext_core_lifecycle_rejects_incomplete_core() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        fs::remove_file(game.join(format!("{CORE_REL}/RExtCore.dll"))).expect("remove entry dll");
+
+        for (label, attempt) in [
+            ("enable", enable_rext_core(&game).map(|_| ())),
+            ("disable", disable_rext_core(&game).map(|_| ())),
+        ] {
+            let error = attempt.expect_err(&format!("{label} must reject an incomplete core"));
+            assert_eq!(error.code(), "installer.core_unavailable", "{label}");
+        }
+
+        // A core directory without any manifest is just as unusable.
+        fs::remove_file(game.join(format!("{CORE_REL}/manifest.yaml"))).expect("remove manifest");
+        let error = enable_rext_core(&game).expect_err("manifest missing");
+        assert_eq!(error.code(), "installer.core_unavailable");
+        let InstallerError::CoreUnavailable { reasons, .. } = &error else {
+            panic!("unexpected error {error:?}");
+        };
+        assert!(reasons
+            .iter()
+            .any(|reason| matches!(reason, BrokenReason::ManifestMissing)));
+    }
+
+    // TC-IC-009: a game EXE whose SHA does not match the manifest value is
+    // unknown and blocks the install (spec §8.5 step 2).
+    #[test]
+    fn rext_core_install_rejects_original_exe_sha_mismatch() {
+        let (dir, game, _original, _original_sha) = game_with_original_exe();
+        let claimed_sha = "1".repeat(63) + "0";
+
+        let package = core_package(dir.path(), "a", &claimed_sha, &patch_writes_a());
+        let error = install_rext_core(&game, &package).expect_err("original sha mismatch");
+        assert_eq!(error.code(), "installer.exe_unknown");
+        assert_eq!(error.spec_ref(), "§8.5");
+        assert_absent(&game.join(CORE_REL));
+    }
+
+    // TC-IC-010: illegal patchInfo is rejected, not silently applied.
+    #[test]
+    fn rext_core_install_rejects_overlapping_patch_writes() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        let overlapping = vec![
+            (PATCH_FOA_FIRST, vec![0x01, 0x02, 0x03, 0x04]),
+            (PATCH_FOA_FIRST + 2, vec![0x05, 0x06, 0x07, 0x08]),
+        ];
+
+        let package = core_package(dir.path(), "a", &original_sha, &overlapping);
+        let error = install_rext_core(&game, &package).expect_err("overlapping writes");
+        assert_eq!(error.code(), "patch.overlap");
+        assert_eq!(error.spec_ref(), "§8.2");
+        assert_file(&game.join(GAME_EXE_REL), &original);
+        assert_absent(&game.join(MANAGER_REL));
+    }
+
+    // TC-GF-002 / TC-GF-003 / TC-GF-004: the three uninstall branches.
+    #[test]
+    fn rext_game_files_uninstall_restores_keeps_conflicts_and_records_missing() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        let keep = "media/fonts/keep.ttf";
+        let modified = "media/fonts/modified.ttf";
+        let deleted = "media/fonts/deleted.ttf";
+        let created = "media/fonts/created.ttf";
+        write(&game.join(keep), USER_CONFIG);
+        write(&game.join(modified), USER_CONFIG);
+
+        let spec = PackageSpec::plugin("IMExt", "1.2.2")
+            .game_file(keep, DLL)
+            .game_file(modified, DLL)
+            .game_file(deleted, DLL)
+            .game_file(created, DLL);
+        let report = install_subplugin(&game, &package_path(dir.path(), &spec)).expect("install");
+        assert_file(&game.join(keep), DLL);
+        assert_file(&game.join(modified), DLL);
+        // The pre-install originals are recorded (spec §9.8 step 8); targets
+        // created by the install have no backup at all.
+        let backup_root = game.join(MANAGER_REL).join("backups/game-files/IMExt");
+        assert_file(&backup_root.join(keep), USER_CONFIG);
+        assert_file(&backup_root.join(modified), USER_CONFIG);
+        let backup_for = |target: &str| {
+            report
+                .game_files
+                .iter()
+                .find(|file| file.target == target)
+                .unwrap_or_else(|| panic!("no install report for {target}"))
+                .backup
+                .clone()
+        };
+        assert_eq!(backup_for(keep), Some(backup_root.join(keep)));
+        assert_eq!(backup_for(modified), Some(backup_root.join(modified)));
+        assert_eq!(backup_for(created), None, "created targets have no backup");
+        assert_eq!(backup_for(deleted), None, "created targets have no backup");
+
+        // TC-GF-003 setup: modify one target after install.
+        write(&game.join(modified), CONFIG);
+        // TC-GF-004 setup: delete one target after install.
+        fs::remove_file(game.join(deleted)).expect("delete game file");
+
+        let report = uninstall_subplugin(&game, "IMExt", false).expect("uninstall");
+
+        // TC-GF-002: unchanged → original restored; install-created → removed.
+        assert_file(&game.join(keep), USER_CONFIG);
+        assert_absent(&game.join(created));
+        // TC-GF-003: modified → kept in place.
+        assert_file(&game.join(modified), CONFIG);
+        // TC-GF-004: deleted → nothing resurrected.
+        assert_absent(&game.join(deleted));
+
+        let outcome_for = |target: &str| {
+            report
+                .game_files
+                .iter()
+                .find(|outcome| outcome.target() == target)
+                .unwrap_or_else(|| panic!("no outcome for {target}"))
+        };
+        assert!(
+            matches!(outcome_for(keep), GameFileOutcome::Restored { restored_sha256, .. }
+                if restored_sha256.to_string() == sha_hex(USER_CONFIG)),
+            "keep must be restored: {:?}",
+            outcome_for(keep)
+        );
+        assert!(matches!(
+            outcome_for(created),
+            GameFileOutcome::Removed { .. }
+        ));
+        assert!(matches!(
+            outcome_for(deleted),
+            GameFileOutcome::Missing { .. }
+        ));
+        let GameFileOutcome::Conflict {
+            expected_sha256,
+            actual_sha256,
+            ..
+        } = outcome_for(modified)
+        else {
+            panic!("modified must conflict: {:?}", outcome_for(modified));
+        };
+        assert_eq!(expected_sha256.to_string(), sha_hex(DLL));
+        assert_eq!(actual_sha256.to_string(), sha_hex(CONFIG));
+        // Conflicts keep the recorded originals for manual recovery.
+        assert!(report.game_files_backup_retained.is_some());
+    }
+
+    // Fix 7: a missing target (the file was deleted after install) keeps the
+    // recorded original too — the deleted payload can no longer be recovered
+    // from anywhere else.
+    #[test]
+    fn rext_game_files_missing_target_keeps_original_backup() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        let deleted = "media/fonts/deleted.ttf";
+        write(&game.join(deleted), USER_CONFIG);
+
+        let spec = PackageSpec::plugin("IMExt", "1.2.2").game_file(deleted, DLL);
+        install_subplugin(&game, &package_path(dir.path(), &spec)).expect("install");
+        fs::remove_file(game.join(deleted)).expect("delete game file");
+
+        let report = uninstall_subplugin(&game, "IMExt", false).expect("uninstall");
+        assert!(matches!(
+            report.game_files.first(),
+            Some(GameFileOutcome::Missing { .. })
+        ));
+        assert!(
+            report.game_files_backup_retained.is_some(),
+            "missing keeps backup"
+        );
+    }
+
+    // TC-TX-001: a mid-commit failure rolls everything back (spec §9.3 step 8).
+    #[test]
+    fn rext_core_install_rolls_back_on_injected_failure() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        // Fault injection in the core install's configuration write stage: the
+        // native template is always replaced (spec §9.13), and the target is
+        // made unwritable so the commit fails after the EXE was written.
+        let defaults_target = game
+            .join(MANAGER_REL)
+            .join("defaults/RExtCore/1.2.2/rextcore_config.yaml");
+        write(&defaults_target, b"old native template\n");
+        write(&game.join(PLUGINS_YAML_REL), b"enabled: []\n");
+        let plugins_before = fs::read(game.join(PLUGINS_YAML_REL)).expect("plugins.yaml");
+        make_unwritable(&defaults_target);
+        let before = snapshot_payload_tree(&game);
+
+        let package = core_package(dir.path(), "a", &original_sha, &patch_writes_a());
+        let error = install_rext_core(&game, &package).expect_err("injected failure");
+        restore_writable(&defaults_target);
+        assert_eq!(error.code(), "installer.io", "unexpected error {error:?}");
+
+        // No half commit: EXE, tree and plugins.yaml are exactly as before.
+        assert_file(&game.join(GAME_EXE_REL), &original);
+        assert_eq!(
+            snapshot_payload_tree(&game),
+            before,
+            "failed install must not change the payload tree"
+        );
+        assert_eq!(
+            fs::read(game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            plugins_before
+        );
+        assert_absent(&game.join(CORE_REL));
+        assert_absent(&game.join(OGRE_INIT_CFG_REL));
+        // Fix 1: the pristine EXE backup is written outside the transaction,
+        // so a rollback must never delete it (spec §8.5 step 3).
+        assert_file(&game.join(ORIGINAL_EXE_BACKUP_REL), &original);
+        assert_eq!(
+            sha_hex(&fs::read(game.join(ORIGINAL_EXE_BACKUP_REL)).expect("original backup")),
+            original_sha
+        );
+        assert_absent(&game.join("RExtPlugins/Logs/RExtCore"));
+        assert_eq!(staging_entries(&game), 0);
+        assert!(
+            journal_entries(&game).is_empty(),
+            "successfully rolled back journal must be removed"
+        );
+
+        // TC-TX-001 mid-evidence: the journal's EXE replacement record — the
+        // pre-transaction `rwr_game.exe` kept under `backups/<txid>/` — proves
+        // the failing commit rolled back an already queued EXE replacement
+        // (spec §9.3 step 5).
+        let exe_backup = fs::read_dir(game.join(MANAGER_REL).join("backups"))
+            .expect("backups dir")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path().join(GAME_EXE_REL))
+            .find(|path| path.is_file())
+            .expect("EXE backup record of the rolled back transaction");
+        assert_file(&exe_backup, &original);
+
+        // The tree is usable afterwards: a retry succeeds.
+        let report =
+            install_core_package(&game, dir.path(), "retry", &original_sha, &patch_writes_a());
+        assert_eq!(report.status, CoreStatus::Active);
+        assert_file(&defaults_target, CORE_CONFIG);
+    }
+
+    // Edge 11a: a plugin package cannot be installed as RExtCore (spec §9.4.1).
+    #[test]
+    fn rext_core_install_rejects_plugin_package() {
+        let (dir, game, _original, _original_sha) = game_with_original_exe();
+        let spec = PackageSpec::plugin("IMExt", "1.2.2");
+        let error =
+            install_rext_core(&game, &package_path(dir.path(), &spec)).expect_err("plugin package");
+        assert_eq!(error.code(), "installer.package_not_core");
+        assert_eq!(error.spec_ref(), "§9.4.1");
+    }
+
+    // Edge 11b: a core package must identify as RExtCore (spec §9.4.1).
+    #[test]
+    fn rext_core_install_rejects_wrong_core_identity() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+
+        let writes = replacement_yaml("rwr_game.exe", &patch_writes_a());
+        let other_name = core_package_ex(
+            dir.path(),
+            "other-name",
+            &CoreManifestSpec {
+                name: "OtherCore".to_string(),
+                ..CoreManifestSpec::core(&original_sha, writes.clone())
+            },
+        );
+        let error = install_rext_core(&game, &other_name).expect_err("wrong core name");
+        assert_eq!(error.code(), "installer.core_identity");
+        assert_eq!(error.spec_ref(), "§9.4.1");
+
+        let other_dll = core_package_ex(
+            dir.path(),
+            "other-dll",
+            &CoreManifestSpec {
+                entry_dll: "Other.dll".to_string(),
+                ..CoreManifestSpec::core(&original_sha, writes)
+            },
+        );
+        let error = install_rext_core(&game, &other_dll).expect_err("wrong entry dll");
+        assert_eq!(error.code(), "installer.core_identity");
+        assert_absent(&game.join(CORE_REL));
+    }
+
+    // Edge 11c: there is no game EXE to patch (spec §8.5).
+    #[test]
+    fn rext_core_install_rejects_missing_game_exe() {
+        let (dir, game) = game_sandbox();
+        let package = core_package(dir.path(), "a", &"0".repeat(64), &patch_writes_a());
+        let error = install_rext_core(&game, &package).expect_err("missing exe");
+        assert_eq!(error.code(), "installer.game_exe_missing");
+        assert_eq!(error.spec_ref(), "§8.5");
+    }
+
+    // Edge 11d: the manifest must patch the game EXE itself (spec §9.4 step 5).
+    #[test]
+    fn rext_core_install_rejects_missing_exe_replacement() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        let package = core_package_ex(
+            dir.path(),
+            "no-patch",
+            &CoreManifestSpec::core(
+                &original_sha,
+                replacement_yaml("other.exe", &patch_writes_a()),
+            ),
+        );
+        let error = install_rext_core(&game, &package).expect_err("no exe replacement");
+        assert_eq!(error.code(), "installer.core_patch_missing");
+        assert_eq!(error.spec_ref(), "§9.4");
+    }
+
+    // Edge 11e: a declared fingerprint that contradicts the patched EXE is
+    // rejected before anything is written (spec §8.2 rule 6).
+    #[test]
+    fn rext_core_install_rejects_fingerprint_mismatch() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        let package = core_package_ex(
+            dir.path(),
+            "wrong-fp",
+            &CoreManifestSpec {
+                prefill_fingerprint: "1".repeat(64),
+                ..CoreManifestSpec::core(
+                    &original_sha,
+                    replacement_yaml("rwr_game.exe", &patch_writes_a()),
+                )
+            },
+        );
+        let error = install_rext_core(&game, &package).expect_err("wrong fingerprint");
+        assert_eq!(error.code(), "installer.fingerprint_mismatch");
+        assert_eq!(error.spec_ref(), "§8.3");
+        assert_file(&game.join(GAME_EXE_REL), &original);
+        assert_absent(&game.join(ORIGINAL_EXE_BACKUP_REL));
+    }
+
+    // Edge 11f: repeat enable / disable are zero-write no-ops.
+    #[test]
+    fn rext_core_enable_disable_are_idempotent() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let exe_active = fs::read(game.join(GAME_EXE_REL)).expect("patched exe");
+
+        let before = snapshot_payload_tree(&game);
+        let journals = journal_entries(&game).len();
+        let report = enable_rext_core(&game).expect("enable on active core");
+        assert_eq!(report.status, CoreStatus::Active);
+        assert!(!report.changed);
+        assert!(report.txid.is_none());
+        assert_eq!(report.exe_sha256.to_string(), sha_hex(&exe_active));
+        assert_eq!(
+            snapshot_payload_tree(&game),
+            before,
+            "repeat enable must not write"
+        );
+        assert_eq!(fs::read(game.join(GAME_EXE_REL)).expect("exe"), exe_active);
+        assert_eq!(staging_entries(&game), 0);
+        assert_eq!(journal_entries(&game).len(), journals);
+
+        let disabled = disable_rext_core(&game).expect("disable");
+        assert_eq!(disabled.status, CoreStatus::Disabled);
+        assert!(disabled.changed);
+        assert_file(&game.join(GAME_EXE_REL), &original);
+
+        let before = snapshot_payload_tree(&game);
+        let journals = journal_entries(&game).len();
+        let report = disable_rext_core(&game).expect("disable on original exe");
+        assert_eq!(report.status, CoreStatus::Disabled);
+        assert!(!report.changed);
+        assert!(report.txid.is_none());
+        assert_eq!(
+            snapshot_payload_tree(&game),
+            before,
+            "repeat disable must not write"
+        );
+        assert_file(&game.join(GAME_EXE_REL), &original);
+        assert_eq!(staging_entries(&game), 0);
+        assert_eq!(journal_entries(&game).len(), journals);
+    }
+
+    // Edge 11g: enabling the core must not touch the EXE while an enabled
+    // sub-plugin requires a newer core (spec §9.5 step 4).
+    #[test]
+    fn rext_core_enable_blocks_incompatible_enabled_subplugin() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+
+        let manifest = installed_plugin_manifest("NeedsCore2", "1.0.0", &[])
+            .replace(
+                "rextcoreCompatVersion: 1.0.0",
+                "rextcoreCompatVersion: 2.0.0",
+            )
+            .replace(SHA_EXE, &original_sha);
+        let plugin_dir = game.join("RExtPlugins/SubPlugins/NeedsCore2");
+        write(&plugin_dir.join("manifest.yaml"), manifest.as_bytes());
+        write(&plugin_dir.join("NeedsCore2.dll"), b"MZ");
+        write_plugins_yaml(&game.join(PLUGINS_YAML_REL), &["NeedsCore2".to_string()])
+            .expect("plugins.yaml");
+
+        let error = enable_rext_core(&game).expect_err("incompatible enabled sub-plugin");
+        assert_eq!(error.code(), "compat.core_mismatch");
+        assert_eq!(error.spec_ref(), "§7.3");
+    }
+
+    // Fix 3: uninstall with a pristine EXE needs no restore and therefore no
+    // backup (spec §9.7 step 2).
+    #[test]
+    fn rext_core_uninstall_pristine_exe_needs_no_backup() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        disable_rext_core(&game).expect("disable");
+        assert_file(&game.join(GAME_EXE_REL), &original);
+        fs::remove_file(game.join(ORIGINAL_EXE_BACKUP_REL)).expect("remove backup");
+
+        let report = uninstall_rext_core(&game, false).expect("uninstall without backup");
+        assert!(!report.exe_restored);
+        assert_file(&game.join(GAME_EXE_REL), &original);
+        assert_absent(&game.join(CORE_REL));
+        assert_absent(&game.join(OGRE_INIT_CFG_REL));
+    }
+
+    // Fix 6: a different core version is an update (spec §9.6), deliberately
+    // not implemented in this checkpoint.
+    #[test]
+    fn rext_core_install_rejects_version_update() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+
+        let update = core_package_ex(
+            dir.path(),
+            "update",
+            &CoreManifestSpec {
+                version: "1.2.3".to_string(),
+                ..CoreManifestSpec::core(
+                    &original_sha,
+                    replacement_yaml("rwr_game.exe", &patch_writes_b()),
+                )
+            },
+        );
+        let error = install_rext_core(&game, &update).expect_err("version update");
+        assert_eq!(error.code(), "installer.unsupported_feature");
+        assert_eq!(error.spec_ref(), "§9.8");
+    }
+
+    // TC-TX-001 mid-evidence at the transaction level: the in-flight journal
+    // and staging record the EXE replacement, and the failure hits after the
+    // executable is already replaced. `install_rext_core` erases both records
+    // on a successful rollback, so the phases are driven directly here.
+    #[test]
+    fn rext_core_transaction_records_exe_replace_before_late_failure() {
+        let (_dir, game, original, _original_sha) = game_with_original_exe();
+        let exe_out = b"managed replacement".to_vec();
+        let defaults_rel = "RExtPlugins/.rext-manager/defaults/RExtCore/1.2.2/rextcore_config.yaml";
+        let defaults_target = game.join(defaults_rel);
+        write(&defaults_target, b"old native template\n");
+        make_unwritable(&defaults_target);
+
+        let mut transaction = Transaction::begin(&game).expect("begin");
+        let exe_staged = transaction
+            .stage_bytes("installed/rwr_game.exe", &exe_out)
+            .expect("stage exe");
+        transaction
+            .replace_file(
+                GAME_EXE_REL,
+                &exe_staged,
+                Sha256Hex::from_bytes(sha256_bytes(&exe_out)),
+            )
+            .expect("queue exe replace");
+        let config_staged = transaction
+            .stage_bytes("installed/rextcore_config.yaml", CORE_CONFIG)
+            .expect("stage config");
+        transaction
+            .replace_file(
+                defaults_rel,
+                &config_staged,
+                Sha256Hex::from_bytes(sha256_bytes(CORE_CONFIG)),
+            )
+            .expect("queue config replace");
+        transaction.prepare_backups().expect("backups");
+        transaction
+            .write_journal(JournalStatus::Prepared)
+            .expect("journal");
+        let error = transaction.apply_operations().expect_err("late failure");
+        restore_writable(&defaults_target);
+
+        // The journal records the EXE replacement with its backup reference...
+        let journals = journal_entries(&game);
+        assert_eq!(journals.len(), 1);
+        assert!(
+            journals[0].operations.iter().any(|operation| {
+                operation.target == GAME_EXE_REL
+                    && operation.kind == JournalKind::Replace
+                    && operation.backup.as_deref() == Some(GAME_EXE_REL)
+            }),
+            "journal must record the EXE replacement: {:?}",
+            journals[0].operations
+        );
+        // ...staging still holds the replacement payload...
+        assert!(transaction
+            .staging_dir()
+            .join("installed/rwr_game.exe")
+            .is_file());
+        // ...and the failure hit after the EXE was already replaced.
+        assert_file(&game.join(GAME_EXE_REL), &exe_out);
+
+        // The standard rollback path restores the original executable.
+        let cause = transaction.rollback_after_commit(error);
+        assert_eq!(cause.code(), "installer.io");
+        assert_file(&game.join(GAME_EXE_REL), &original);
+        assert!(journal_entries(&game).is_empty());
     }
 }

@@ -879,6 +879,56 @@ pub(crate) mod tests {
         vec![(3, vec![0xAB; 16])]
     }
 
+    /// Synthetic managed game EXE for installed-state fixtures: a valid PE
+    /// whose `RT_VERSION` carries the four complete §8.4 tags, so
+    /// [`identify_exe`] classifies it as a managed modification (spec §8.5).
+    pub(crate) fn managed_exe_fixture() -> Vec<u8> {
+        let tags = [
+            (
+                TAG_ORIGINAL_SHA256,
+                "303fdba4cf6e61075eb8d6a7a1f835eea995d25b37a265bfb6a17465b53d8fec",
+            ),
+            (
+                TAG_SECTION_FINGERPRINT,
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            ),
+            (TAG_GAME_VERSION, "1.98.1"),
+            (TAG_PATCHED_TIMESTAMP, "2026-01-01T00:00:00Z"),
+        ];
+        let mut rsrc = resource_blob(0x2000, &[(RT_VERSION, version_blob(&tags))]);
+        assert!(rsrc.len() <= 0x800);
+        rsrc.resize(0x800, 0);
+        build_pe(
+            &[
+                TestSection {
+                    name: ".text",
+                    virtual_address: 0x1000,
+                    virtual_size: 0x200,
+                    raw_address: 0x200,
+                    raw_size: 0x200,
+                    data: text_section_bytes(),
+                },
+                TestSection {
+                    name: ".rsrc",
+                    virtual_address: 0x2000,
+                    virtual_size: 0x800,
+                    raw_address: 0x800,
+                    raw_size: 0x800,
+                    data: rsrc,
+                },
+                TestSection {
+                    name: ".reloc",
+                    virtual_address: 0x3000,
+                    virtual_size: 0x100,
+                    raw_address: 0x600,
+                    raw_size: 0x200,
+                    data: reloc_section_bytes(),
+                },
+            ],
+            false,
+        )
+    }
+
     fn fixture_sections(resources: &[(u32, Vec<u8>)]) -> Vec<TestSection> {
         fixture_sections_with(text_section_bytes(), resources)
     }

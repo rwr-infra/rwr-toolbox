@@ -356,6 +356,7 @@ fn merge_entries(installed: &InstalledView, workshop: &WorkshopScan) -> Vec<Plug
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rext::pe::tests::managed_exe_fixture;
     use std::io::Write;
     use tempfile::TempDir;
 
@@ -567,6 +568,9 @@ mod tests {
         let core = game.join("RExtPlugins/RExtCore");
         write(&core.join("manifest.yaml"), &core_manifest(version));
         write(&core.join("RExtCore.dll"), "MZ");
+        // A managed game EXE: without one the core derives `broken`
+        // (spec §8.5).
+        fs::write(game.join("rwr_game.exe"), managed_exe_fixture()).expect("write game exe");
     }
 
     fn install_plugin(game: &Path, name: &str, version: &str) {
@@ -801,7 +805,8 @@ mod tests {
 
         let report = scan(&game, Some(&workshop)).expect("scan");
         let core = report.installed.core.as_ref().expect("core");
-        assert_eq!(core.status, super::super::state::CoreStatus::Installed);
+        // The fixture game EXE is a managed modification (spec §8.5).
+        assert_eq!(core.status, super::super::state::CoreStatus::Active);
 
         assert_eq!(report.entries.len(), 3);
         let mut ids: Vec<String> = report

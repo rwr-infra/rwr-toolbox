@@ -28,9 +28,11 @@ use serde_json::{json, Map, Value};
 
 use super::compat::{is_core_compatible, CoreCompatError, StrictVersion};
 use super::installer::{
-    disable_subplugin, enable_subplugin, install_and_enable_subplugin, install_subplugin,
-    uninstall_subplugin, ConflictSource, DisableReport, EnableReport, InstallAndEnableReport,
-    InstallReport, InstallerError, UninstallReport,
+    disable_rext_core, disable_subplugin, enable_rext_core, enable_subplugin,
+    install_and_enable_subplugin, install_rext_core, install_subplugin, uninstall_rext_core,
+    uninstall_subplugin, ConflictSource, CoreInstallReport, CoreToggleReport, CoreUninstallReport,
+    DisableReport, EnableReport, GameFileOutcome, InstallAndEnableReport, InstallReport,
+    InstallerError, UninstallReport,
 };
 use super::manifest::{names_conflict, ManifestError, ManifestKind};
 use super::package::PackageError;
@@ -497,6 +499,79 @@ fn installer_error(error: &InstallerError) -> SerializedError {
             format!("Plugin `{name}` is still enabled"),
             Some(json!({ "name": name })),
         ),
+        InstallerError::PackageNotCore { kind } => (
+            format!("Package kind must be `core`, got `{}`", kind.as_str()),
+            Some(json!({ "kind": kind.as_str() })),
+        ),
+        InstallerError::CoreIdentityInvalid { name, entry_dll } => (
+            format!("RExtCore package identity is invalid: `{name}` / `{entry_dll}`"),
+            Some(json!({ "name": name, "entryDll": entry_dll })),
+        ),
+        InstallerError::GameExeMissing { path } => (
+            format!("Game executable `{path}` is missing"),
+            Some(json!({ "path": path })),
+        ),
+        InstallerError::ExeUnknown { path, detail } => (
+            format!("Game executable `{path}` is an unknown modification: {detail}"),
+            Some(json!({ "path": path, "detail": detail })),
+        ),
+        InstallerError::OriginalBackupMissing { path } => (
+            format!("Pristine EXE backup `{path}` is missing; verify the game with Steam first"),
+            Some(json!({ "path": path })),
+        ),
+        InstallerError::OriginalBackupMismatch {
+            path,
+            expected,
+            actual,
+        } => (
+            format!("Pristine EXE backup `{path}` does not match originalExeSha256"),
+            Some(json!({
+                "path": path,
+                "expected": expected.to_string(),
+                "actual": actual.to_string(),
+            })),
+        ),
+        InstallerError::CoreHasEnabledPlugins { plugins } => (
+            format!(
+                "RExtCore cannot be disabled while sub-plugins are enabled: {}",
+                plugins.join(", ")
+            ),
+            Some(json!({ "plugins": plugins })),
+        ),
+        InstallerError::CoreUninstallHasEnabledPlugins { plugins } => (
+            format!(
+                "RExtCore cannot be uninstalled while sub-plugins are enabled: {}",
+                plugins.join(", ")
+            ),
+            Some(json!({ "plugins": plugins })),
+        ),
+        InstallerError::CorePatchMissing { exe } => (
+            format!("RExtCore manifest has no patchInfo replacement for `{exe}`"),
+            Some(json!({ "exe": exe })),
+        ),
+        InstallerError::FingerprintMismatch { expected, actual } => (
+            "Patched section fingerprint does not match the manifest declaration".to_string(),
+            Some(json!({
+                "expected": expected.to_string(),
+                "actual": actual.to_string(),
+            })),
+        ),
+        InstallerError::Patch(source) => (
+            format!("EXE patch failed ({})", source.code()),
+            Some(json!({ "reason": source.code() })),
+        ),
+        InstallerError::VersionInfo(source) => (
+            format!("VERSIONINFO write failed ({})", source.code()),
+            Some(json!({ "reason": source.code() })),
+        ),
+        InstallerError::Pe(source) => (
+            format!("PE read failed ({})", source.code()),
+            Some(json!({ "reason": source.code() })),
+        ),
+        InstallerError::Backfill(source) => (
+            format!("manifest backfill failed ({})", source.code()),
+            Some(json!({ "reason": source.code() })),
+        ),
         InstallerError::UnsupportedFeature { feature } => (
             format!("Package feature `{feature}` is not supported yet"),
             Some(json!({ "feature": feature })),
@@ -648,6 +723,8 @@ pub struct InstallReportView {
     pub config_installed: Vec<String>,
     /// Configuration targets preserved because they existed.
     pub config_preserved: Vec<String>,
+    /// `gameFiles` targets installed by this package (spec §9.8 step 8).
+    pub game_files: Vec<String>,
     /// Backup directory when anything was backed up.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup_dir: Option<String>,
@@ -713,11 +790,223 @@ pub struct UninstallReportView {
     /// Removed native template directory (spec §9.12 step 6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub removed_defaults_dir: Option<String>,
+    /// `gameFiles` targets resolved by the uninstall (spec §9.12 step 3).
+    pub game_files: Vec<GameFileOutcomeView>,
     /// Transaction id.
     pub txid: String,
     /// Backup directory when anything was backed up.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup_dir: Option<String>,
+}
+
+/// One `gameFiles` target resolved by an uninstall (spec §9.12 step 3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameFileOutcomeView {
+    /// `restored`, `removed`, `missing` or `conflict`.
+    pub outcome: String,
+    /// Game relative target.
+    pub target: String,
+    /// SHA-256 recorded at install time.
+    pub expected_sha256: Option<String>,
+    /// SHA-256 found at uninstall time (conflicts).
+    pub actual_sha256: Option<String>,
+    /// SHA-256 of the restored original (restores).
+    pub restored_sha256: Option<String>,
+}
+
+/// Successful RExtCore install report (spec §9.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreInstallView {
+    /// Manifest `name`, always `RExtCore`.
+    pub name: String,
+    /// Installed core version.
+    pub version: String,
+    /// Derived state after the install (`active`).
+    pub status: String,
+    /// Transaction id.
+    pub txid: String,
+    /// Installed core directory.
+    pub core_dir: String,
+    /// SHA-256 of the patched game executable.
+    pub exe_sha256: String,
+    /// §8.3 fingerprint backfilled into the installed manifest.
+    pub section_fingerprint: String,
+    /// Pristine EXE backup path.
+    pub original_backup: String,
+    /// Generated `ogre_init.cfg` path (spec §5.1).
+    pub ogre_init_path: String,
+    /// Whether an empty `plugins.yaml` was created.
+    pub plugins_yaml_created: bool,
+    /// Configuration targets copied on first install.
+    pub config_installed: Vec<String>,
+    /// Configuration targets preserved because they existed.
+    pub config_preserved: Vec<String>,
+    /// `gameFiles` targets installed.
+    pub game_files: Vec<String>,
+    /// Backup directory when anything was backed up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_dir: Option<String>,
+}
+
+/// Successful RExtCore enable / disable report (spec §9.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreToggleView {
+    /// Derived state after the action (`active` / `disabled`).
+    pub status: String,
+    /// Whether the game executable was rewritten.
+    pub changed: bool,
+    /// SHA-256 of the game executable after the action.
+    pub exe_sha256: String,
+    /// §8.3 fingerprint after the action.
+    pub section_fingerprint: String,
+    /// Transaction id when the executable was rewritten.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub txid: Option<String>,
+    /// Backup directory when anything was backed up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_dir: Option<String>,
+}
+
+/// Successful RExtCore uninstall report (spec §9.7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreUninstallView {
+    /// Transaction id.
+    pub txid: String,
+    /// Whether a managed modification was reverted to the pristine original.
+    pub exe_restored: bool,
+    /// SHA-256 of the game executable after the uninstall.
+    pub exe_sha256: String,
+    /// Removed core directory.
+    pub removed_core_dir: String,
+    /// Whether `ogre_init.cfg` was present inside the removed directory.
+    pub removed_ogre_init: bool,
+    /// Whether `plugins.yaml` was removed.
+    pub removed_plugins_yaml: bool,
+    /// Removed user configuration directory, with `removeConfig`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed_config_dir: Option<String>,
+    /// Removed runtime log directory, with `removeConfig`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed_logs_dir: Option<String>,
+    /// Removed native template record, with `removeConfig`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed_defaults_dir: Option<String>,
+    /// `gameFiles` targets resolved by the uninstall.
+    pub game_files: Vec<GameFileOutcomeView>,
+    /// Pristine EXE backup kept for a future reinstall.
+    pub original_backup: String,
+    /// Backup directory when anything was backed up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_dir: Option<String>,
+}
+
+impl From<GameFileOutcome> for GameFileOutcomeView {
+    fn from(outcome: GameFileOutcome) -> Self {
+        match outcome {
+            GameFileOutcome::Restored {
+                target,
+                restored_sha256,
+            } => Self {
+                outcome: "restored".to_string(),
+                target,
+                expected_sha256: None,
+                actual_sha256: None,
+                restored_sha256: Some(restored_sha256.to_string()),
+            },
+            GameFileOutcome::Removed { target } => Self {
+                outcome: "removed".to_string(),
+                target,
+                expected_sha256: None,
+                actual_sha256: None,
+                restored_sha256: None,
+            },
+            GameFileOutcome::Missing { target } => Self {
+                outcome: "missing".to_string(),
+                target,
+                expected_sha256: None,
+                actual_sha256: None,
+                restored_sha256: None,
+            },
+            GameFileOutcome::Conflict {
+                target,
+                expected_sha256,
+                actual_sha256,
+            } => Self {
+                outcome: "conflict".to_string(),
+                target,
+                expected_sha256: Some(expected_sha256.to_string()),
+                actual_sha256: Some(actual_sha256.to_string()),
+                restored_sha256: None,
+            },
+        }
+    }
+}
+
+impl From<CoreInstallReport> for CoreInstallView {
+    fn from(report: CoreInstallReport) -> Self {
+        Self {
+            name: report.name,
+            version: report.version.to_string(),
+            status: core_status_label(report.status).to_string(),
+            txid: report.txid,
+            core_dir: report.core_dir.display().to_string(),
+            exe_sha256: report.exe_sha256.to_string(),
+            section_fingerprint: report.section_fingerprint.to_string(),
+            original_backup: report.original_backup.display().to_string(),
+            ogre_init_path: report.ogre_init_path.display().to_string(),
+            plugins_yaml_created: report.plugins_yaml_created,
+            config_installed: report.config_installed,
+            config_preserved: report.config_preserved,
+            game_files: report
+                .game_files
+                .into_iter()
+                .map(|file| file.target)
+                .collect(),
+            backup_dir: report.backup_dir.map(|path| path.display().to_string()),
+        }
+    }
+}
+
+impl From<CoreToggleReport> for CoreToggleView {
+    fn from(report: CoreToggleReport) -> Self {
+        Self {
+            status: core_status_label(report.status).to_string(),
+            changed: report.changed,
+            exe_sha256: report.exe_sha256.to_string(),
+            section_fingerprint: report.section_fingerprint.to_string(),
+            txid: report.txid,
+            backup_dir: report.backup_dir.map(|path| path.display().to_string()),
+        }
+    }
+}
+
+impl From<CoreUninstallReport> for CoreUninstallView {
+    fn from(report: CoreUninstallReport) -> Self {
+        Self {
+            txid: report.txid,
+            exe_restored: report.exe_restored,
+            exe_sha256: report.exe_sha256.to_string(),
+            removed_core_dir: report.removed_core_dir.display().to_string(),
+            removed_ogre_init: report.removed_ogre_init,
+            removed_plugins_yaml: report.removed_plugins_yaml,
+            removed_config_dir: report
+                .removed_config_dir
+                .map(|path| path.display().to_string()),
+            removed_logs_dir: report
+                .removed_logs_dir
+                .map(|path| path.display().to_string()),
+            removed_defaults_dir: report
+                .removed_defaults_dir
+                .map(|path| path.display().to_string()),
+            game_files: report.game_files.into_iter().map(Into::into).collect(),
+            original_backup: report.original_backup.display().to_string(),
+            backup_dir: report.backup_dir.map(|path| path.display().to_string()),
+        }
+    }
 }
 
 impl From<InstallReport> for InstallReportView {
@@ -732,6 +1021,11 @@ impl From<InstallReport> for InstallReportView {
             logs_dir: report.logs_dir.display().to_string(),
             config_installed: report.config_installed,
             config_preserved: report.config_preserved,
+            game_files: report
+                .game_files
+                .into_iter()
+                .map(|file| file.target)
+                .collect(),
             backup_dir: report.backup_dir.map(|path| path.display().to_string()),
         }
     }
@@ -775,6 +1069,7 @@ impl From<UninstallReport> for UninstallReportView {
             removed_defaults_dir: report
                 .removed_defaults_dir
                 .map(|path| path.display().to_string()),
+            game_files: report.game_files.into_iter().map(Into::into).collect(),
             txid: report.txid,
             backup_dir: report.backup_dir.map(|path| path.display().to_string()),
         }
@@ -979,6 +1274,8 @@ fn ensure_game_dir_configured(
 
 fn core_status_label(status: CoreStatus) -> &'static str {
     match status {
+        CoreStatus::Active => "active",
+        CoreStatus::Disabled => "disabled",
         CoreStatus::Installed => "installed",
         CoreStatus::Broken => "broken",
     }
@@ -1042,6 +1339,14 @@ fn broken_reason_view(reason: &BrokenReason) -> SerializedError {
                 reason.code()
             ),
             Some(json!({ "directory": directory, "reason": reason.code() })),
+        ),
+        BrokenReason::GameExeMissing { path, message } => (
+            format!("Game executable `{path}` is missing: {message}"),
+            Some(json!({ "path": path })),
+        ),
+        BrokenReason::GameExeUnknown { path, detail } => (
+            format!("Game executable `{path}` is an unknown modification: {detail}"),
+            Some(json!({ "path": path, "detail": detail })),
         ),
     };
     SerializedError::new(reason.code(), reason.spec_ref(), message).with_details(details)
@@ -1273,6 +1578,48 @@ fn uninstall_rext(
     Ok(uninstall_subplugin(&game_dir, name, remove_config)?.into())
 }
 
+/// Install core (spec §9.4); the caller supplies the game-running flag.
+fn install_core_rext(
+    game_dir: &Path,
+    package_path: &Path,
+    game_running: bool,
+) -> Result<CoreInstallView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
+    ensure_game_not_running(game_running)?;
+    Ok(install_rext_core(&game_dir, package_path)?.into())
+}
+
+/// Enable core (spec §9.5); the caller supplies the game-running flag.
+fn enable_core_rext(
+    game_dir: &Path,
+    game_running: bool,
+) -> Result<CoreToggleView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
+    ensure_game_not_running(game_running)?;
+    Ok(enable_rext_core(&game_dir)?.into())
+}
+
+/// Disable core (spec §9.5); the caller supplies the game-running flag.
+fn disable_core_rext(
+    game_dir: &Path,
+    game_running: bool,
+) -> Result<CoreToggleView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
+    ensure_game_not_running(game_running)?;
+    Ok(disable_rext_core(&game_dir)?.into())
+}
+
+/// Uninstall core (spec §9.7); the caller supplies the game-running flag.
+fn uninstall_core_rext(
+    game_dir: &Path,
+    remove_config: bool,
+    game_running: bool,
+) -> Result<CoreUninstallView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
+    ensure_game_not_running(game_running)?;
+    Ok(uninstall_rext_core(&game_dir, remove_config)?.into())
+}
+
 /// Scan RExt state in one game directory (read only; spec §9.1 / §9.2).
 ///
 /// Read-only command: it deliberately has no game-running check. When
@@ -1333,9 +1680,48 @@ pub fn rext_uninstall(
     uninstall_rext(&game_dir, &name, remove_config, game_running)
 }
 
+/// Install RExtCore from a `kind: core` package (spec §9.4).
+#[tauri::command]
+pub fn rext_install_core(
+    game_dir: String,
+    package_path: String,
+) -> Result<CoreInstallView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
+    let game_running = detect_game_running()?;
+    install_core_rext(&game_dir, Path::new(&package_path), game_running)
+}
+
+/// Enable RExtCore by re-applying the patch (spec §9.5).
+#[tauri::command]
+pub fn rext_enable_core(game_dir: String) -> Result<CoreToggleView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
+    let game_running = detect_game_running()?;
+    enable_core_rext(&game_dir, game_running)
+}
+
+/// Disable RExtCore by restoring the pristine EXE (spec §9.5).
+#[tauri::command]
+pub fn rext_disable_core(game_dir: String) -> Result<CoreToggleView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
+    let game_running = detect_game_running()?;
+    disable_core_rext(&game_dir, game_running)
+}
+
+/// Uninstall RExtCore, optionally removing user configuration (spec §9.7).
+#[tauri::command]
+pub fn rext_uninstall_core(
+    game_dir: String,
+    remove_config: bool,
+) -> Result<CoreUninstallView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
+    let game_running = detect_game_running()?;
+    uninstall_core_rext(&game_dir, remove_config, game_running)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rext::pe::tests::managed_exe_fixture;
     use crate::rext::state::{read_plugins_yaml, write_plugins_yaml};
     use std::collections::BTreeMap;
     use std::fs;
@@ -1411,6 +1797,9 @@ mod tests {
             core_manifest("1.2.2", "1.0.0").as_bytes(),
         );
         write(&core.join("RExtCore.dll"), b"MZ-core");
+        // A managed game EXE: without one the core derives `broken`
+        // (spec §8.5).
+        write(&game.join("rwr_game.exe"), &managed_exe_fixture());
     }
 
     fn installed_plugin_manifest(
@@ -2149,7 +2538,8 @@ mod tests {
         let view = scan_rext(&game, Some(&workshop)).expect("scan");
 
         let core = view.core.as_ref().expect("core view");
-        assert_eq!(core.status, "installed");
+        // The fixture game EXE is a managed modification (spec §8.5).
+        assert_eq!(core.status, "active");
         assert_eq!(core.name.as_deref(), Some("RExtCore"));
         assert_eq!(core.version.as_deref(), Some("1.2.2"));
         assert_eq!(core.rextcore_compat_version.as_deref(), Some("1.0.0"));
@@ -2380,5 +2770,96 @@ mod tests {
             .expect_err("relative path");
         assert_eq!(error.code, "rext.game_dir_invalid");
         assert_eq!(error.spec_ref, "§9.2");
+    }
+
+    // TC-CMD-001: the four core commands are blocked by the game-running lock
+    // with zero side effects (spec §9.2 step 7).
+    #[test]
+    fn rext_core_commands_blocked_by_game_running_lock() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        let package = package_path(dir.path(), &PackageSpec::plugin("Alpha", "1.0.0"));
+        let before = snapshot(&game);
+
+        let attempts: Vec<(&str, Result<(), SerializedError>)> = vec![
+            (
+                "install core",
+                install_core_rext(&game, &package, true).map(|_| ()),
+            ),
+            ("enable core", enable_core_rext(&game, true).map(|_| ())),
+            ("disable core", disable_core_rext(&game, true).map(|_| ())),
+            (
+                "uninstall core",
+                uninstall_core_rext(&game, true, true).map(|_| ()),
+            ),
+        ];
+
+        for (label, attempt) in attempts {
+            let error = attempt.expect_err(&format!("{label} must be blocked"));
+            assert_eq!(error.code, "rext.game_running", "{label}");
+            assert_eq!(error.spec_ref, "§9.2", "{label}");
+        }
+        assert_eq!(
+            snapshot(&game),
+            before,
+            "lock attempt changed the game tree"
+        );
+    }
+
+    // TC-CMD-003: core lifecycle errors serialize with code / specRef /
+    // camelCase details and no Rust type names.
+    #[test]
+    fn rext_core_errors_are_serialized_with_code_and_details() {
+        let (_dir, game) = game_sandbox();
+
+        let error = uninstall_core_rext(&game, false, false).expect_err("no core installed");
+        assert_eq!(error.code, "installer.core_not_installed");
+        assert_eq!(error.spec_ref, "§9.8");
+        assert!(!error.message.contains("CoreNotInstalled"));
+        let value = serde_json::to_value(&error).expect("serialize");
+        assert_eq!(
+            value.get("specRef").and_then(|value| value.as_str()),
+            Some("§9.8")
+        );
+        assert!(!value.as_object().unwrap().contains_key("spec_ref"));
+        let round_trip: SerializedError = serde_json::from_value(value).expect("deserialize");
+        assert_eq!(round_trip, error);
+
+        // Enabled sub-plugins block disable with a structured payload.
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        write_plugins_yaml(&plugins_yaml_path(&game), &["Alpha".to_string()])
+            .expect("plugins.yaml");
+        let error = disable_core_rext(&game, false).expect_err("enabled sub-plugin");
+        assert_eq!(error.code, "installer.core_has_enabled_plugins");
+        assert_eq!(error.spec_ref, "§9.5");
+        assert!(!error.message.contains("CoreHasEnabledPlugins"));
+        let value = serde_json::to_value(&error).expect("serialize details");
+        assert_eq!(value["details"]["plugins"][0], "Alpha");
+        let round_trip: SerializedError =
+            serde_json::from_value(value).expect("deserialize details");
+        assert_eq!(round_trip, error);
+    }
+
+    // TC-CMD-004: an unconfigured game directory wins over the running lock
+    // for the core commands too.
+    #[test]
+    fn rext_core_wrapper_validates_game_dir_before_lock() {
+        let _running = GameRunningGuard::enter(true);
+
+        let error = rext_enable_core(String::new()).expect_err("empty path");
+        assert_eq!(error.code, "state.game_dir_missing");
+        assert_eq!(error.spec_ref, "§9.2");
+
+        let error = rext_disable_core("relative/game".to_string()).expect_err("relative path");
+        assert_eq!(error.code, "rext.game_dir_invalid");
+        assert_eq!(error.spec_ref, "§9.2");
+
+        let error = rext_uninstall_core(String::new(), false).expect_err("empty path");
+        assert_eq!(error.code, "state.game_dir_missing");
+
+        let error = rext_install_core(String::new(), "package.rextpkg".to_string())
+            .expect_err("empty path");
+        assert_eq!(error.code, "state.game_dir_missing");
     }
 }
