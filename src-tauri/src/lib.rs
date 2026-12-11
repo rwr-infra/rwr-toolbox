@@ -317,6 +317,7 @@ pub fn run() {
             rext::commands::rext_disable,
             rext::commands::rext_uninstall,
             rext::commands::rext_install_core,
+            rext::commands::rext_pack,
             rext::commands::rext_enable_core,
             rext::commands::rext_disable_core,
             rext::commands::rext_uninstall_core,

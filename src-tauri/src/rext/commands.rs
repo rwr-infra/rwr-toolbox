@@ -35,6 +35,7 @@ use super::installer::{
     InstallerError, UninstallReport,
 };
 use super::manifest::{names_conflict, ManifestError, ManifestKind};
+use super::pack::{pack_plugin, PackError, PackReport};
 use super::package::PackageError;
 use super::scanner::{scan, ScanError, ScanReport, WorkshopPackage};
 use super::state::{
@@ -136,6 +137,12 @@ impl From<ManifestError> for SerializedError {
 impl From<CoreCompatError> for SerializedError {
     fn from(error: CoreCompatError) -> Self {
         core_compat_error(&error)
+    }
+}
+
+impl From<PackError> for SerializedError {
+    fn from(error: PackError) -> Self {
+        SerializedError::new(error.code(), error.spec_ref(), error.to_string())
     }
 }
 
@@ -1716,6 +1723,44 @@ pub fn rext_uninstall_core(
     let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
     let game_running = detect_game_running()?;
     uninstall_core_rext(&game_dir, remove_config, game_running)
+}
+
+/// Serializable summary of a successful pack run (spec §9.14).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackReportView {
+    /// Number of entries written into the archive (directories included).
+    pub entries: usize,
+    /// Uncompressed total of all file entries.
+    pub total_uncompressed_bytes: u64,
+    /// SHA-256 of the produced archive file.
+    pub archive_sha256: String,
+    /// Path the archive was written to.
+    pub output_path: String,
+}
+
+impl From<PackReport> for PackReportView {
+    fn from(report: PackReport) -> Self {
+        Self {
+            entries: report.entries,
+            total_uncompressed_bytes: report.total_uncompressed_bytes,
+            archive_sha256: report.archive_sha256,
+            output_path: report.output_path,
+        }
+    }
+}
+
+/// Pack a plugin project directory into a deterministic `.rextpkg` archive
+/// (spec §9.14). Never touches the game directory, so the game-running lock
+/// does not apply.
+#[tauri::command]
+pub fn rext_pack(
+    source_dir: String,
+    output_path: String,
+) -> Result<PackReportView, SerializedError> {
+    pack_plugin(Path::new(&source_dir), Path::new(&output_path))
+        .map(PackReportView::from)
+        .map_err(SerializedError::from)
 }
 
 #[cfg(test)]

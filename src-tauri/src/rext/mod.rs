@@ -9,6 +9,7 @@
 //! lock and the serializable error shape.
 //! PE layer: minimal header / section table reading, the §8.3 section
 //! fingerprint, the §8.4 VERSIONINFO tag reader and §8.5 EXE identification.
+//! `.rextpkg` packager: deterministic sub-plugin packaging (spec §9.14).
 //! EXE write layer: §8.2 fixed-length FOA patch application and §8.4
 //! VERSIONINFO resource building / insertion, both on byte buffers only.
 
@@ -16,6 +17,7 @@ pub mod commands;
 pub mod compat;
 pub mod installer;
 pub mod manifest;
+pub mod pack;
 pub mod package;
 pub mod patch;
 pub mod pe;
