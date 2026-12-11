@@ -222,17 +222,19 @@ API 限制说明：
 - `src/app/shared/components/` - 共享组件层
 - `docs/UI.md` - 规范权威来源
 
-#### 10. REXT 插件管理（协议/扫描/事务 + 命令层/UI）(100% 后端+UI 范围；CP4+ 除外)
+#### 10. REXT 插件管理（协议/扫描/事务 + 命令层/UI + EXE 补丁/打包器）(v0.7 工具箱范围全量；真实 EXE 端到端待用户授权)
 
 - [x] `.rextpkg` / `manifest.yaml` 严格解析校验（v0.7 spec §3/§6/§7），strict X.Y.Z、依赖区间、RExtCore 兼容公式
 - [x] 游戏目录 / Workshop 扫描、插件状态推导（installed/enabled/broken/needs_update）、`plugins.yaml` 原子读写
 - [x] 子插件安装/启用/禁用/卸载事务（§9.3 staging/备份/journal/回滚），沙箱验证
 - [x] Tauri 命令层（游戏运行锁 fail-closed）+ `/mods/rext` UI + 设置 Workshop 目录字段 + i18n
-- [x] 178 项 Rust 测试 + 样本包集成测试（`REXT_SAMPLE_ZIP` 可选启用）；pnpm build / UI 自检 7 条全绿
-- [ ] CP4+（未做，见 `docs/archive/2026-12-06-rext-plugin-backend.md` 与 `docs/archive/2026-12-06-rext-cp5-ui.md`）：EXE 补丁与 VERSIONINFO Tag、gameFiles 安装、RExtCore 生命周期命令、打包器
+- [x] EXE 补丁与节区指纹（§8.2/§8.3，golden 对样本实算验证）、VERSIONINFO 四 Tag 写入（§8.4）、EXE 状态识别（§8.5）
+- [x] gameFiles 安装与卸载三分支、RExtCore 安装/禁用/启用/卸载事务（原版备份持久化于事务外）、`.rextpkg` 确定性打包器（§9.14，样本 round-trip 条目级一致）
+- [x] 263 项 Rust 测试 + 样本 golden（指纹/打包 round-trip，`REXT_SAMPLE_ZIP` 可选启用）
+- [ ] 后续（见 `docs/archive/2026-12-07-rext-cp4-cp6.md`）：§9.6 RExtCore 更新流程、§9.15 Steam 更新 broken 检测、UI core 生命周期按钮接线、gameFiles 跨插件所有权检查、真实 EXE 端到端（需用户授权）
 
-关键文件：`src-tauri/src/rext/`（manifest / compat / package / state / scanner / installer / commands）、`src/app/features/rext/`
-归档：`docs/archive/2026-12-06-rext-plugin-backend.md`、`docs/archive/2026-12-06-rext-cp5-ui.md`
+关键文件：`src-tauri/src/rext/`（manifest / compat / package / state / scanner / installer / commands / pe / patch / versioninfo / pack）、`src/app/features/rext/`
+归档：`docs/archive/2026-12-06-rext-plugin-backend.md`、`docs/archive/2026-12-06-rext-cp5-ui.md`、`docs/archive/2026-12-07-rext-cp4-cp6.md`
 
 ### 已知技术债
 

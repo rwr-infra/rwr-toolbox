@@ -1,0 +1,93 @@
+diff --git a/src-tauri/src/rext/pe.rs b/src-tauri/src/rext/pe.rs
+index da46a18..8091e30 100644
+--- a/src-tauri/src/rext/pe.rs
++++ b/src-tauri/src/rext/pe.rs
+@@ -879,6 +879,56 @@ pub(crate) mod tests {
+         vec![(3, vec![0xAB; 16])]
+     }
+ 
++    /// Synthetic managed game EXE for installed-state fixtures: a valid PE
++    /// whose `RT_VERSION` carries the four complete §8.4 tags, so
++    /// [`identify_exe`] classifies it as a managed modification (spec §8.5).
++    pub(crate) fn managed_exe_fixture() -> Vec<u8> {
++        let tags = [
++            (
++                TAG_ORIGINAL_SHA256,
++                "303fdba4cf6e61075eb8d6a7a1f835eea995d25b37a265bfb6a17465b53d8fec",
++            ),
++            (
++                TAG_SECTION_FINGERPRINT,
++                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
++            ),
++            (TAG_GAME_VERSION, "1.98.1"),
++            (TAG_PATCHED_TIMESTAMP, "2026-01-01T00:00:00Z"),
++        ];
++        let mut rsrc = resource_blob(0x2000, &[(RT_VERSION, version_blob(&tags))]);
++        assert!(rsrc.len() <= 0x800);
++        rsrc.resize(0x800, 0);
++        build_pe(
++            &[
++                TestSection {
++                    name: ".text",
++                    virtual_address: 0x1000,
++                    virtual_size: 0x200,
++                    raw_address: 0x200,
++                    raw_size: 0x200,
++                    data: text_section_bytes(),
++                },
++                TestSection {
++                    name: ".rsrc",
++                    virtual_address: 0x2000,
++                    virtual_size: 0x800,
++                    raw_address: 0x800,
++                    raw_size: 0x800,
++                    data: rsrc,
++                },
++                TestSection {
++                    name: ".reloc",
++                    virtual_address: 0x3000,
++                    virtual_size: 0x100,
++                    raw_address: 0x600,
++                    raw_size: 0x200,
++                    data: reloc_section_bytes(),
++                },
++            ],
++            false,
++        )
++    }
++
+     fn fixture_sections(resources: &[(u32, Vec<u8>)]) -> Vec<TestSection> {
+         fixture_sections_with(text_section_bytes(), resources)
+     }
+diff --git a/src-tauri/src/rext/scanner.rs b/src-tauri/src/rext/scanner.rs
+index 16f820b..cae96e1 100644
+--- a/src-tauri/src/rext/scanner.rs
++++ b/src-tauri/src/rext/scanner.rs
+@@ -356,6 +356,7 @@ fn merge_entries(installed: &InstalledView, workshop: &WorkshopScan) -> Vec<Plug
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use crate::rext::pe::tests::managed_exe_fixture;
+     use std::io::Write;
+     use tempfile::TempDir;
+ 
+@@ -567,6 +568,9 @@ mod tests {
+         let core = game.join("RExtPlugins/RExtCore");
+         write(&core.join("manifest.yaml"), &core_manifest(version));
+         write(&core.join("RExtCore.dll"), "MZ");
++        // A managed game EXE: without one the core derives `broken`
++        // (spec §8.5).
++        fs::write(game.join("rwr_game.exe"), managed_exe_fixture()).expect("write game exe");
+     }
+ 
+     fn install_plugin(game: &Path, name: &str, version: &str) {
+@@ -801,7 +805,8 @@ mod tests {
+ 
+         let report = scan(&game, Some(&workshop)).expect("scan");
+         let core = report.installed.core.as_ref().expect("core");
+-        assert_eq!(core.status, super::super::state::CoreStatus::Installed);
++        // The fixture game EXE is a managed modification (spec §8.5).
++        assert_eq!(core.status, super::super::state::CoreStatus::Active);
+ 
+         assert_eq!(report.entries.len(), 3);
+         let mut ids: Vec<String> = report
