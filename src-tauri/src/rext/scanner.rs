@@ -251,6 +251,137 @@ pub fn scan_workshop_dir(
     Ok(WorkshopScan { packages })
 }
 
+/// Derive the Steam Workshop directories for a game installation (spec §9.2,
+/// auto-detected layout).
+///
+/// From `<steamapps>/common/<Game>` the sibling `steamapps` tree is located,
+/// the app whose `appmanifest_<id>.acf` declares `installdir == <Game>` is
+/// matched, and every `workshop/content/<id>/<item>` directory that keeps at
+/// least one `.rextpkg` at its first level is returned. The manual Workshop
+/// setting, when configured, always wins over this derivation.
+pub fn derive_workshop_dirs(game_dir: &Path) -> Vec<PathBuf> {
+    let Some(common) = game_dir.parent() else {
+        return Vec::new();
+    };
+    let Some(steamapps) = common.parent() else {
+        return Vec::new();
+    };
+    if !steamapps
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("steamapps"))
+    {
+        return Vec::new();
+    }
+    let game_folder = game_dir
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if game_folder.is_empty() {
+        return Vec::new();
+    }
+
+    let mut app_id = None;
+    let Ok(manifests) = fs::read_dir(steamapps) else {
+        return Vec::new();
+    };
+    let mut manifests: Vec<PathBuf> = manifests
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("appmanifest_") && name.ends_with(".acf"))
+        })
+        .collect();
+    manifests.sort();
+    for manifest in manifests {
+        let Ok(content) = fs::read_to_string(&manifest) else {
+            continue;
+        };
+        let Some(installdir) = acf_value(&content, "installdir") else {
+            continue;
+        };
+        if installdir.eq_ignore_ascii_case(&game_folder) {
+            let stem = manifest
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_prefix("appmanifest_"))
+                .and_then(|name| name.strip_suffix(".acf"));
+            if let Some(id) = stem {
+                app_id = Some(id.to_string());
+                break;
+            }
+        }
+    }
+    let Some(app_id) = app_id else {
+        return Vec::new();
+    };
+
+    let content_root = steamapps.join("workshop").join("content").join(&app_id);
+    let Ok(items) = fs::read_dir(&content_root) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = items
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+        .map(|entry| entry.path())
+        .filter(|path| first_level_package(path))
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+/// The value of one top-level quoted key inside a Valve ACF manifest.
+fn acf_value(content: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let index = content.find(&needle)?;
+    let rest = &content[index + needle.len()..];
+    let start = rest.find('"')?;
+    let after = &rest[start + 1..];
+    let end = after.find('"')?;
+    Some(after[..end].to_string())
+}
+
+/// Whether a directory holds a `.rextpkg` at its first level.
+fn first_level_package(dir: &Path) -> bool {
+    fs::read_dir(dir)
+        .map(|entries| {
+            entries.filter_map(Result::ok).any(|entry| {
+                entry
+                    .path()
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("rextpkg"))
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Scan one game directory with the Workshop split across the auto-detected
+/// Steam Workshop item directories (spec §9.2).
+///
+/// Per-directory failures are impossible to reach from the derivation (every
+/// path was verified to be a directory); a failure still aborts rather than
+/// silently dropping packages.
+pub fn scan_derived_workshops(
+    game_dir: &Path,
+    workshop_dirs: &[PathBuf],
+) -> Result<ScanReport, ScanError> {
+    let installed = scan_game_dir(game_dir)?;
+    let mut workshop = WorkshopScan::default();
+    for dir in workshop_dirs {
+        let partial = scan_workshop_dir(dir, &installed)?;
+        workshop.packages.extend(partial.packages);
+    }
+    let entries = merge_entries(&installed, &workshop);
+    Ok(ScanReport {
+        installed,
+        workshop,
+        entries,
+    })
+}
+
 /// Scan one game directory and an optional Workshop directory into a merged
 /// view (spec §9.2).
 pub fn scan(game_dir: &Path, workshop_dir: Option<&Path>) -> Result<ScanReport, ScanError> {

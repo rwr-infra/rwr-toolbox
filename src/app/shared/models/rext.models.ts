@@ -24,7 +24,7 @@ export type RextWarning = RextError;
 
 /** RExtCore state returned by `rext_scan` (spec §9.1). */
 export interface RextCoreView {
-    /** `installed` or `broken`. */
+    /** `active`, `disabled`, `installed` or `broken`. */
     status: string;
     /** Manifest name, when the manifest parsed. */
     name: string | null;
@@ -54,6 +54,8 @@ export interface RextPluginView {
 export interface RextAvailableView {
     /** Manifest `name`. */
     name: string;
+    /** Manifest `kind`: `plugin` or `core`. */
+    kind: 'plugin' | 'core';
     /** Manifest `version`. */
     version: string;
     /** Manifest `rextcoreCompatVersion`. */
@@ -66,6 +68,96 @@ export interface RextAvailableView {
     path: string;
     /** Manifest `entryDll`. */
     entryDll: string;
+}
+
+/** Successful RExtCore install report (spec §9.4). */
+export interface RextCoreInstallReportView {
+    /** Manifest `name`, always `RExtCore`. */
+    name: string;
+    /** Installed core version. */
+    version: string;
+    /** Derived state after the install (`active`). */
+    status: string;
+    /** Transaction id. */
+    txid: string;
+    /** Installed core directory. */
+    coreDir: string;
+    /** SHA-256 of the patched game executable. */
+    exeSha256: string;
+    /** §8.3 fingerprint backfilled into the installed manifest. */
+    sectionFingerprint: string;
+    /** Pristine EXE backup path. */
+    originalBackup: string;
+    /** Generated `ogre_init.cfg` path (spec §5.1). */
+    ogreInitPath: string;
+    /** Whether an empty `plugins.yaml` was created. */
+    pluginsYamlCreated: boolean;
+    /** Configuration targets copied on first install. */
+    configInstalled: string[];
+    /** Configuration targets preserved because they existed. */
+    configPreserved: string[];
+    /** `gameFiles` targets installed. */
+    gameFiles: string[];
+    /** Backup directory when anything was backed up. */
+    backupDir?: string;
+}
+
+/** Successful RExtCore enable/disable report (spec §9.5). */
+export interface RextCoreToggleReportView {
+    /** Derived state after the action (`active` / `disabled`). */
+    status: string;
+    /** Whether the game executable was rewritten. */
+    changed: boolean;
+    /** SHA-256 of the game executable after the action. */
+    exeSha256: string;
+    /** §8.3 fingerprint after the action. */
+    sectionFingerprint: string;
+    /** Transaction id when the executable was rewritten. */
+    txid?: string;
+    /** Backup directory when anything was backed up. */
+    backupDir?: string;
+}
+
+/** One `gameFiles` target outcome of a core uninstall (spec §9.7). */
+export interface RextGameFileOutcomeView {
+    /** `restored`, `removed`, `missing` or `conflict`. */
+    outcome: string;
+    /** Game-relative target path. */
+    target: string;
+}
+
+/** Successful RExtCore uninstall report (spec §9.7). */
+export interface RextCoreUninstallReportView {
+    /** Transaction id. */
+    txid: string;
+    /** Whether a managed modification was reverted to the pristine original. */
+    exeRestored: boolean;
+    /** SHA-256 of the game executable after the uninstall. */
+    exeSha256: string;
+    /** Removed core directory. */
+    removedCoreDir: string;
+    /** Whether `ogre_init.cfg` was present inside the removed directory. */
+    removedOgreInit: boolean;
+    /** Whether `plugins.yaml` was removed. */
+    removedPluginsYaml: boolean;
+    /** Removed user configuration directory, with `removeConfig`. */
+    removedConfigDir?: string;
+    /** Removed runtime log directory, with `removeConfig`. */
+    removedLogsDir?: string;
+    /** Removed native template record, with `removeConfig`. */
+    removedDefaultsDir?: string;
+    /** `gameFiles` targets resolved by the uninstall. */
+    gameFiles: RextGameFileOutcomeView[];
+    /** Pristine EXE backup kept for a future reinstall. */
+    originalBackup: string;
+    /** Backup directory when anything was backed up. */
+    backupDir?: string;
+}
+
+/** New `plugins.yaml` order after a reorder (spec §5.2). */
+export interface RextEnabledOrderView {
+    /** Effective `plugins.yaml` order after the reorder. */
+    enabled: string[];
 }
 
 /** One Workshop package rejected by protocol validation (spec §9.2). */

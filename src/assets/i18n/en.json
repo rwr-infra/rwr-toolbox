@@ -438,18 +438,24 @@
             "unnamed": "Unnamed core",
             "compat": "Compat baseline {{ version }}",
             "notInstalled": "RExtCore is not installed",
-            "notInstalledDesc": "Sub-plugins cannot run until RExtCore is installed in this game directory."
+            "notInstalledDesc": "Sub-plugins cannot run until RExtCore is installed in this game directory.",
+            "uninstallTitle": "Uninstall RExtCore",
+            "uninstallConfirm": "Uninstall \"{{ name }}\"? The game executable is restored from the pristine backup. Configuration is kept by default."
         },
         "status": {
             "installed": "Installed",
             "enabled": "Enabled",
-            "broken": "Broken"
+            "broken": "Broken",
+            "active": "Active",
+            "disabled": "Disabled"
         },
         "plugins": {
             "title": "Installed plugins",
             "empty": "No sub-plugins installed",
             "emptyDesc": "Install a .rextpkg package to manage it here.",
             "order": "Order {{ order }}",
+            "moveUp": "Move up (raise load priority)",
+            "moveDown": "Move down (lower load priority)",
             "enable": "Enable",
             "disable": "Disable",
             "uninstall": "Uninstall",
@@ -472,7 +478,8 @@
             "needsUpdate": "Update available",
             "compatible": "Compatible",
             "incompatible": "Incompatible",
-            "compat": "Requires RExtCore {{ version }}"
+            "compat": "Requires RExtCore {{ version }}",
+            "corePackage": "Core package"
         },
         "incompatible": {
             "title": "Invalid packages"

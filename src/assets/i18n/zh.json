@@ -438,18 +438,24 @@
             "unnamed": "未命名核心",
             "compat": "兼容基线 {{ version }}",
             "notInstalled": "RExtCore 未安装",
-            "notInstalledDesc": "在该游戏目录安装 RExtCore 之前，子插件无法运行。"
+            "notInstalledDesc": "在该游戏目录安装 RExtCore 之前，子插件无法运行。",
+            "uninstallTitle": "卸载 RExtCore",
+            "uninstallConfirm": "确定卸载 \"{{ name }}\"？游戏主程序将使用原版备份还原，配置默认保留。"
         },
         "status": {
             "installed": "已安装",
             "enabled": "已启用",
-            "broken": "已损坏"
+            "broken": "已损坏",
+            "active": "已激活",
+            "disabled": "已禁用"
         },
         "plugins": {
             "title": "已安装插件",
             "empty": "暂无已安装插件",
             "emptyDesc": "安装 .rextpkg 插件包后会显示在这里。",
             "order": "顺序 {{ order }}",
+            "moveUp": "上移（提高加载优先级）",
+            "moveDown": "下移（降低加载优先级）",
             "enable": "启用",
             "disable": "禁用",
             "uninstall": "卸载",
@@ -470,6 +476,7 @@
             "emptyDesc": "将 .rextpkg 插件包放入已配置的 Workshop 目录后刷新。",
             "noWorkshop": "未配置 REXT Workshop 目录，仅显示已安装插件。",
             "needsUpdate": "可更新",
+            "corePackage": "核心包",
             "compatible": "兼容",
             "incompatible": "不兼容",
             "compat": "需要 RExtCore {{ version }}"

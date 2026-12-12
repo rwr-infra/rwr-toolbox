@@ -32,15 +32,17 @@ use super::installer::{
     install_and_enable_subplugin, install_rext_core, install_subplugin, uninstall_rext_core,
     uninstall_subplugin, ConflictSource, CoreInstallReport, CoreToggleReport, CoreUninstallReport,
     DisableReport, EnableReport, GameFileOutcome, InstallAndEnableReport, InstallReport,
-    InstallerError, UninstallReport,
+    InstallerError, UninstallReport, PLUGINS_YAML_REL,
 };
 use super::manifest::{names_conflict, ManifestError, ManifestKind};
 use super::pack::{pack_plugin, PackError, PackReport};
 use super::package::PackageError;
-use super::scanner::{scan, ScanError, ScanReport, WorkshopPackage};
+use super::scanner::{
+    derive_workshop_dirs, scan, scan_derived_workshops, ScanError, ScanReport, WorkshopPackage,
+};
 use super::state::{
-    read_installed_view, BrokenReason, CoreStatus, CoreView, InstalledPlugin, InstalledView,
-    PluginStatus, PluginsConfigError, ScanWarning, StateError,
+    read_installed_view, write_plugins_yaml, BrokenReason, CoreStatus, CoreView, InstalledPlugin,
+    InstalledView, PluginStatus, PluginsConfigError, ScanWarning, StateError,
 };
 
 /// Canonical serializable shape for every RExt error crossing the Tauri
@@ -664,6 +666,8 @@ pub struct InstalledPluginView {
 pub struct AvailablePackageView {
     /// Manifest `name`.
     pub name: String,
+    /// Manifest `kind`: `plugin` or `core`.
+    pub kind: String,
     /// Manifest `version`.
     pub version: String,
     /// Manifest `rextcoreCompatVersion`.
@@ -1429,6 +1433,7 @@ fn scan_view(report: &ScanReport) -> ScanView {
             WorkshopPackage::Available(package) if package.kind == ManifestKind::Plugin => {
                 available.push(AvailablePackageView {
                     name: package.name.clone(),
+                    kind: "plugin".to_string(),
                     version: package.version.to_string(),
                     rextcore_compat_version: package.rextcore_compat_version.to_string(),
                     compatible: core_compat.is_some_and(|core| {
@@ -1439,8 +1444,22 @@ fn scan_view(report: &ScanReport) -> ScanView {
                     entry_dll: package.entry_dll.clone(),
                 });
             }
-            // RExtCore installation is outside CP5; core packages stay in the
-            // raw Workshop scan but are not sub-plugin view entries.
+            // Core packages are installable through the dedicated core
+            // lifecycle command (spec §9.4); the plugin-compat gate does not
+            // apply.
+            WorkshopPackage::Available(package) if package.kind == ManifestKind::Core => {
+                available.push(AvailablePackageView {
+                    name: package.name.clone(),
+                    kind: "core".to_string(),
+                    version: package.version.to_string(),
+                    rextcore_compat_version: package.rextcore_compat_version.to_string(),
+                    compatible: true,
+                    needs_update: package.needs_update,
+                    path: package.path.display().to_string(),
+                    entry_dll: package.entry_dll.clone(),
+                });
+            }
+            // Neither `plugin` nor `core` (no other kind exists today).
             WorkshopPackage::Available(_) => {}
             WorkshopPackage::Incompatible(package) => {
                 incompatible.push(IncompatiblePackageView {
@@ -1479,7 +1498,21 @@ fn scan_view(report: &ScanReport) -> ScanView {
 fn scan_rext(game_dir: &Path, workshop_dir: Option<&Path>) -> Result<ScanView, SerializedError> {
     let game_dir = ensure_game_dir_configured(game_dir, "scanner.game_dir_missing")?;
     let workshop_dir = workshop_dir.filter(|dir| !dir.as_os_str().is_empty());
-    match scan(&game_dir, workshop_dir) {
+    let scanned = match workshop_dir {
+        Some(dir) => scan(&game_dir, Some(dir)),
+        // The Workshop setting is not configured: derive the Steam Workshop
+        // item directories from the game installation (spec §9.2). Without a
+        // detectable Steam layout this degrades to the no-workshop scan.
+        None => {
+            let derived = derive_workshop_dirs(&game_dir);
+            if derived.is_empty() {
+                scan(&game_dir, None)
+            } else {
+                scan_derived_workshops(&game_dir, &derived)
+            }
+        }
+    };
+    match scanned {
         Ok(report) => Ok(scan_view(&report)),
         Err(error @ ScanError::WorkshopNotDirectory { .. }) => {
             let warning = SerializedError::from(error);
@@ -1490,6 +1523,76 @@ fn scan_rext(game_dir: &Path, workshop_dir: Option<&Path>) -> Result<ScanView, S
         }
         Err(error) => Err(error.into()),
     }
+}
+
+/// Reorder the `enabled` list of `plugins.yaml` (spec §5.2).
+///
+/// `names` must be a permutation of the current enabled list — same members,
+/// matched with the name-conflict rule. The list defines the sub-plugin load
+/// order, so it only ever permutes, never adds or removes.
+fn set_plugins_order(
+    game_dir: &Path,
+    names: &[String],
+    game_running: bool,
+) -> Result<EnabledOrderView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
+    ensure_game_not_running(game_running)?;
+    let view = read_installed_view(&game_dir).map_err(SerializedError::from)?;
+    if view.core.is_none() {
+        return Err(SerializedError::new(
+            "state.core_missing",
+            "§5.2",
+            "RExtCore is not installed; there is no plugin load order to reorder",
+        ));
+    }
+    if names.len() != view.enabled.len() {
+        return Err(SerializedError::new(
+            "state.order_mismatch",
+            "§5.2",
+            format!(
+                "the submitted order has {} entries, but {} plugins are enabled",
+                names.len(),
+                view.enabled.len()
+            ),
+        ));
+    }
+    let mut ordered = Vec::with_capacity(names.len());
+    let mut remaining: Vec<String> = view.enabled.clone();
+    for name in names {
+        let position = remaining
+            .iter()
+            .position(|candidate| names_conflict(candidate, name))
+            .ok_or_else(|| {
+                SerializedError::new(
+                    "state.order_unknown_plugin",
+                    "§5.2",
+                    format!("\"{name}\" is not part of the enabled plugin list"),
+                )
+            })?;
+        ordered.push(remaining.remove(position));
+    }
+    write_plugins_yaml(&game_dir.join(PLUGINS_YAML_REL), &ordered)
+        .map_err(SerializedError::from)?;
+    Ok(EnabledOrderView { enabled: ordered })
+}
+
+/// Serializable new `plugins.yaml` order (spec §5.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnabledOrderView {
+    /// Effective `plugins.yaml` order after the reorder.
+    pub enabled: Vec<String>,
+}
+
+/// Reorder the enabled sub-plugins (spec §5.2).
+#[tauri::command]
+pub fn rext_set_order(
+    game_dir: String,
+    names: Vec<String>,
+) -> Result<EnabledOrderView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
+    let game_running = detect_game_running()?;
+    set_plugins_order(&game_dir, &names, game_running)
 }
 
 /// Install core (spec §9.8); the caller supplies the game-running flag.
@@ -1986,6 +2089,50 @@ mod tests {
         let path = sandbox.join(format!("{}-{}.rextpkg", spec.name, spec.version));
         write_package(&path, spec);
         path
+    }
+
+    /// Minimal valid `kind: core` Workshop package (spec §6.3).
+    fn write_core_package(path: &Path) {
+        let dll = b"MZ-core-package";
+        let manifest = format!(
+            "schemaVersion: 1\n\
+             kind: core\n\
+             name: RExtCore\n\
+             version: 2.0.0\n\
+             rextcoreCompatVersion: 1.0.0\n\
+             entryDll: RExtCore.dll\n\
+             originalInfo:\n\
+             \x20 rwr_game.exe:\n\
+             \x20   originalExeSha256: {sha_exe}\n\
+             \x20   gameVersionLabel: 1.98.1\n\
+             patchInfo:\n\
+             \x20 patchProtocol: 1\n\
+             \x20 replacements:\n\
+             \x20   rwr_game.exe:\n\
+             \x20     patchedSectionFingerprint: null\n\
+             \x20     writes:\n\
+             \x20     - foa: 4096\n\
+             \x20       bytes: aw==\n\
+             files:\n\
+             \x20 plugin:\n\
+             \x20 - path: payload/plugin/RExtCore.dll\n\
+             \x20   target: RExtPlugins/RExtCore/RExtCore.dll\n\
+             \x20   sha256: {sha}\n\
+             \x20 gameFiles: []\n\
+             \x20 config: []\n",
+            sha_exe = SHA_EXE,
+            sha = sha_hex(dll),
+        );
+        let file = fs::File::create(path).expect("create core package");
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("manifest.yaml", options).expect("zip entry");
+        zip.write_all(manifest.as_bytes()).expect("write manifest");
+        zip.start_file("payload/plugin/RExtCore.dll", options)
+            .expect("zip entry");
+        zip.write_all(dll).expect("write dll");
+        zip.finish().expect("finish zip");
     }
 
     fn plugin_dir(game: &Path, name: &str) -> PathBuf {
@@ -2637,6 +2784,108 @@ mod tests {
             .expect("empty workshop path means not configured");
         assert!(empty_workshop.available.is_empty());
         assert!(empty_workshop.incompatible.is_empty());
+    }
+
+    #[test]
+    fn rext_scan_lists_core_package_with_kind() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        let workshop = dir.path().join("workshop");
+        fs::create_dir_all(&workshop).expect("workshop dir");
+        write_core_package(&workshop.join("RExtCore-2.0.0.rextpkg"));
+
+        let view = scan_rext(&game, Some(&workshop)).expect("scan");
+        let core_row = view
+            .available
+            .iter()
+            .find(|package| package.name == "RExtCore")
+            .expect("core package row");
+        assert_eq!(core_row.kind, "core");
+        // The plugin-compat gate does not apply to core packages.
+        assert!(core_row.compatible);
+        assert_eq!(core_row.version, "2.0.0");
+    }
+
+    #[test]
+    fn rext_scan_derives_steam_workshop_when_unset() {
+        let (dir, _game) = game_sandbox();
+        // Fake Steam layout: <steamapps>/common/<installdir> plus the app
+        // manifest and a Workshop item holding one package at its first
+        // level (spec §9.2, auto-detected layout).
+        let steamapps = dir.path().join("steamapps");
+        let game = steamapps.join("common").join("game");
+        fs::create_dir_all(&game).expect("fake game dir");
+        install_core(&game);
+        write(
+            &steamapps.join("appmanifest_336640.acf"),
+            b"\"AppState\"\n{\n\t\"installdir\"\t\t\"game\"\n\t\"bytes\"\t\t\"1\"\n}\n",
+        );
+        let item = steamapps.join("workshop").join("content").join("336640");
+        fs::create_dir_all(&item).expect("workshop content dir");
+        let item_dir = item.join("111111");
+        fs::create_dir_all(&item_dir).expect("workshop item dir");
+        write_core_package(&item_dir.join("RExtCore-2.0.0.rextpkg"));
+        // An item without a first-level package is not scanned as a
+        // Workshop directory; a nested package is out of scope.
+        let empty_item = item.join("222222");
+        fs::create_dir_all(empty_item.join("payload/plugin")).expect("empty item dir");
+        write(&empty_item.join("payload/plugin/x.dll"), b"MZ");
+
+        let view = scan_rext(&game, None).expect("scan derives the workshop");
+        let core_row = view
+            .available
+            .iter()
+            .find(|package| package.name == "RExtCore")
+            .expect("derived core package");
+        assert_eq!(core_row.kind, "core");
+
+        // An unrecognised game layout degrades to the no-workshop scan.
+        let (dir2, game2) = game_sandbox();
+        install_core(&game2);
+        let outside = scan_rext(&game2, None).expect("scan without steam layout");
+        assert!(outside.available.is_empty());
+        let _ = dir2;
+    }
+
+    #[test]
+    fn rext_set_order_permutes_enabled_list() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(&game, "Beta", "1.0.0", &[]);
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &["Alpha".to_string(), "Beta".to_string()],
+        )
+        .expect("plugins.yaml");
+
+        let ordered = set_plugins_order(&game, &["Beta".to_string(), "Alpha".to_string()], false)
+            .expect("reorder");
+        assert_eq!(
+            ordered.enabled,
+            vec!["Beta".to_string(), "Alpha".to_string()]
+        );
+        let stored = read_plugins_yaml(&plugins_yaml_path(&game)).expect("read back");
+        assert_eq!(stored, vec!["Beta".to_string(), "Alpha".to_string()]);
+
+        // Name-conflict matching keeps the stored casing of the enabled
+        // member.
+        let ordered = set_plugins_order(&game, &["beta".to_string(), "ALPHA".to_string()], false)
+            .expect("reorder with different casing");
+        assert_eq!(
+            ordered.enabled,
+            vec!["Beta".to_string(), "Alpha".to_string()]
+        );
+
+        let mismatch =
+            set_plugins_order(&game, &["Beta".to_string()], false).expect_err("length mismatch");
+        assert_eq!(mismatch.code, "state.order_mismatch");
+        let unknown = set_plugins_order(&game, &["Beta".to_string(), "Gamma".to_string()], false)
+            .expect_err("unknown member");
+        assert_eq!(unknown.code, "state.order_unknown_plugin");
+        let running = set_plugins_order(&game, &["Beta".to_string(), "Alpha".to_string()], true)
+            .expect_err("game running");
+        assert_eq!(running.code, "rext.game_running");
     }
 
     #[test]

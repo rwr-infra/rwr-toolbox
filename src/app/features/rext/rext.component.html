@@ -121,7 +121,11 @@
                             <span
                                 class="badge badge-xs badge-soft gap-1"
                                 [class.badge-success]="
+                                    core.status === 'active' ||
                                     core.status === 'installed'
+                                "
+                                [class.badge-warning]="
+                                    core.status === 'disabled'
                                 "
                                 [class.badge-error]="core.status === 'broken'"
                             >
@@ -159,6 +163,51 @@
                                     </li>
                                 }
                             </ul>
+                        }
+
+                        <!-- Core lifecycle actions (spec §9.5 / §9.7). A
+                             broken core offers no actions: fix the reasons
+                             first. -->
+                        @if (core.status !== 'broken') {
+                            <div class="mt-3 flex flex-wrap items-center gap-1">
+                                @if (core.status === 'disabled') {
+                                    <button
+                                        class="btn btn-ghost btn-xs"
+                                        (click)="onEnableCore()"
+                                        [disabled]="loading()"
+                                    >
+                                        <i-lucide
+                                            name="toggle-right"
+                                            class="h-3.5 w-3.5"
+                                        ></i-lucide>
+                                        {{ t('rext.plugins.enable') }}
+                                    </button>
+                                }
+                                @if (core.status === 'active') {
+                                    <button
+                                        class="btn btn-ghost btn-xs"
+                                        (click)="onDisableCore()"
+                                        [disabled]="loading()"
+                                    >
+                                        <i-lucide
+                                            name="toggle-left"
+                                            class="h-3.5 w-3.5"
+                                        ></i-lucide>
+                                        {{ t('rext.plugins.disable') }}
+                                    </button>
+                                }
+                                <button
+                                    class="btn btn-ghost btn-xs text-error"
+                                    (click)="openCoreUninstall()"
+                                    [disabled]="loading()"
+                                >
+                                    <i-lucide
+                                        name="trash-2"
+                                        class="h-3.5 w-3.5"
+                                    ></i-lucide>
+                                    {{ t('rext.plugins.uninstall') }}
+                                </button>
+                            </div>
                         }
                     } @else {
                         <div class="mt-2 flex items-start gap-2">
@@ -300,7 +349,54 @@
                                     <div
                                         class="flex flex-wrap items-center gap-1"
                                     >
+                                        <!-- Load-order controls
+                                                 (plugins.yaml order defines
+                                                 the hook registration
+                                                 priority, spec §5.2). -->
                                         @if (isListed(plugin)) {
+                                            <button
+                                                class="btn btn-ghost btn-xs"
+                                                (click)="
+                                                    onMovePlugin(plugin, -1)
+                                                "
+                                                [disabled]="
+                                                    loading() ||
+                                                    plugin.order === 1
+                                                "
+                                                [title]="
+                                                    t('rext.plugins.moveUp')
+                                                "
+                                                [attr.aria-label]="
+                                                    t('rext.plugins.moveUp')
+                                                "
+                                            >
+                                                <i-lucide
+                                                    name="arrow-up"
+                                                    class="h-3.5 w-3.5"
+                                                ></i-lucide>
+                                            </button>
+                                            <button
+                                                class="btn btn-ghost btn-xs"
+                                                (click)="
+                                                    onMovePlugin(plugin, 1)
+                                                "
+                                                [disabled]="
+                                                    loading() ||
+                                                    plugin.order ===
+                                                        scan()?.enabled?.length
+                                                "
+                                                [title]="
+                                                    t('rext.plugins.moveDown')
+                                                "
+                                                [attr.aria-label]="
+                                                    t('rext.plugins.moveDown')
+                                                "
+                                            >
+                                                <i-lucide
+                                                    name="arrow-down"
+                                                    class="h-3.5 w-3.5"
+                                                ></i-lucide>
+                                            </button>
                                             <button
                                                 class="btn btn-ghost btn-xs"
                                                 (click)="onDisable(plugin)"
@@ -433,6 +529,17 @@
                                                     class="badge badge-xs badge-neutral"
                                                     >v{{ pkg.version }}</span
                                                 >
+                                                @if (pkg.kind === 'core') {
+                                                    <span
+                                                        class="badge badge-xs badge-soft badge-info"
+                                                    >
+                                                        {{
+                                                            t(
+                                                                'rext.available.corePackage'
+                                                            )
+                                                        }}
+                                                    </span>
+                                                }
                                                 @if (pkg.needsUpdate) {
                                                     <span
                                                         class="badge badge-xs badge-soft badge-warning"
@@ -444,23 +551,25 @@
                                                         }}
                                                     </span>
                                                 }
-                                                <span
-                                                    class="badge badge-xs badge-soft"
-                                                    [class.badge-success]="
-                                                        pkg.compatible
-                                                    "
-                                                    [class.badge-error]="
-                                                        !pkg.compatible
-                                                    "
-                                                >
-                                                    {{
-                                                        t(
+                                                @if (pkg.kind !== 'core') {
+                                                    <span
+                                                        class="badge badge-xs badge-soft"
+                                                        [class.badge-success]="
                                                             pkg.compatible
-                                                                ? 'rext.available.compatible'
-                                                                : 'rext.available.incompatible'
-                                                        )
-                                                    }}
-                                                </span>
+                                                        "
+                                                        [class.badge-error]="
+                                                            !pkg.compatible
+                                                        "
+                                                    >
+                                                        {{
+                                                            t(
+                                                                pkg.compatible
+                                                                    ? 'rext.available.compatible'
+                                                                    : 'rext.available.incompatible'
+                                                            )
+                                                        }}
+                                                    </span>
+                                                }
                                             </div>
                                             <p
                                                 class="mt-1 break-all font-mono text-xs text-base-content/70"
@@ -497,21 +606,31 @@
                                                 ></i-lucide>
                                                 {{ t('rext.install') }}
                                             </button>
-                                            <button
-                                                class="btn btn-outline btn-xs"
-                                                (click)="
-                                                    onInstallPackage(pkg, true)
-                                                "
-                                                [disabled]="
-                                                    loading() || !pkg.compatible
-                                                "
-                                            >
-                                                <i-lucide
-                                                    name="play"
-                                                    class="h-3.5 w-3.5"
-                                                ></i-lucide>
-                                                {{ t('rext.installAndEnable') }}
-                                            </button>
+                                            @if (pkg.kind !== 'core') {
+                                                <button
+                                                    class="btn btn-outline btn-xs"
+                                                    (click)="
+                                                        onInstallPackage(
+                                                            pkg,
+                                                            true
+                                                        )
+                                                    "
+                                                    [disabled]="
+                                                        loading() ||
+                                                        !pkg.compatible
+                                                    "
+                                                >
+                                                    <i-lucide
+                                                        name="play"
+                                                        class="h-3.5 w-3.5"
+                                                    ></i-lucide>
+                                                    {{
+                                                        t(
+                                                            'rext.installAndEnable'
+                                                        )
+                                                    }}
+                                                </button>
+                                            }
                                         </div>
                                     </div>
                                 }
@@ -594,13 +713,23 @@
                         name="trash-2"
                         class="h-4 w-4 text-error"
                     ></i-lucide>
-                    {{ t('rext.plugins.uninstallTitle') }}
+                    {{
+                        t(
+                            target.isCore
+                                ? 'rext.core.uninstallTitle'
+                                : 'rext.plugins.uninstallTitle'
+                        )
+                    }}
                 </h3>
                 <p class="mt-2 break-all text-sm text-base-content/70">
                     {{
-                        t('rext.plugins.uninstallConfirm', {
-                            name: target.name,
-                        })
+                        target.isCore
+                            ? t('rext.core.uninstallConfirm', {
+                                  name: target.name,
+                              })
+                            : t('rext.plugins.uninstallConfirm', {
+                                  name: target.name,
+                              })
                     }}
                 </p>
                 <label class="mt-3 flex cursor-pointer items-start gap-2">

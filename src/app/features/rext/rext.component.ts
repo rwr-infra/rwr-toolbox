@@ -7,6 +7,7 @@ import {
     signal,
     viewChild,
 } from '@angular/core';
+import { Observable } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
@@ -19,8 +20,10 @@ import {
 } from '../../shared/components';
 import {
     RextAvailableView,
+    RextCoreUninstallReportView,
     RextError,
     RextPluginView,
+    RextUninstallReportView,
 } from '../../shared/models/rext.models';
 import { RextService } from './services/rext.service';
 
@@ -54,8 +57,10 @@ export class RextComponent implements OnInit {
     readonly gameDir = this.rextService.gameDirSig;
     readonly workshopDir = this.rextService.workshopDirSig;
 
-    /** Uninstall confirmation modal target. */
-    readonly uninstallTarget = signal<RextPluginView | null>(null);
+    /** Uninstall confirmation modal target (`isCore` selects the core flow). */
+    readonly uninstallTarget = signal<{ name: string; isCore: boolean } | null>(
+        null,
+    );
 
     private readonly uninstallTitleRef =
         viewChild<ElementRef<HTMLElement>>('uninstallTitle');
@@ -164,7 +169,52 @@ export class RextComponent implements OnInit {
         if (!pkg.compatible || this.loading()) {
             return;
         }
+        if (pkg.kind === 'core') {
+            // Core packages install through the dedicated lifecycle command
+            // (spec §9.4); there is no "install and enable" for the core.
+            this.rextService.installCore(pkg.path).subscribe((result) => {
+                if (result) {
+                    this.refreshAfterMutation();
+                }
+            });
+            return;
+        }
         this.rextService.install(pkg.path, enable).subscribe((result) => {
+            if (result) {
+                this.refreshAfterMutation();
+            }
+        });
+    }
+
+    /** Enable RExtCore by re-applying the patch (spec §9.5). */
+    onEnableCore(): void {
+        this.rextService.enableCore().subscribe((result) => {
+            if (result) {
+                this.refreshAfterMutation();
+            }
+        });
+    }
+
+    /** Disable RExtCore by restoring the pristine EXE (spec §9.5). */
+    onDisableCore(): void {
+        this.rextService.disableCore().subscribe((result) => {
+            if (result) {
+                this.refreshAfterMutation();
+            }
+        });
+    }
+
+    /** Move one enabled plugin up or down in the `plugins.yaml` order. */
+    onMovePlugin(plugin: RextPluginView, direction: -1 | 1): void {
+        const order = this.scan()?.enabled ?? [];
+        const from = order.findIndex((name) => name === plugin.name);
+        const to = from + direction;
+        if (from < 0 || to < 0 || to >= order.length) {
+            return;
+        }
+        const next = [...order];
+        [next[from], next[to]] = [next[to], next[from]];
+        this.rextService.setOrder(next).subscribe((result) => {
             if (result) {
                 this.refreshAfterMutation();
             }
@@ -208,10 +258,19 @@ export class RextComponent implements OnInit {
 
     openUninstall(plugin: RextPluginView): void {
         this.removeConfigOnUninstall = false;
-        this.uninstallTarget.set(plugin);
+        this.uninstallTarget.set({ name: plugin.name, isCore: false });
         // Focus the dialog title once the modal is rendered; Escape and the
         // title's aria-labelledby anchor the keyboard/screen-reader path.
         setTimeout(() => this.uninstallTitleRef()?.nativeElement.focus());
+    }
+
+    /** Open the uninstall modal for RExtCore (spec §9.7). */
+    openCoreUninstall(): void {
+        this.removeConfigOnUninstall = false;
+        this.uninstallTarget.set({
+            name: this.scan()?.core?.name || 'RExtCore',
+            isCore: true,
+        });
     }
 
     closeUninstall(): void {
@@ -225,14 +284,20 @@ export class RextComponent implements OnInit {
             return;
         }
         this.uninstallTarget.set(null);
-        this.rextService
-            .uninstall(target.name, this.removeConfigOnUninstall)
-            .subscribe((result) => {
-                this.removeConfigOnUninstall = false;
-                if (result) {
-                    this.refreshAfterMutation();
-                }
-            });
+        const request: Observable<
+            RextCoreUninstallReportView | RextUninstallReportView | null
+        > = target.isCore
+            ? this.rextService.uninstallCore(this.removeConfigOnUninstall)
+            : this.rextService.uninstall(
+                  target.name,
+                  this.removeConfigOnUninstall,
+              );
+        request.subscribe((result) => {
+            this.removeConfigOnUninstall = false;
+            if (result) {
+                this.refreshAfterMutation();
+            }
+        });
     }
 
     /** Whether the plugin is listed in `plugins.yaml` (enabled intent). */
@@ -261,13 +326,26 @@ export class RextComponent implements OnInit {
     }
 
     protected coreStatusKey(status: string): string {
-        return status === 'broken'
-            ? 'rext.status.broken'
-            : 'rext.status.installed';
+        if (status === 'active') {
+            return 'rext.status.active';
+        }
+        if (status === 'disabled') {
+            return 'rext.status.disabled';
+        }
+        if (status === 'broken') {
+            return 'rext.status.broken';
+        }
+        return 'rext.status.installed';
     }
 
     protected coreStatusIcon(status: string): string {
-        return status === 'broken' ? 'x-circle' : 'check-circle';
+        if (status === 'broken') {
+            return 'x-circle';
+        }
+        if (status === 'disabled') {
+            return 'circle-dot';
+        }
+        return 'check-circle';
     }
 
     /** Localised headline for known blocking reasons, when one exists. */

@@ -3,7 +3,11 @@ import { Observable, from, of } from 'rxjs';
 import { catchError, finalize, tap } from 'rxjs/operators';
 import { invoke } from '@tauri-apps/api/core';
 import {
+    RextCoreInstallReportView,
+    RextCoreToggleReportView,
+    RextCoreUninstallReportView,
     RextDisableReportView,
+    RextEnabledOrderView,
     RextEnableReportView,
     RextError,
     RextInstallView,
@@ -128,6 +132,39 @@ export class RextService {
             packagePath,
             enable,
         });
+    }
+
+    /** Install RExtCore from a `kind: core` package (spec §9.4). */
+    installCore(
+        packagePath: string,
+    ): Observable<RextCoreInstallReportView | null> {
+        return this.mutate<RextCoreInstallReportView>('rext_install_core', {
+            packagePath,
+        });
+    }
+
+    /** Enable RExtCore by re-applying the patch (spec §9.5). */
+    enableCore(): Observable<RextCoreToggleReportView | null> {
+        return this.mutate<RextCoreToggleReportView>('rext_enable_core', {});
+    }
+
+    /** Disable RExtCore by restoring the pristine EXE (spec §9.5). */
+    disableCore(): Observable<RextCoreToggleReportView | null> {
+        return this.mutate<RextCoreToggleReportView>('rext_disable_core', {});
+    }
+
+    /** Uninstall RExtCore, optionally removing its config (spec §9.7). */
+    uninstallCore(
+        removeConfig: boolean,
+    ): Observable<RextCoreUninstallReportView | null> {
+        return this.mutate<RextCoreUninstallReportView>('rext_uninstall_core', {
+            removeConfig,
+        });
+    }
+
+    /** Reorder the enabled plugins (`plugins.yaml`, spec §5.2). */
+    setOrder(names: string[]): Observable<RextEnabledOrderView | null> {
+        return this.mutate<RextEnabledOrderView>('rext_set_order', { names });
     }
 
     /** Enable one installed sub-plugin (spec §9.9). */
