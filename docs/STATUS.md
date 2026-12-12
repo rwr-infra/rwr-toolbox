@@ -231,7 +231,8 @@ API 限制说明：
 - [x] EXE 补丁与节区指纹（§8.2/§8.3，golden 对样本实算验证）、VERSIONINFO 四 Tag 写入（§8.4）、EXE 状态识别（§8.5）
 - [x] gameFiles 安装与卸载三分支、RExtCore 安装/禁用/启用/卸载事务（原版备份持久化于事务外）、`.rextpkg` 确定性打包器（§9.14，样本 round-trip 条目级一致）
 - [x] 263 项 Rust 测试 + 样本 golden（指纹/打包 round-trip，`REXT_SAMPLE_ZIP` 可选启用）
-- [ ] 后续（见 `docs/archive/2026-12-07-rext-cp4-cp6.md`）：§9.6 RExtCore 更新流程、§9.15 Steam 更新 broken 检测、UI core 生命周期按钮接线、gameFiles 跨插件所有权检查、真实 EXE 端到端（需用户授权）
+- [x] 《RExt插件测试包2.0.0_含SDK_261212.zip》适配：EXE 身份判定改为「声明摘要 或 §8.3 节区指纹匹配」双基准（发货树 EXE 摘要与声明原版不同且无 VERSIONINFO）；core 修复重装回退读取已装清单的回填指纹；扫描对未打补丁的既定构建报 Disabled 而非 Broken；双代样本 golden + 发货树完整生命周期 e2e（`REXT_SAMPLE_ZIP` 指向任一 zip）
+- [ ] 后续（见 `docs/archive/2026-12-07-rext-cp4-cp6.md`）：§9.6 RExtCore 更新流程（对 1.x → 2.0.0 仍结构化拒绝）、§9.15 Steam 更新 broken 检测、UI core 生命周期按钮接线、gameFiles 跨插件所有权检查、真实 EXE 端到端（需用户授权）
 
 关键文件：`src-tauri/src/rext/`（manifest / compat / package / state / scanner / installer / commands / pe / patch / versioninfo / pack）、`src/app/features/rext/`
 归档：`docs/archive/2026-12-06-rext-plugin-backend.md`、`docs/archive/2026-12-06-rext-cp5-ui.md`、`docs/archive/2026-12-07-rext-cp4-cp6.md`
