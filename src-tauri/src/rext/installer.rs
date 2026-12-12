@@ -1986,22 +1986,95 @@ pub fn install_rext_core(
     })
 }
 
-/// Enable RExtCore: re-apply the patch from the pristine backup (spec §9.5).
+/// Enable RExtCore: bring the game EXE back to the patched state (spec §9.5).
 ///
-/// Every enabled sub-plugin must stay compatible before the EXE is written.
-/// Enabling an already active core is a no-op (`changed = false`).
+/// The patch input is the pristine backup while the EXE is currently patched
+/// (a managed modification), and the EXE itself while it is still the declared
+/// pristine build — a shipped tree may carry no backup at all, in which case
+/// enabling also backfills the backup for later toggles. Enabling an already
+/// active core is a no-op (`changed = false`).
 pub fn enable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerError> {
     let view = read_installed_view(game_dir)?;
     let core = require_installed_core(&view)?;
     let original_sha256 = core.original_info.original_exe_sha256;
     let declared_fingerprint = core_replacement(core)?.patched_section_fingerprint;
-    // §9.5 step 2: the pristine backup is the patch input and must verify.
-    let baseline = read_original_backup(game_dir, original_sha256, declared_fingerprint)?;
+    let patch = core_replacement(core)?;
+    let exe_path = game_dir.join(GAME_EXE_REL);
+    let exe_bytes = read_game_exe(game_dir)?;
+
     // §9.5 step 4: refuse to write the EXE while an enabled sub-plugin is
     // incompatible with the current core.
     check_enabled_plugins_compatible(&view, core)?;
 
-    let patch = core_replacement(core)?;
+    // Baseline resolution first: only a currently patched EXE needs the
+    // pristine backup; the declared pristine build is patched in place and
+    // also backfills the backup (spec §9.5 step 2, fingerprint-basis form).
+    let baseline = {
+        let identity = classify_exe(&exe_bytes, original_sha256)?;
+        match identity {
+            ExeIdentity::Managed(tags)
+                if tags.original_sha256_hash() == Some(original_sha256)
+                    && patch.patched_section_fingerprint.is_some()
+                    && tags.section_fingerprint
+                        == patch
+                            .patched_section_fingerprint
+                            .as_ref()
+                            .map(|fingerprint| fingerprint.to_string()) =>
+            {
+                return Ok(CoreToggleReport {
+                    status: CoreStatus::Active,
+                    changed: false,
+                    exe_sha256: Sha256Hex::from_bytes(sha256_bytes(&exe_bytes)),
+                    section_fingerprint: patch
+                        .patched_section_fingerprint
+                        .expect("no-op arm requires a declared patchedSectionFingerprint"),
+                    txid: None,
+                    backup_dir: None,
+                });
+            }
+            ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(original_sha256) => {
+                // Currently patched: the pristine backup is the patch input.
+                read_original_backup(game_dir, original_sha256, declared_fingerprint)?
+            }
+            ExeIdentity::Original => {
+                // Digest-declared original: patch in place and make sure the
+                // backup exists for later toggles (idempotent).
+                persist_original_backup(
+                    game_dir,
+                    &exe_bytes,
+                    original_sha256,
+                    declared_fingerprint,
+                )?;
+                exe_bytes.clone()
+            }
+            ExeIdentity::Unknown
+                if exe_matches_declared_build(
+                    &exe_bytes,
+                    original_sha256,
+                    declared_fingerprint,
+                ) =>
+            {
+                // Fingerprint-basis pristine build (e.g. a shipped tree
+                // without a backup): patch in place and backfill the backup.
+                persist_original_backup(
+                    game_dir,
+                    &exe_bytes,
+                    original_sha256,
+                    declared_fingerprint,
+                )?;
+                exe_bytes.clone()
+            }
+            ExeIdentity::Managed(_) | ExeIdentity::Unknown => {
+                return Err(InstallerError::ExeUnknown {
+                    path: GAME_EXE_REL.to_string(),
+                    detail: "the game EXE is not the known original nor a matching managed \
+                             modification"
+                        .to_string(),
+                })
+            }
+        }
+    };
+
     let patched = apply_patch(
         &baseline,
         &patch
@@ -2017,37 +2090,6 @@ pub fn enable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerEr
                 expected,
                 actual: section_fingerprint,
             });
-        }
-    }
-
-    let exe_path = game_dir.join(GAME_EXE_REL);
-    let exe_bytes = read_game_exe(game_dir)?;
-    let identity = classify_exe(&exe_bytes, original_sha256)?;
-    match identity {
-        ExeIdentity::Managed(tags)
-            if tags.original_sha256_hash() == Some(original_sha256)
-                && tags.section_fingerprint == Some(section_fingerprint.to_string()) =>
-        {
-            return Ok(CoreToggleReport {
-                status: CoreStatus::Active,
-                changed: false,
-                exe_sha256: Sha256Hex::from_bytes(sha256_bytes(&exe_bytes)),
-                section_fingerprint,
-                txid: None,
-                backup_dir: None,
-            });
-        }
-        ExeIdentity::Original => {}
-        ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(original_sha256) => {}
-        ExeIdentity::Unknown
-            if exe_matches_declared_build(&exe_bytes, original_sha256, declared_fingerprint) => {}
-        ExeIdentity::Managed(_) | ExeIdentity::Unknown => {
-            return Err(InstallerError::ExeUnknown {
-                path: GAME_EXE_REL.to_string(),
-                detail: "the game EXE is not the known original nor a matching managed \
-                         modification"
-                    .to_string(),
-            })
         }
     }
 
@@ -2096,12 +2138,15 @@ pub fn disable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerE
     }
     let original_sha256 = core.original_info.original_exe_sha256;
     let declared_fingerprint = core_replacement(core)?.patched_section_fingerprint;
-    let backup = read_original_backup(game_dir, original_sha256, declared_fingerprint)?;
-    let backup_sha256 = Sha256Hex::from_bytes(sha256_bytes(&backup));
 
     let exe_bytes = read_game_exe(game_dir)?;
     let exe_fingerprint = section_fingerprint(&exe_bytes)?;
-    match classify_exe(&exe_bytes, original_sha256)? {
+    // Classify before touching the backup: the declared pristine build —
+    // with or without a backup present — is already in the disabled EXE
+    // state, so disabling is a no-op there. Only a currently patched EXE
+    // needs the pristine backup to restore (its absence is a genuine error
+    // in that case).
+    let backup = match classify_exe(&exe_bytes, original_sha256)? {
         ExeIdentity::Original => {
             return Ok(CoreToggleReport {
                 status: CoreStatus::Disabled,
@@ -2112,9 +2157,21 @@ pub fn disable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerE
                 backup_dir: None,
             })
         }
-        ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(original_sha256) => {}
         ExeIdentity::Unknown
-            if exe_matches_declared_build(&exe_bytes, original_sha256, declared_fingerprint) => {}
+            if exe_matches_declared_build(&exe_bytes, original_sha256, declared_fingerprint) =>
+        {
+            return Ok(CoreToggleReport {
+                status: CoreStatus::Disabled,
+                changed: false,
+                exe_sha256: Sha256Hex::from_bytes(sha256_bytes(&exe_bytes)),
+                section_fingerprint: exe_fingerprint,
+                txid: None,
+                backup_dir: None,
+            })
+        }
+        ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(original_sha256) => {
+            read_original_backup(game_dir, original_sha256, declared_fingerprint)?
+        }
         ExeIdentity::Managed(_) | ExeIdentity::Unknown => {
             return Err(InstallerError::ExeUnknown {
                 path: GAME_EXE_REL.to_string(),
@@ -2123,7 +2180,8 @@ pub fn disable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerE
                     .to_string(),
             })
         }
-    }
+    };
+    let backup_sha256 = Sha256Hex::from_bytes(sha256_bytes(&backup));
 
     let mut transaction = Transaction::begin(game_dir)?;
     let exe_staged = transaction.stage_bytes("disabled/rwr_game.exe", &backup)?;
@@ -5847,8 +5905,12 @@ mod tests {
         fs::remove_file(game.join(ORIGINAL_EXE_BACKUP_REL)).expect("remove backup");
         let managed_before = fs::read(game.join(GAME_EXE_REL)).expect("managed exe");
 
+        // Enable on the already active EXE is a no-op: the backup is never
+        // consulted, so a missing one cannot fail it (spec §9.5).
+        let report = enable_rext_core(&game).expect("enable no-op on active EXE");
+        assert!(!report.changed);
+
         for (label, attempt) in [
-            ("enable", enable_rext_core(&game).map(|_| ())),
             ("disable", disable_rext_core(&game).map(|_| ())),
             ("uninstall", uninstall_rext_core(&game, false).map(|_| ())),
         ] {
@@ -5859,6 +5921,77 @@ mod tests {
         // Nothing was written without the verified backup.
         assert_file(&game.join(GAME_EXE_REL), &managed_before);
         assert!(game.join(CORE_REL).is_dir());
+    }
+
+    /// Shipped-tree shape without any backup: enabling must patch the
+    /// pristine declared build in place and backfill the missing backup
+    /// (spec §9.5 step 2, fingerprint-basis form) instead of failing with
+    /// `installer.original_backup_missing`.
+    #[test]
+    fn rext_core_enable_backfills_backup_on_pristine_declared_build() {
+        let (dir, game, original, _original_sha) = game_with_original_exe();
+        let fixture = PeImage::parse(&original).expect("parse fixture exe");
+        let rsrc = fixture
+            .sections()
+            .iter()
+            .find(|section| section.name == EXCLUDED_SECTION)
+            .expect("fixture .rsrc");
+        let mid = rsrc.raw_address as usize + rsrc.raw_size as usize / 2;
+        let writes = vec![(mid as u64, b"RE".to_vec())];
+        let declared_fingerprint = section_fingerprint(&original).expect("fixture fingerprint");
+        let spec = CoreManifestSpec {
+            prefill_fingerprint: declared_fingerprint.to_string(),
+            ..CoreManifestSpec::core(SHA_EXE_OTHER, replacement_yaml("rwr_game.exe", &writes))
+        };
+        let package = core_package_ex(dir.path(), "fp", &spec);
+        install_rext_core(&game, &package).expect("fingerprint-basis install");
+        // Revert to the exact shipped-tree shape: pristine EXE, no backup.
+        write(&game.join(GAME_EXE_REL), &original);
+        fs::remove_file(game.join(ORIGINAL_EXE_BACKUP_REL)).expect("remove backup");
+
+        let report = enable_rext_core(&game).expect("enable without a backup");
+        assert!(report.changed, "the pristine EXE must be patched");
+        assert_file(&game.join(ORIGINAL_EXE_BACKUP_REL), &original);
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(
+            view.core.map(|core| core.status),
+            Some(CoreStatus::Active),
+            "the core must read back as active"
+        );
+    }
+
+    /// Disabling a pristine declared build needs no backup at all: the EXE
+    /// already is in the disabled state, so the toggle is a no-op instead of
+    /// failing with `installer.original_backup_missing`.
+    #[test]
+    fn rext_core_disable_noop_on_pristine_declared_build_without_backup() {
+        let (dir, game, original, _original_sha) = game_with_original_exe();
+        let fixture = PeImage::parse(&original).expect("parse fixture exe");
+        let rsrc = fixture
+            .sections()
+            .iter()
+            .find(|section| section.name == EXCLUDED_SECTION)
+            .expect("fixture .rsrc");
+        let mid = rsrc.raw_address as usize + rsrc.raw_size as usize / 2;
+        let writes = vec![(mid as u64, b"RE".to_vec())];
+        let declared_fingerprint = section_fingerprint(&original).expect("fixture fingerprint");
+        let spec = CoreManifestSpec {
+            prefill_fingerprint: declared_fingerprint.to_string(),
+            ..CoreManifestSpec::core(SHA_EXE_OTHER, replacement_yaml("rwr_game.exe", &writes))
+        };
+        let package = core_package_ex(dir.path(), "fp", &spec);
+        install_rext_core(&game, &package).expect("fingerprint-basis install");
+        write(&game.join(GAME_EXE_REL), &original);
+        fs::remove_file(game.join(ORIGINAL_EXE_BACKUP_REL)).expect("remove backup");
+        let pristine_before = fs::read(game.join(GAME_EXE_REL)).expect("pristine exe");
+
+        let report = disable_rext_core(&game).expect("disable without a backup");
+        assert!(!report.changed, "the EXE already is in the disabled state");
+        assert_file(&game.join(GAME_EXE_REL), &pristine_before);
+        assert!(
+            !game.join(ORIGINAL_EXE_BACKUP_REL).exists(),
+            "a no-op disable must not create a backup"
+        );
     }
 
     // TC-DC-002 / TC-UC-002: enabled sub-plugins block core disable/uninstall.
