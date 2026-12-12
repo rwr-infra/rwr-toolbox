@@ -19,7 +19,7 @@ use super::manifest::{
     names_conflict, parse_manifest_bytes, validate_name, Manifest, ManifestError, ManifestKind,
     NameErrorReason,
 };
-use super::pe::{identify_exe, ExeIdentity};
+use super::pe::{identify_exe, section_fingerprint, ExeIdentity};
 
 /// Header written at the top of every regenerated `plugins.yaml` (spec §5.2).
 const PLUGINS_YAML_HEADER: &str = "# 仅列出需要加载的子插件；顺序就是实际加载顺序。\n";
@@ -950,13 +950,36 @@ fn core_exe_status(
         }
     };
     let known_original = [manifest.original_info.original_exe_sha256];
+    let declared_fingerprint = manifest
+        .patch_info
+        .as_ref()
+        .and_then(|info| {
+            info.replacements
+                .iter()
+                .find(|(exe, _)| exe == "rwr_game.exe")
+        })
+        .and_then(|(_, replacement)| replacement.patched_section_fingerprint);
     match identify_exe(&bytes, &known_original) {
         Ok(ExeIdentity::Managed(_)) => CoreStatus::Active,
         Ok(ExeIdentity::Original) => CoreStatus::Disabled,
+        Ok(ExeIdentity::Unknown)
+            if section_fingerprint(&bytes).is_ok_and(|actual| {
+                declared_fingerprint.is_some_and(|expected| actual == expected)
+            }) =>
+        {
+            // Pristine build of the declared game version with the patch not
+            // applied (e.g. the shipped plugin test tree): the core is
+            // installed but the EXE modification is not, which is the
+            // disabled state.
+            CoreStatus::Disabled
+        }
         Ok(ExeIdentity::Unknown) => {
             broken_reasons.push(BrokenReason::GameExeUnknown {
                 path: exe_path.display().to_string(),
-                detail: "no known original hash and no complete VERSIONINFO tags".to_string(),
+                detail: "no known original hash, no complete VERSIONINFO tags, and the \
+                         section fingerprint does not match the declared \
+                         patchedSectionFingerprint"
+                    .to_string(),
             });
             CoreStatus::Broken
         }

@@ -1187,6 +1187,108 @@ mod tests {
             .and_then(|value| value.to_str())
             .unwrap_or_default();
         match stem {
+            // RExt plugin test package 2.0.0 (2026-12-12): version bumps and
+            // rebuilt payloads; the core patch table is unchanged.
+            "RExtCore-2.0.0" => {
+                assert_eq!(manifest.kind, ManifestKind::Core);
+                assert_eq!(manifest.name, "RExtCore");
+                assert_eq!(manifest.version, StrictVersion::new(2, 0, 0));
+                assert_eq!(manifest.entry_dll, "RExtCore.dll");
+                assert_eq!(manifest.files.plugin.len(), 1);
+                assert_eq!(
+                    manifest.files.plugin[0].sha256.to_string(),
+                    "90798511336b01999e13d05bb73894111b0ec40e4c596fe7f919cfea3a70f361"
+                );
+                assert_eq!(manifest.files.config.len(), 1);
+                assert_eq!(
+                    manifest.files.config[0].sha256.to_string(),
+                    "f93fc18cfb7df510102568e94cee22da1289d010adaa857bd6a0f0c8d9fad0a7"
+                );
+                assert!(manifest.dependencies.is_empty());
+                let patch = manifest.patch_info.as_ref().expect("core patchInfo");
+                let (exe, replacement) = patch
+                    .replacements
+                    .iter()
+                    .find(|(exe, _)| exe == "rwr_game.exe")
+                    .expect("game exe replacement");
+                assert_eq!(exe, "rwr_game.exe");
+                assert_eq!(replacement.writes.len(), 3);
+                assert_eq!(replacement.patched_section_fingerprint, None);
+                // The installed manifest backfilled the fingerprint (§8.5).
+                let installed = installed.expect("installed core manifest for 2.0.0");
+                let installed_patch = installed.patch_info.as_ref().expect("installed patch");
+                let installed_replacement = &installed_patch
+                    .replacements
+                    .iter()
+                    .find(|(exe, _)| exe == "rwr_game.exe")
+                    .expect("installed replacement")
+                    .1;
+                assert_eq!(
+                    installed_replacement
+                        .patched_section_fingerprint
+                        .as_ref()
+                        .map(|fingerprint| fingerprint.to_string())
+                        .as_deref(),
+                    Some("22743f71e8412bfca0d817234bff74abcc53398a0af8f3739280337c82934b27")
+                );
+            }
+            "UTF8Ext-2.0.0" => {
+                assert_eq!(manifest.kind, ManifestKind::Plugin);
+                assert_eq!(manifest.name, "UTF8Ext");
+                assert_eq!(manifest.version, StrictVersion::new(2, 0, 0));
+                assert_eq!(manifest.entry_dll, "UTF8Ext.dll");
+                assert_eq!(manifest.files.plugin.len(), 1);
+                assert_eq!(
+                    manifest.files.plugin[0].sha256.to_string(),
+                    "952c8e63d1ea163459838fb75673d7dab95396937ac5b585481c3128a3861afb"
+                );
+                assert_eq!(manifest.files.config.len(), 1);
+                assert_eq!(
+                    manifest.files.config[0].sha256.to_string(),
+                    "e4ccbd36f9ca28f84932ed4269013a6f489f10a2b8209ad95a70e497f7920428"
+                );
+                assert!(manifest.dependencies.is_empty());
+            }
+            "IMExt-2.0.0" => {
+                assert_eq!(manifest.kind, ManifestKind::Plugin);
+                assert_eq!(manifest.name, "IMExt");
+                assert_eq!(manifest.version, StrictVersion::new(2, 0, 0));
+                assert_eq!(manifest.entry_dll, "IMExt.dll");
+                assert_eq!(manifest.files.plugin.len(), 1);
+                assert_eq!(
+                    manifest.files.plugin[0].sha256.to_string(),
+                    "41e226d66aff85c6cc98dbe7baeadbbcb7e381c1cf59773d9c131e64e8d2544c"
+                );
+                assert_eq!(manifest.files.game_files.len(), 4);
+                assert_eq!(
+                    manifest.files.config[0].sha256.to_string(),
+                    "053c22d8bfdf6dec35867ba4b36750b420566e75220b23101fa3f3ad9c55b49d"
+                );
+                assert_eq!(manifest.dependencies.len(), 1);
+                assert_eq!(manifest.dependencies[0].0, "UTF8Ext");
+                assert_eq!(manifest.dependencies[0].1.to_string(), ">=2.0.0");
+            }
+            // EnhancedUX kept version 1.0.0 but was rebuilt with a UTF8Ext
+            // dependency; the dependency distinguishes the 2.0.0-era rebuild.
+            "EnhancedUX-1.0.0" if !manifest.dependencies.is_empty() => {
+                assert_eq!(manifest.kind, ManifestKind::Plugin);
+                assert_eq!(manifest.name, "EnhancedUX");
+                assert_eq!(manifest.version, StrictVersion::new(1, 0, 0));
+                assert_eq!(manifest.entry_dll, "EnhancedUX.dll");
+                assert_eq!(manifest.files.plugin.len(), 2);
+                assert_eq!(
+                    manifest.files.plugin[0].sha256.to_string(),
+                    "16d1f8ffcf8754a217d25894294fbd64afca631feb3e9ab0aecf13e3e124342c"
+                );
+                assert_eq!(
+                    manifest.files.plugin[1].sha256.to_string(),
+                    "4808d83c46f93b97ff0d2c75ec9e0a41f74325396d73ac5e7ecf7c76194a00bf"
+                );
+                assert!(manifest.files.config.is_empty());
+                assert_eq!(manifest.dependencies.len(), 1);
+                assert_eq!(manifest.dependencies[0].0, "UTF8Ext");
+                assert_eq!(manifest.dependencies[0].1.to_string(), ">=2.0.0");
+            }
             "RExtCore-1.2.2" => {
                 assert_eq!(manifest.kind, ManifestKind::Core);
                 assert_eq!(manifest.name, "RExtCore");
