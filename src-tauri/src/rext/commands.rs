@@ -1392,6 +1392,13 @@ fn warning_view(warning: &ScanWarning) -> SerializedError {
             format!("`{path}` is a symbolic link; no plugins are installed"),
             Some(json!({ "path": path })),
         ),
+        ScanWarning::ExternalCoreLoadLine { path } => (
+            format!(
+                "`{path}` enables `Plugin=RExtCore` for the pristine executable; \
+                 disabling the core cannot stop that load source"
+            ),
+            Some(json!({ "path": path })),
+        ),
     };
     SerializedError::new(warning.code(), warning.spec_ref(), message).with_details(details)
 }

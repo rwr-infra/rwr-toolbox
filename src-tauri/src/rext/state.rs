@@ -668,6 +668,14 @@ pub enum ScanWarning {
         /// The offending path.
         path: String,
     },
+    /// The game-root `ogre_init.cfg` (the pristine executable's plugin list,
+    /// read independently of the patched executable) enables `RExtCore`.
+    /// Disabling or uninstalling the core through the toolbox cannot stop
+    /// that load source; the disable/uninstall flows comment the line.
+    ExternalCoreLoadLine {
+        /// Game-root relative path of the offending file.
+        path: String,
+    },
 }
 
 impl ScanWarning {
@@ -677,6 +685,7 @@ impl ScanWarning {
             Self::EnabledGhost { .. } => "state.enabled_ghost",
             Self::SubPluginsNotDirectory { .. } => "state.subplugins_not_directory",
             Self::SubPluginsSymlinked { .. } => "state.subplugins_symlinked",
+            Self::ExternalCoreLoadLine { .. } => "state.external_core_load_source",
         }
     }
 
@@ -685,7 +694,50 @@ impl ScanWarning {
         match self {
             Self::EnabledGhost { .. } => "§5.2",
             Self::SubPluginsNotDirectory { .. } | Self::SubPluginsSymlinked { .. } => "§9.1",
+            Self::ExternalCoreLoadLine { .. } => "§9.5",
         }
+    }
+}
+
+/// The un-commented `Plugin=RExtCore` line the pristine executable's plugin
+/// list (`ogre_init.cfg` in the game root, the RWR-native plugin mechanism)
+/// would load independently of the patched executable (spec §9.5).
+pub const EXTERNAL_CORE_LOAD_LINE: &str = "Plugin=RExtCore";
+/// The game-root relative path of the pristine executable's plugin list.
+pub const GAME_ROOT_OGRE_INIT_REL: &str = "ogre_init.cfg";
+
+/// Whether a `ogre_init.cfg` content line enables `RExtCore`.
+fn is_external_core_load_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    !trimmed.starts_with('#') && trimmed.eq_ignore_ascii_case(EXTERNAL_CORE_LOAD_LINE)
+}
+
+/// Comment out the `Plugin=RExtCore` line inside a `ogre_init.cfg` content,
+/// returning `None` when no such line is present. Every other byte — line
+/// endings included (`str::lines()` would normalize CRLF to LF) — is
+/// preserved verbatim.
+pub fn comment_external_core_load_line(content: &str) -> Option<String> {
+    let mut found = false;
+    let mut rebuilt = String::with_capacity(content.len() + 2);
+    for chunk in content.split_inclusive('\n') {
+        if !found && is_external_core_load_line(chunk) {
+            found = true;
+            rebuilt.push_str("# ");
+        }
+        rebuilt.push_str(chunk);
+    }
+    found.then_some(rebuilt)
+}
+
+/// Detect an un-commented `Plugin=RExtCore` line in the game-root
+/// `ogre_init.cfg` (spec §9.5). Missing files yield no finding.
+pub fn detect_external_core_load_line(game_dir: &Path) -> Option<String> {
+    let path = game_dir.join(GAME_ROOT_OGRE_INIT_REL);
+    let content = fs::read_to_string(path).ok()?;
+    if content.lines().any(is_external_core_load_line) {
+        Some(GAME_ROOT_OGRE_INIT_REL.to_string())
+    } else {
+        None
     }
 }
 
@@ -705,6 +757,15 @@ impl std::fmt::Display for ScanWarning {
                 write!(
                     f,
                     "{} ({}): {} is not a scannable directory",
+                    self.code(),
+                    self.spec_ref(),
+                    path
+                )
+            }
+            Self::ExternalCoreLoadLine { path } => {
+                write!(
+                    f,
+                    "{} ({}): {} enables RExtCore for the pristine executable",
                     self.code(),
                     self.spec_ref(),
                     path
@@ -822,6 +883,12 @@ pub fn read_installed_view(game_dir: &Path) -> Result<InstalledView, StateError>
     let configured = read_plugins_yaml(&rext_root.join("plugins.yaml"))?;
     let core = read_core_view(game_dir, &rext_root)?;
     let mut warnings = Vec::new();
+    // The pristine executable loads plugins from the game-root
+    // `ogre_init.cfg` (RWR-native mechanism) independently of the patched
+    // executable; an enabling line there survives every disable (§9.5).
+    if let Some(path) = detect_external_core_load_line(game_dir) {
+        warnings.push(ScanWarning::ExternalCoreLoadLine { path });
+    }
     let mut plugins = read_subplugins(&rext_root, &mut warnings)?;
 
     let mut enabled = Vec::with_capacity(configured.len());
@@ -1154,6 +1221,52 @@ mod tests {
             fs::create_dir_all(parent).expect("create parent");
         }
         fs::write(path, text).expect("write fixture");
+    }
+
+    /// The game-root `ogre_init.cfg` enables `Plugin=RExtCore`: the scan
+    /// must surface a fail-soft warning naming the external load source
+    /// (spec §9.5).
+    #[test]
+    fn read_installed_view_warns_on_external_core_load_line() {
+        let dir = sandbox();
+        let game = dir.path().join("game");
+        fs::create_dir_all(game.join("RExtPlugins")).expect("rext root");
+        write(&game.join("RExtPlugins/plugins.yaml"), "enabled: []\n");
+        write(
+            &game.join("ogre_init.cfg"),
+            "PluginFolder=.\\plugins\r\nPlugin=RExtCore\r\nPlugin=OtherMod\r\n",
+        );
+
+        let view = read_installed_view(&game).expect("scan");
+        let finding = view
+            .warnings
+            .iter()
+            .find(|warning| warning.code() == "state.external_core_load_source")
+            .expect("external load source warning");
+        assert_eq!(finding.spec_ref(), "§9.5");
+
+        // A commented line is not a finding.
+        write(
+            &game.join("ogre_init.cfg"),
+            "PluginFolder=.\\plugins\r\n# Plugin=RExtCore\r\n",
+        );
+        let view = read_installed_view(&game).expect("scan");
+        assert!(
+            view.warnings
+                .iter()
+                .all(|warning| warning.code() != "state.external_core_load_source"),
+            "commented line must not warn"
+        );
+
+        // The comment transform only touches the one line.
+        let commented =
+            comment_external_core_load_line("PluginFolder=.\\plugins\r\nPlugin=RExtCore\r\n")
+                .expect("line present");
+        assert_eq!(
+            commented,
+            "PluginFolder=.\\plugins\r\n# Plugin=RExtCore\r\n"
+        );
+        assert!(comment_external_core_load_line("Plugin=RExtCore.dll\r\n").is_none());
     }
 
     fn plugin_manifest(name: &str, version: &str) -> String {

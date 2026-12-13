@@ -60,8 +60,9 @@ use super::package::{validate_package, PackageError};
 use super::patch::{apply_patch, PatchError};
 use super::pe::{identify_exe, section_fingerprint, ExeIdentity, PeError, VersionTags};
 use super::state::{
-    read_installed_view, render_plugins_yaml, write_plugins_yaml, BrokenReason, CoreStatus,
-    InstalledPlugin, InstalledView, PluginStatus, PluginsConfigError, StateError,
+    comment_external_core_load_line, read_installed_view, render_plugins_yaml, write_plugins_yaml,
+    BrokenReason, CoreStatus, InstalledPlugin, InstalledView, PluginStatus, PluginsConfigError,
+    StateError, GAME_ROOT_OGRE_INIT_REL,
 };
 use super::versioninfo::{add_version_resource, VersionInfoError};
 
@@ -2148,26 +2149,12 @@ pub fn disable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerE
     // in that case).
     let backup = match classify_exe(&exe_bytes, original_sha256)? {
         ExeIdentity::Original => {
-            return Ok(CoreToggleReport {
-                status: CoreStatus::Disabled,
-                changed: false,
-                exe_sha256: Sha256Hex::from_bytes(sha256_bytes(&exe_bytes)),
-                section_fingerprint: exe_fingerprint,
-                txid: None,
-                backup_dir: None,
-            })
+            return disable_no_op_report(game_dir, &exe_bytes, exe_fingerprint);
         }
         ExeIdentity::Unknown
             if exe_matches_declared_build(&exe_bytes, original_sha256, declared_fingerprint) =>
         {
-            return Ok(CoreToggleReport {
-                status: CoreStatus::Disabled,
-                changed: false,
-                exe_sha256: Sha256Hex::from_bytes(sha256_bytes(&exe_bytes)),
-                section_fingerprint: exe_fingerprint,
-                txid: None,
-                backup_dir: None,
-            })
+            return disable_no_op_report(game_dir, &exe_bytes, exe_fingerprint);
         }
         ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(original_sha256) => {
             read_original_backup(game_dir, original_sha256, declared_fingerprint)?
@@ -2186,6 +2173,9 @@ pub fn disable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerE
     let mut transaction = Transaction::begin(game_dir)?;
     let exe_staged = transaction.stage_bytes("disabled/rwr_game.exe", &backup)?;
     transaction.replace_file(GAME_EXE_REL, &exe_staged, backup_sha256)?;
+    // The pristine executable reads the game-root `ogre_init.cfg`
+    // independently of the patched one; leave no load source behind (§9.5).
+    comment_external_core_load_in_transaction(&mut transaction, game_dir)?;
     transaction.commit()?;
 
     let restored =
@@ -2213,6 +2203,66 @@ pub fn disable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerE
         txid: Some(transaction.txid().to_string()),
         backup_dir: transaction.backup_dir(),
     })
+}
+
+/// Queue a transaction operation that comments out the `Plugin=RExtCore`
+/// line in the game-root `ogre_init.cfg` — the pristine executable's plugin
+/// list, read independently of the patched executable. Without this, a
+/// disabled or uninstalled core would still load on machines where that
+/// line exists (manual deployments, older toolboxes). Returns whether the
+/// content changed; a missing file or absent line is a no-op.
+fn comment_external_core_load_in_transaction(
+    transaction: &mut Transaction,
+    game_dir: &Path,
+) -> Result<bool, InstallerError> {
+    let path = game_dir.join(GAME_ROOT_OGRE_INIT_REL);
+    let Ok(content) = fs::read_to_string(&path) else {
+        return Ok(false);
+    };
+    let Some(commented) = comment_external_core_load_line(&content) else {
+        return Ok(false);
+    };
+    let staged = transaction.stage_bytes("disabled/ogre_init.cfg", commented.as_bytes())?;
+    transaction.replace_file(
+        GAME_ROOT_OGRE_INIT_REL,
+        &staged,
+        Sha256Hex::from_bytes(sha256_bytes(commented.as_bytes())),
+    )?;
+    Ok(true)
+}
+
+/// No-op disable on an already pristine EXE: the EXE needs no restore, but
+/// the game-root `ogre_init.cfg` may still enable `Plugin=RExtCore` for the
+/// pristine executable (manual deployments, older toolboxes) — comment that
+/// line inside its own transaction so the disabled state holds (§9.5).
+fn disable_no_op_report(
+    game_dir: &Path,
+    exe_bytes: &[u8],
+    exe_fingerprint: Sha256Hex,
+) -> Result<CoreToggleReport, InstallerError> {
+    let mut transaction = Transaction::begin(game_dir)?;
+    let ogre_commented = comment_external_core_load_in_transaction(&mut transaction, game_dir)?;
+    if ogre_commented {
+        transaction.commit()?;
+        Ok(CoreToggleReport {
+            status: CoreStatus::Disabled,
+            changed: false,
+            exe_sha256: Sha256Hex::from_bytes(sha256_bytes(exe_bytes)),
+            section_fingerprint: exe_fingerprint,
+            txid: Some(transaction.txid().to_string()),
+            backup_dir: transaction.backup_dir(),
+        })
+    } else {
+        drop(transaction);
+        Ok(CoreToggleReport {
+            status: CoreStatus::Disabled,
+            changed: false,
+            exe_sha256: Sha256Hex::from_bytes(sha256_bytes(exe_bytes)),
+            section_fingerprint: exe_fingerprint,
+            txid: None,
+            backup_dir: None,
+        })
+    }
 }
 
 /// Uninstall RExtCore (spec §9.7).
@@ -2277,6 +2327,10 @@ pub fn uninstall_rext_core(
         let exe_staged = transaction.stage_bytes("uninstalled/rwr_game.exe", backup)?;
         transaction.replace_file(GAME_EXE_REL, &exe_staged, backup_sha256)?;
     }
+    // The pristine executable reads the game-root `ogre_init.cfg`
+    // independently of the patched one; after an uninstall no load source
+    // may survive (§9.7).
+    comment_external_core_load_in_transaction(&mut transaction, game_dir)?;
     let (game_files, game_files_backup_retained) = uninstall_game_files(
         &mut transaction,
         game_dir,
@@ -5921,6 +5975,64 @@ mod tests {
         // Nothing was written without the verified backup.
         assert_file(&game.join(GAME_EXE_REL), &managed_before);
         assert!(game.join(CORE_REL).is_dir());
+    }
+
+    /// Disabling must comment the `Plugin=RExtCore` line in the game-root
+    /// `ogre_init.cfg` — the pristine executable reads that file
+    /// independently of the patch, so a surviving line keeps loading the
+    /// core after a disable (spec §9.5).
+    #[test]
+    fn rext_disable_comments_external_core_load_line() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let root_ogre = game.join("ogre_init.cfg");
+        write(
+            &root_ogre,
+            b"PluginFolder=.\\plugins\r\nPlugin=RExtCore\r\nPlugin=OtherMod\r\n",
+        );
+
+        let report = disable_rext_core(&game).expect("disable");
+        assert!(report.changed);
+        assert_file(
+            &root_ogre,
+            b"PluginFolder=.\\plugins\r\n# Plugin=RExtCore\r\nPlugin=OtherMod\r\n",
+        );
+
+        // Uninstall clears the same line (§9.7). The EXE already is the
+        // pristine original after the disable, so uninstall needs no restore.
+        let uninstalled = uninstall_rext_core(&game, false).expect("uninstall");
+        assert!(!uninstalled.exe_restored);
+        assert!(
+            !fs::read_to_string(&root_ogre)
+                .expect("root ogre")
+                .lines()
+                .any(|line| line.trim().eq_ignore_ascii_case("Plugin=RExtCore")),
+            "uninstall must leave the line commented"
+        );
+    }
+
+    /// A no-op disable (pristine EXE, no backup — shipped-tree shape) must
+    /// still clear the external load line: the user-visible state stays
+    /// `changed = false` while the load source is removed.
+    #[test]
+    fn rext_disable_noop_still_comments_external_core_load_line() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        // Shipped-tree shape: pristine EXE, no backup, external line present.
+        write(&game.join(GAME_EXE_REL), &original);
+        fs::remove_file(game.join(ORIGINAL_EXE_BACKUP_REL)).expect("remove backup");
+        let root_ogre = game.join("ogre_init.cfg");
+        write(&root_ogre, b"Plugin=RExtCore\r\n");
+
+        let report = disable_rext_core(&game).expect("no-op disable");
+        assert!(!report.changed, "the EXE already is in the disabled state");
+        assert!(report.txid.is_some(), "the ogre edit runs in a transaction");
+        assert_file(&root_ogre, b"# Plugin=RExtCore\r\n");
+
+        // A second disable is a full no-op (no line left to comment).
+        let again = disable_rext_core(&game).expect("second disable");
+        assert!(!again.changed);
+        assert!(again.txid.is_none());
     }
 
     /// Shipped-tree shape without any backup: enabling must patch the
