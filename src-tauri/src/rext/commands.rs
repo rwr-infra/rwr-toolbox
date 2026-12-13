@@ -34,7 +34,7 @@ use super::installer::{
     DisableReport, EnableReport, GameFileOutcome, InstallAndEnableReport, InstallReport,
     InstallerError, UninstallReport, PLUGINS_YAML_REL,
 };
-use super::manifest::{names_conflict, ManifestError, ManifestKind};
+use super::manifest::{names_conflict, Manifest, ManifestError, ManifestKind};
 use super::pack::{pack_plugin, PackError, PackReport};
 use super::package::{validate_package, PackageError};
 use super::scanner::{
@@ -500,6 +500,13 @@ fn installer_error(error: &InstallerError) -> SerializedError {
             format!("Plugin `{name}` is required by enabled plugins"),
             Some(json!({ "name": name, "dependents": dependents })),
         ),
+        InstallerError::DependentsEnabled { name, dependents } => (
+            format!(
+                "Plugin `{name}` is required by enabled plugins: {}; uninstall them first or retry with force to remove them together",
+                dependents.join(", ")
+            ),
+            Some(json!({ "name": name, "dependents": dependents })),
+        ),
         InstallerError::RequiredByInstalled { name, dependents } => (
             format!("Plugin `{name}` is required by installed plugins"),
             Some(json!({ "name": name, "dependents": dependents })),
@@ -742,7 +749,11 @@ pub struct InstallReportView {
 }
 
 /// Successful install result, including the optional enable step (spec §9.8).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// "Install and enable" reports a failed enable step here instead of failing
+/// the command: the install committed, so `enable` stays absent and
+/// `enableError` carries the structured reason.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallView {
     /// Completed install transaction.
@@ -750,6 +761,9 @@ pub struct InstallView {
     /// Completed enable step for "install and enable".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enable: Option<EnableReportView>,
+    /// Structured enable failure; the installed files stay in place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enable_error: Option<SerializedError>,
 }
 
 /// Successful enable report (spec §9.9).
@@ -801,6 +815,8 @@ pub struct UninstallReportView {
     /// Removed native template directory (spec §9.12 step 6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub removed_defaults_dir: Option<String>,
+    /// Enabled dependents uninstalled first by `force = true`.
+    pub cascaded: Vec<String>,
     /// `gameFiles` targets resolved by the uninstall (spec §9.12 step 3).
     pub game_files: Vec<GameFileOutcomeView>,
     /// Transaction id.
@@ -1080,6 +1096,7 @@ impl From<UninstallReport> for UninstallReportView {
             removed_defaults_dir: report
                 .removed_defaults_dir
                 .map(|path| path.display().to_string()),
+            cascaded: report.cascaded,
             game_files: report.game_files.into_iter().map(Into::into).collect(),
             txid: report.txid,
             backup_dir: report.backup_dir.map(|path| path.display().to_string()),
@@ -1551,10 +1568,13 @@ fn scan_rext(game_dir: &Path, workshop_dir: Option<&Path>) -> Result<ScanView, S
 ///
 /// `names` must be a permutation of the current enabled list — same members,
 /// matched with the name-conflict rule. The list defines the sub-plugin load
-/// order, so it only ever permutes, never adds or removes.
+/// order, so it only ever permutes, never adds or removes. A dependency must
+/// load before its dependent (spec §9.9 step 5); a submitted order that
+/// violates this is rejected unless `force` is `true`.
 fn set_plugins_order(
     game_dir: &Path,
     names: &[String],
+    force: bool,
     game_running: bool,
 ) -> Result<EnabledOrderView, SerializedError> {
     let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
@@ -1593,9 +1613,90 @@ fn set_plugins_order(
             })?;
         ordered.push(remaining.remove(position));
     }
+    let conflicts = order_dependency_conflicts(&view, &ordered);
+    if !conflicts.is_empty() && !force {
+        let pairs: Vec<Value> = conflicts
+            .iter()
+            .map(|(dependent, dependency)| {
+                json!({ "dependent": dependent, "dependency": dependency })
+            })
+            .collect();
+        return Err(SerializedError::new(
+            "order.dependency_conflict",
+            "§5.2",
+            format!(
+                "the submitted order loads plugins before their dependencies: {}",
+                conflicts
+                    .iter()
+                    .map(|(dependent, dependency)| format!("{dependent} requires {dependency}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )
+        .with_details(Some(json!({ "pairs": pairs }))));
+    }
     write_plugins_yaml(&game_dir.join(PLUGINS_YAML_REL), &ordered)
         .map_err(SerializedError::from)?;
     Ok(EnabledOrderView { enabled: ordered })
+}
+
+/// Pairs `(dependent, dependency)` whose dependency chain loads after the
+/// dependent in `ordered` (dependencies must come first, spec §9.9 step 5).
+///
+/// The comparison uses the transitive dependency closure, so reversing a
+/// chain reports both the direct and the inherited inversions.
+fn order_dependency_conflicts(view: &InstalledView, ordered: &[String]) -> Vec<(String, String)> {
+    let mut conflicts = Vec::new();
+    for (index, name) in ordered.iter().enumerate() {
+        let Some(manifest) = view
+            .plugin(name)
+            .and_then(|plugin| plugin.manifest.as_ref())
+        else {
+            continue;
+        };
+        let mut dependencies = Vec::new();
+        collect_order_dependencies(view, manifest, &mut dependencies, &mut vec![name.clone()]);
+        for dependency in &dependencies {
+            let Some(dependency_index) = ordered
+                .iter()
+                .position(|candidate| names_conflict(candidate, dependency))
+            else {
+                continue;
+            };
+            if dependency_index > index {
+                conflicts.push((name.clone(), dependency.clone()));
+            }
+        }
+    }
+    conflicts
+}
+
+/// Transitive dependency closure of `manifest` over the installed plugins.
+fn collect_order_dependencies(
+    view: &InstalledView,
+    manifest: &Manifest,
+    closure: &mut Vec<String>,
+    visiting: &mut Vec<String>,
+) {
+    for (dependency, _) in &manifest.dependencies {
+        if closure
+            .iter()
+            .chain(visiting.iter())
+            .any(|known| names_conflict(known, dependency))
+        {
+            continue;
+        }
+        let Some(dependency_plugin) = view.plugin(dependency) else {
+            continue;
+        };
+        let Some(dependency_manifest) = dependency_plugin.manifest.as_ref() else {
+            continue;
+        };
+        visiting.push(dependency_plugin.name.clone());
+        collect_order_dependencies(view, dependency_manifest, closure, visiting);
+        visiting.pop();
+        closure.push(dependency_plugin.name.clone());
+    }
 }
 
 /// Serializable new `plugins.yaml` order (spec §5.2).
@@ -1611,10 +1712,11 @@ pub struct EnabledOrderView {
 pub fn rext_set_order(
     game_dir: String,
     names: Vec<String>,
+    force: bool,
 ) -> Result<EnabledOrderView, SerializedError> {
     let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
     let game_running = detect_game_running()?;
-    set_plugins_order(&game_dir, &names, game_running)
+    set_plugins_order(&game_dir, &names, force, game_running)
 }
 
 /// Install core (spec §9.8); the caller supplies the game-running flag.
@@ -1627,16 +1729,21 @@ fn install_rext(
     let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
     ensure_game_not_running(game_running)?;
     if enable {
-        let InstallAndEnableReport { install, enable } =
-            install_and_enable_subplugin(&game_dir, package_path)?;
+        let InstallAndEnableReport {
+            install,
+            enable,
+            enable_error,
+        } = install_and_enable_subplugin(&game_dir, package_path)?;
         Ok(InstallView {
             install: install.into(),
-            enable: Some(enable.into()),
+            enable: enable.map(Into::into),
+            enable_error: enable_error.map(SerializedError::from),
         })
     } else {
         Ok(InstallView {
             install: install_subplugin(&game_dir, package_path)?.into(),
             enable: None,
+            enable_error: None,
         })
     }
 }
@@ -1699,15 +1806,20 @@ fn disable_rext(
 }
 
 /// Uninstall core (spec §9.12); the caller supplies the game-running flag.
+///
+/// The plugin is removed from `plugins.yaml` automatically. Enabled dependents
+/// block the uninstall with `installer.dependents_enabled` unless `force` is
+/// `true`, in which case they are uninstalled first.
 fn uninstall_rext(
     game_dir: &Path,
     name: &str,
     remove_config: bool,
+    force: bool,
     game_running: bool,
 ) -> Result<UninstallReportView, SerializedError> {
     let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
     ensure_game_not_running(game_running)?;
-    Ok(uninstall_subplugin(&game_dir, name, remove_config)?.into())
+    Ok(uninstall_subplugin(&game_dir, name, remove_config, force)?.into())
 }
 
 /// Install core (spec §9.4); the caller supplies the game-running flag.
@@ -1808,17 +1920,18 @@ pub fn rext_disable(
     disable_rext(&game_dir, &name, cascade, game_running)
 }
 
-/// Uninstall one disabled sub-plugin, optionally removing its user
-/// configuration (spec §9.12).
+/// Uninstall one sub-plugin, optionally removing its user configuration and
+/// cascading to enabled dependents (spec §9.12).
 #[tauri::command]
 pub fn rext_uninstall(
     game_dir: String,
     name: String,
     remove_config: bool,
+    force: bool,
 ) -> Result<UninstallReportView, SerializedError> {
     let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
     let game_running = detect_game_running()?;
-    uninstall_rext(&game_dir, &name, remove_config, game_running)
+    uninstall_rext(&game_dir, &name, remove_config, force, game_running)
 }
 
 /// Install RExtCore from a `kind: core` package (spec §9.4).
@@ -1981,6 +2094,42 @@ mod tests {
         write(&game.join("rwr_game.exe"), &managed_exe_fixture());
     }
 
+    /// Installed core whose declared game build is the EXE on disk, so the
+    /// core reads as `disabled` (pristine build, no backup required).
+    fn install_disabled_core(game: &Path) {
+        let exe = managed_exe_fixture();
+        let exe_sha = sha_hex(&exe);
+        let sha = sha_hex(b"MZ-core");
+        let manifest = format!(
+            "schemaVersion: 1\n\
+             kind: core\n\
+             name: RExtCore\n\
+             version: 1.2.2\n\
+             rextcoreCompatVersion: 1.0.0\n\
+             entryDll: RExtCore.dll\n\
+             originalInfo:\n\
+             \x20 rwr_game.exe:\n\
+             \x20   originalExeSha256: {exe_sha}\n\
+             patchInfo:\n\
+             \x20 patchProtocol: 1\n\
+             \x20 replacements:\n\
+             \x20   rwr_game.exe:\n\
+             \x20     patchedSectionFingerprint: null\n\
+             \x20     writes: []\n\
+             files:\n\
+             \x20 plugin:\n\
+             \x20 - path: payload/plugin/RExtCore.dll\n\
+             \x20   target: RExtPlugins/RExtCore/RExtCore.dll\n\
+             \x20   sha256: {sha}\n\
+             \x20 gameFiles: []\n\
+             \x20 config: []\n"
+        );
+        let core = game.join("RExtPlugins/RExtCore");
+        write(&core.join("manifest.yaml"), manifest.as_bytes());
+        write(&core.join("RExtCore.dll"), b"MZ-core");
+        write(&game.join("rwr_game.exe"), &exe);
+    }
+
     fn installed_plugin_manifest(
         name: &str,
         version: &str,
@@ -2035,6 +2184,7 @@ mod tests {
         version: String,
         dll: Vec<u8>,
         config: Option<(String, Vec<u8>)>,
+        dependencies: Vec<(String, String)>,
     }
 
     impl PackageSpec {
@@ -2044,7 +2194,14 @@ mod tests {
                 version: version.to_string(),
                 dll: DLL.to_vec(),
                 config: None,
+                dependencies: Vec::new(),
             }
+        }
+
+        fn dependency(mut self, name: &str, range: &str) -> Self {
+            self.dependencies
+                .push((name.to_string(), range.to_string()));
+            self
         }
 
         fn with_config(mut self, file: &str, bytes: &[u8]) -> Self {
@@ -2082,6 +2239,12 @@ mod tests {
                     sha = sha_hex(bytes),
                 )),
                 None => text.push_str("  gameFiles: []\n  config: []\n"),
+            }
+            if !self.dependencies.is_empty() {
+                text.push_str("dependencies:\n");
+                for (name, range) in &self.dependencies {
+                    text.push_str(&format!("  {name}: '{range}'\n"));
+                }
             }
             text
         }
@@ -2316,7 +2479,7 @@ mod tests {
             ),
             (
                 "uninstall",
-                uninstall_rext(&game, "Beta", false, true).map(|_| ()),
+                uninstall_rext(&game, "Beta", false, false, true).map(|_| ()),
             ),
         ];
 
@@ -2376,6 +2539,7 @@ mod tests {
         let result = install_rext(&game, &package, true, false).expect("install and enable");
 
         let enable = result.enable.as_ref().expect("enable step");
+        assert!(result.enable_error.is_none());
         assert_eq!(result.install.name, "Alpha");
         assert_eq!(enable.name, "Alpha");
         assert_eq!(enable.status, "enabled");
@@ -2389,6 +2553,56 @@ mod tests {
         let json = serde_json::to_value(&result).expect("serialize install view");
         assert!(json["install"].get("installedDir").is_some());
         assert!(json["enable"].get("changed").is_some());
+        let round_trip: InstallView =
+            serde_json::from_value(json).expect("deserialize install view");
+        assert_eq!(round_trip, result);
+    }
+
+    // TC-IE-003 (command layer): a failing enable step keeps the install and
+    // crosses the boundary as a structured `enableError` instead of an error.
+    #[test]
+    fn rext_install_and_enable_reports_partial_success_in_view() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Base", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Mid",
+            "1.0.0",
+            &[("Base".to_string(), ">=1.0.0".to_string())],
+        );
+        fs::remove_file(plugin_dir(&game, "Base").join("Base.dll")).expect("break Base");
+        let package = package_path(
+            dir.path(),
+            &PackageSpec::plugin("Top", "1.0.0").dependency("Mid", ">=1.0.0"),
+        );
+
+        let result = install_rext(&game, &package, true, false).expect("install succeeds");
+
+        assert_eq!(result.install.name, "Top");
+        assert_eq!(result.install.status, "installed");
+        assert!(result.enable.is_none(), "the target must not be enabled");
+        let error = result
+            .enable_error
+            .as_ref()
+            .expect("structured enable failure");
+        assert_eq!(error.code, "installer.dependency_unreadable");
+        assert_eq!(error.spec_ref, "§9.8");
+        assert!(!error.message.is_empty());
+        assert!(
+            read_plugins_yaml(&plugins_yaml_path(&game))
+                .expect("plugins.yaml")
+                .is_empty(),
+            "the target stays out of plugins.yaml when the enable step fails"
+        );
+
+        let json = serde_json::to_value(&result).expect("serialize install view");
+        assert!(json.get("enable").is_none(), "enable step omitted");
+        assert_eq!(
+            json["enableError"]["code"],
+            "installer.dependency_unreadable"
+        );
+        assert!(json["enableError"]["message"].as_str().is_some());
         let round_trip: InstallView =
             serde_json::from_value(json).expect("deserialize install view");
         assert_eq!(round_trip, result);
@@ -2564,7 +2778,7 @@ mod tests {
         );
         install_rext(&game, &package, false, false).expect("install");
 
-        let result = uninstall_rext(&game, "Alpha", false, false).expect("uninstall");
+        let result = uninstall_rext(&game, "Alpha", false, false, false).expect("uninstall");
 
         assert_eq!(result.name, "Alpha");
         assert!(result.removed_config_dir.is_none());
@@ -2596,7 +2810,7 @@ mod tests {
         );
         install_rext(&game, &package, false, false).expect("install");
 
-        let result = uninstall_rext(&game, "Alpha", true, false).expect("uninstall");
+        let result = uninstall_rext(&game, "Alpha", true, false, false).expect("uninstall");
 
         assert_eq!(
             result.removed_config_dir.as_deref(),
@@ -2610,6 +2824,40 @@ mod tests {
             &result,
             &["name", "removedPluginDir", "removedConfigDir", "txid"],
         );
+    }
+
+    // TC-UN-008 (command layer): `force = true` cascades the enabled
+    // dependents through the command view.
+    #[test]
+    fn rext_uninstall_force_cascades_enabled_dependents() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &["Alpha".to_string(), "Beta".to_string()],
+        )
+        .expect("plugins.yaml");
+
+        let error = uninstall_rext(&game, "Alpha", false, false, false)
+            .expect_err("enabled dependent blocks the uninstall");
+        assert_eq!(error.code, "installer.dependents_enabled");
+
+        let result = uninstall_rext(&game, "Alpha", false, true, false).expect("forced cascade");
+        assert_eq!(result.name, "Alpha");
+        assert_eq!(result.cascaded, vec!["Beta".to_string()]);
+        assert_absent(&plugin_dir(&game, "Alpha"));
+        assert_absent(&plugin_dir(&game, "Beta"));
+        assert!(read_plugins_yaml(&plugins_yaml_path(&game))
+            .expect("plugins.yaml")
+            .is_empty());
+        assert_view_round_trip(&result, &["name", "cascaded", "removedPluginDir", "txid"]);
     }
 
     #[test]
@@ -2693,7 +2941,7 @@ mod tests {
             install_rext(&missing, &package, false, false).map(|_| ()),
             enable_rext(&missing, "Alpha", false).map(|_| ()),
             disable_rext(&missing, "Alpha", false, false).map(|_| ()),
-            uninstall_rext(&missing, "Alpha", false, false).map(|_| ()),
+            uninstall_rext(&missing, "Alpha", false, false, false).map(|_| ()),
         ];
         for attempt in attempts {
             let error = attempt.expect_err("missing game dir must fail");
@@ -2921,8 +3169,13 @@ mod tests {
         )
         .expect("plugins.yaml");
 
-        let ordered = set_plugins_order(&game, &["Beta".to_string(), "Alpha".to_string()], false)
-            .expect("reorder");
+        let ordered = set_plugins_order(
+            &game,
+            &["Beta".to_string(), "Alpha".to_string()],
+            false,
+            false,
+        )
+        .expect("reorder");
         assert_eq!(
             ordered.enabled,
             vec!["Beta".to_string(), "Alpha".to_string()]
@@ -2932,22 +3185,213 @@ mod tests {
 
         // Name-conflict matching keeps the stored casing of the enabled
         // member.
-        let ordered = set_plugins_order(&game, &["beta".to_string(), "ALPHA".to_string()], false)
-            .expect("reorder with different casing");
+        let ordered = set_plugins_order(
+            &game,
+            &["beta".to_string(), "ALPHA".to_string()],
+            false,
+            false,
+        )
+        .expect("reorder with different casing");
         assert_eq!(
             ordered.enabled,
             vec!["Beta".to_string(), "Alpha".to_string()]
         );
 
-        let mismatch =
-            set_plugins_order(&game, &["Beta".to_string()], false).expect_err("length mismatch");
+        let mismatch = set_plugins_order(&game, &["Beta".to_string()], false, false)
+            .expect_err("length mismatch");
         assert_eq!(mismatch.code, "state.order_mismatch");
-        let unknown = set_plugins_order(&game, &["Beta".to_string(), "Gamma".to_string()], false)
-            .expect_err("unknown member");
+        let unknown = set_plugins_order(
+            &game,
+            &["Beta".to_string(), "Gamma".to_string()],
+            false,
+            false,
+        )
+        .expect_err("unknown member");
         assert_eq!(unknown.code, "state.order_unknown_plugin");
-        let running = set_plugins_order(&game, &["Beta".to_string(), "Alpha".to_string()], true)
-            .expect_err("game running");
+        let running = set_plugins_order(
+            &game,
+            &["Beta".to_string(), "Alpha".to_string()],
+            false,
+            true,
+        )
+        .expect_err("game running");
         assert_eq!(running.code, "rext.game_running");
+    }
+
+    // TC-ORD-002: a submitted order that loads a dependent before its
+    // dependency is rejected with the conflicting pairs unless forced.
+    #[test]
+    fn rext_set_order_rejects_dependency_violation_unless_forced() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Base", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Top",
+            "1.0.0",
+            &[("Base".to_string(), ">=1.0.0".to_string())],
+        );
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &["Base".to_string(), "Top".to_string()],
+        )
+        .expect("plugins.yaml");
+
+        let error = set_plugins_order(
+            &game,
+            &["Top".to_string(), "Base".to_string()],
+            false,
+            false,
+        )
+        .expect_err("dependent before dependency");
+        assert_eq!(error.code, "order.dependency_conflict");
+        assert_eq!(error.spec_ref, "§5.2");
+        let details = error.details.as_ref().expect("structured pairs");
+        assert_eq!(details["pairs"][0]["dependent"], "Top");
+        assert_eq!(details["pairs"][0]["dependency"], "Base");
+        assert_eq!(
+            read_plugins_yaml(&plugins_yaml_path(&game)).expect("plugins.yaml untouched"),
+            vec!["Base".to_string(), "Top".to_string()]
+        );
+
+        let forced =
+            set_plugins_order(&game, &["Top".to_string(), "Base".to_string()], true, false)
+                .expect("force accepts the order");
+        assert_eq!(forced.enabled, vec!["Top".to_string(), "Base".to_string()]);
+        assert_eq!(
+            read_plugins_yaml(&plugins_yaml_path(&game)).expect("forced order stored"),
+            vec!["Top".to_string(), "Base".to_string()]
+        );
+
+        // An order that keeps dependencies first stays accepted.
+        let ordered = set_plugins_order(
+            &game,
+            &["Base".to_string(), "Top".to_string()],
+            false,
+            false,
+        )
+        .expect("valid order");
+        assert_eq!(ordered.enabled, vec!["Base".to_string(), "Top".to_string()]);
+    }
+
+    // TC-ORD-003 (CP-A-04): a diamond order that keeps every dependency first
+    // is accepted even though it is not the stored order.
+    #[test]
+    fn rext_set_order_accepts_diamond_dependency_order() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "Gamma",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "Delta",
+            "1.0.0",
+            &[
+                ("Beta".to_string(), ">=1.0.0".to_string()),
+                ("Gamma".to_string(), ">=1.0.0".to_string()),
+            ],
+        );
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &[
+                "Alpha".to_string(),
+                "Beta".to_string(),
+                "Gamma".to_string(),
+                "Delta".to_string(),
+            ],
+        )
+        .expect("plugins.yaml");
+
+        let ordered = set_plugins_order(
+            &game,
+            &[
+                "Alpha".to_string(),
+                "Gamma".to_string(),
+                "Beta".to_string(),
+                "Delta".to_string(),
+            ],
+            false,
+            false,
+        )
+        .expect("diamond order keeps every dependency first");
+        assert_eq!(
+            ordered.enabled,
+            vec![
+                "Alpha".to_string(),
+                "Gamma".to_string(),
+                "Beta".to_string(),
+                "Delta".to_string()
+            ]
+        );
+        assert_eq!(
+            read_plugins_yaml(&plugins_yaml_path(&game)).expect("plugins.yaml"),
+            ordered.enabled
+        );
+    }
+
+    // TC-ORD-004 (CP-A-05): reversing a chain reports the direct and the
+    // inherited (transitive) inversion pairs.
+    #[test]
+    fn rext_set_order_lists_transitive_dependency_pairs() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "Gamma",
+            "1.0.0",
+            &[("Beta".to_string(), ">=1.0.0".to_string())],
+        );
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &["Alpha".to_string(), "Beta".to_string(), "Gamma".to_string()],
+        )
+        .expect("plugins.yaml");
+
+        let error = set_plugins_order(
+            &game,
+            &["Gamma".to_string(), "Beta".to_string(), "Alpha".to_string()],
+            false,
+            false,
+        )
+        .expect_err("reversed chain");
+        assert_eq!(error.code, "order.dependency_conflict");
+        assert_eq!(error.spec_ref, "§5.2");
+        let details = error.details.as_ref().expect("structured pairs");
+        let pairs = details["pairs"].as_array().expect("pairs array");
+        let lists = |dependent: &str, dependency: &str| {
+            pairs.iter().any(|pair| {
+                pair["dependent"].as_str() == Some(dependent)
+                    && pair["dependency"].as_str() == Some(dependency)
+            })
+        };
+        assert!(lists("Gamma", "Beta"), "direct pair missing: {pairs:?}");
+        assert!(
+            lists("Gamma", "Alpha"),
+            "transitive pair missing: {pairs:?}"
+        );
+        assert!(lists("Beta", "Alpha"), "direct pair missing: {pairs:?}");
+        assert_eq!(
+            read_plugins_yaml(&plugins_yaml_path(&game)).expect("plugins.yaml untouched"),
+            vec!["Alpha".to_string(), "Beta".to_string(), "Gamma".to_string()]
+        );
     }
 
     #[test]
@@ -3022,7 +3466,7 @@ mod tests {
             let attempts = [
                 enable_rext(&game, name, false).map(|_| ()),
                 disable_rext(&game, name, false, false).map(|_| ()),
-                uninstall_rext(&game, name, false, false).map(|_| ()),
+                uninstall_rext(&game, name, false, false, false).map(|_| ()),
             ];
             for attempt in attempts {
                 let error = attempt.expect_err("invalid plugin name must be structured");
@@ -3162,10 +3606,10 @@ mod tests {
         );
     }
 
-    // TC-CMD-003: core lifecycle errors serialize with code / specRef /
-    // camelCase details and no Rust type names.
+    // TC-CMD-003: lifecycle errors serialize with code / specRef / camelCase
+    // details and no Rust type names.
     #[test]
-    fn rext_core_errors_are_serialized_with_code_and_details() {
+    fn rext_lifecycle_errors_are_serialized_with_code_and_details() {
         let (_dir, game) = game_sandbox();
 
         let error = uninstall_core_rext(&game, false, false).expect_err("no core installed");
@@ -3181,20 +3625,70 @@ mod tests {
         let round_trip: SerializedError = serde_json::from_value(value).expect("deserialize");
         assert_eq!(round_trip, error);
 
-        // Enabled sub-plugins block disable with a structured payload.
+        // Enabled dependents block an uninstall with a structured payload.
         install_core(&game);
         install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
-        write_plugins_yaml(&plugins_yaml_path(&game), &["Alpha".to_string()])
-            .expect("plugins.yaml");
-        let error = disable_core_rext(&game, false).expect_err("enabled sub-plugin");
-        assert_eq!(error.code, "installer.core_has_enabled_plugins");
-        assert_eq!(error.spec_ref, "§9.5");
-        assert!(!error.message.contains("CoreHasEnabledPlugins"));
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &["Alpha".to_string(), "Beta".to_string()],
+        )
+        .expect("plugins.yaml");
+        let error = uninstall_rext(&game, "Alpha", false, false, false)
+            .expect_err("enabled dependent blocks the uninstall");
+        assert_eq!(error.code, "installer.dependents_enabled");
+        assert_eq!(error.spec_ref, "§9.12");
+        assert!(!error.message.contains("DependentsEnabled"));
         let value = serde_json::to_value(&error).expect("serialize details");
-        assert_eq!(value["details"]["plugins"][0], "Alpha");
+        assert_eq!(value["details"]["name"], "Alpha");
+        assert_eq!(value["details"]["dependents"][0], "Beta");
         let round_trip: SerializedError =
             serde_json::from_value(value).expect("deserialize details");
         assert_eq!(round_trip, error);
+    }
+
+    // TC-CMD-006 (CP-A-18 command layer): one core disable cascades an enabled
+    // dependency chain and leaves plugins.yaml empty.
+    #[test]
+    fn rext_disable_core_cascades_enabled_dependency_chain() {
+        let (_dir, game) = game_sandbox();
+        install_disabled_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        write_plugins_yaml(
+            &plugins_yaml_path(&game),
+            &["Alpha".to_string(), "Beta".to_string()],
+        )
+        .expect("plugins.yaml");
+
+        let result = disable_core_rext(&game, false).expect("disable cascades");
+
+        assert_eq!(result.status, "disabled");
+        assert!(read_plugins_yaml(&plugins_yaml_path(&game))
+            .expect("plugins.yaml")
+            .is_empty());
+        let scan = scan_rext(&game, None).expect("scan");
+        for name in ["Alpha", "Beta"] {
+            let plugin = scan
+                .plugins
+                .iter()
+                .find(|plugin| plugin.name == name)
+                .unwrap_or_else(|| panic!("{name} missing from the scan"));
+            assert_eq!(
+                plugin.status, "installed",
+                "{name} must be disabled but kept"
+            );
+        }
     }
 
     // TC-CMD-004: an unconfigured game directory wins over the running lock

@@ -187,6 +187,9 @@ pub enum InstallerError {
         actual: Sha256Hex,
     },
     /// RExtCore cannot be disabled while sub-plugins are enabled (spec §9.5).
+    ///
+    /// Retained in the serialized error catalog: [`disable_rext_core`] now
+    /// disables the enabled sub-plugins first and never returns it.
     CoreHasEnabledPlugins {
         /// Enabled sub-plugin names from `plugins.yaml`.
         plugins: Vec<String>,
@@ -316,7 +319,18 @@ pub enum InstallerError {
         /// Enabled dependents.
         dependents: Vec<String>,
     },
+    /// Other enabled plugins depend on the plugin being uninstalled
+    /// (spec §9.12). `force = true` uninstalls them first.
+    DependentsEnabled {
+        /// Plugin requested for uninstall.
+        name: String,
+        /// Enabled dependents that block the uninstall.
+        dependents: Vec<String>,
+    },
     /// Other installed plugins depend on the plugin (spec §9.12).
+    ///
+    /// Retained in the serialized error catalog: only enabled dependents block
+    /// an uninstall today ([`InstallerError::DependentsEnabled`]).
     RequiredByInstalled {
         /// Plugin that cannot be uninstalled.
         name: String,
@@ -324,6 +338,9 @@ pub enum InstallerError {
         dependents: Vec<String>,
     },
     /// The plugin is still listed in `plugins.yaml` (spec §9.12).
+    ///
+    /// Retained in the serialized error catalog: [`uninstall_subplugin`] drops
+    /// the enabled entry itself, so it never returns this.
     StillEnabled {
         /// Plugin name.
         name: String,
@@ -419,6 +436,7 @@ impl InstallerError {
             Self::PluginNotInstalled { .. } => "installer.plugin_not_installed",
             Self::PluginBroken { .. } => "installer.plugin_broken",
             Self::RequiredByEnabled { .. } => "installer.required_by_enabled",
+            Self::DependentsEnabled { .. } => "installer.dependents_enabled",
             Self::RequiredByInstalled { .. } => "installer.required_by_installed",
             Self::StillEnabled { .. } => "installer.still_enabled",
             Self::UnsupportedFeature { .. } => "installer.unsupported_feature",
@@ -471,6 +489,7 @@ impl InstallerError {
             | Self::PluginNotInstalled { .. } => "§9.9",
             Self::PluginBroken { .. } => "§9.1",
             Self::RequiredByEnabled { .. } => "§9.10",
+            Self::DependentsEnabled { .. } => "§9.12",
             Self::RequiredByInstalled { .. } | Self::StillEnabled { .. } => "§9.12",
             Self::InvalidTargetPath { .. } => "§3.2",
             _ => "§9.3",
@@ -609,6 +628,9 @@ pub struct UninstallReport {
     pub retained_config_dir: Option<PathBuf>,
     /// Removed native template directory (spec §9.12 step 6).
     pub removed_defaults_dir: Option<PathBuf>,
+    /// Enabled dependents uninstalled first by `force = true`, farthest
+    /// dependents first.
+    pub cascaded: Vec<String>,
     /// `gameFiles` targets resolved by the uninstall (spec §9.12 step 3).
     pub game_files: Vec<GameFileOutcome>,
     /// Game-file originals kept because conflicts remained on disk.
@@ -620,12 +642,19 @@ pub struct UninstallReport {
 }
 
 /// Combined install + enable result (spec §9.8 last paragraph).
+///
+/// The enable step cascades the already installed dependency chain first. A
+/// failing enable step never fails the command: the install committed, so the
+/// report carries the structured enable failure instead and `enable` stays
+/// `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallAndEnableReport {
     /// Completed install transaction.
     pub install: InstallReport,
     /// Completed enable step.
-    pub enable: EnableReport,
+    pub enable: Option<EnableReport>,
+    /// Structured enable failure; the installed files are kept as `installed`.
+    pub enable_error: Option<InstallerError>,
 }
 
 /// One `gameFiles` target installed by a package (spec §6.5 / §9.8 step 8).
@@ -1526,16 +1555,99 @@ pub fn install_subplugin(
 /// Install then enable as two sequential transactions (spec §9.8 last
 /// paragraph).
 ///
-/// The enable step only starts after the install transaction committed. If the
-/// enable step fails, the installed files are kept (state `installed`) and only
-/// `plugins.yaml` is left unchanged; the enable error is returned as-is.
+/// The enable step only starts after the install transaction committed. It
+/// first enables the already installed dependency chain (dependencies first,
+/// spec §9.9 step 5), then the target. If any enable step fails, the installed
+/// files are kept (state `installed`), `plugins.yaml` keeps only the steps that
+/// succeeded, and the failure is reported through
+/// [`InstallAndEnableReport::enable_error`] instead of failing the command. The
+/// target is never enabled when a dependency step failed.
 pub fn install_and_enable_subplugin(
     game_dir: &Path,
     package_path: &Path,
 ) -> Result<InstallAndEnableReport, InstallerError> {
     let install = install_subplugin(game_dir, package_path)?;
-    let enable = enable_subplugin(game_dir, &install.name)?;
-    Ok(InstallAndEnableReport { install, enable })
+    match enable_with_dependencies(game_dir, &install.name) {
+        Ok(enable) => Ok(InstallAndEnableReport {
+            install,
+            enable: Some(enable),
+            enable_error: None,
+        }),
+        Err(enable_error) => Ok(InstallAndEnableReport {
+            install,
+            enable: None,
+            enable_error: Some(enable_error),
+        }),
+    }
+}
+
+/// Enable one plugin after enabling its installed dependency chain.
+///
+/// Dependencies are enabled in post order (a dependency before any dependent).
+/// Dependencies that are already enabled, missing or broken are skipped: a
+/// missing or broken one surfaces as the structured dependency error of the
+/// enable step that needs it, and the target is then not enabled either.
+fn enable_with_dependencies(game_dir: &Path, name: &str) -> Result<EnableReport, InstallerError> {
+    let view = read_installed_view(game_dir)?;
+    let plugin = view
+        .plugin(name)
+        .ok_or_else(|| InstallerError::PluginNotInstalled {
+            name: name.to_string(),
+        })?;
+    let manifest = require_plugin_manifest(plugin)?.clone();
+    let mut chain = Vec::new();
+    let mut visiting = vec![plugin.name.clone()];
+    collect_enable_chain(&view, &manifest, &mut chain, &mut visiting);
+    for dependency in &chain {
+        if view
+            .enabled
+            .iter()
+            .any(|enabled| names_conflict(enabled, dependency))
+        {
+            continue;
+        }
+        enable_subplugin(game_dir, dependency)?;
+    }
+    enable_subplugin(game_dir, &plugin.name)
+}
+
+/// Collect the not-yet-enabled, installed and readable dependencies of
+/// `manifest` in dependency-first order.
+fn collect_enable_chain(
+    view: &InstalledView,
+    manifest: &Manifest,
+    chain: &mut Vec<String>,
+    visiting: &mut Vec<String>,
+) {
+    for (dependency, _) in &manifest.dependencies {
+        if chain
+            .iter()
+            .chain(visiting.iter())
+            .any(|known| names_conflict(known, dependency))
+        {
+            continue;
+        }
+        let Some(dependency_plugin) = view.plugin(dependency) else {
+            continue;
+        };
+        if dependency_plugin.status == PluginStatus::Broken {
+            continue;
+        }
+        let Some(dependency_manifest) = dependency_plugin.manifest.as_ref() else {
+            continue;
+        };
+        if view
+            .enabled
+            .iter()
+            .any(|enabled| names_conflict(enabled, dependency))
+        {
+            continue;
+        }
+        visiting.push(dependency_plugin.name.clone());
+        collect_enable_chain(view, dependency_manifest, chain, visiting);
+        visiting.pop();
+        chain.push(dependency_plugin.name.clone());
+    }
 }
 
 /// Enable one installed sub-plugin (spec §9.9).
@@ -1663,16 +1775,21 @@ pub fn disable_subplugin(
     })
 }
 
-/// Uninstall one disabled sub-plugin (spec §9.12 subset).
+/// Uninstall one sub-plugin (spec §9.12 subset).
 ///
-/// `plugins.yaml` must not list the plugin and no other installed plugin may
-/// declare a dependency on it. `Configs/<name>/` is kept unless
-/// `remove_config` is `true`; `Logs/<name>/` and
-/// `.rext-manager/defaults/<name>/` are always kept.
+/// The plugin does not need to be disabled first: its `plugins.yaml` entry is
+/// dropped as part of the uninstall. Enabled dependents block the action with
+/// [`InstallerError::DependentsEnabled`] unless `force` is `true`, in which
+/// case they are uninstalled first, farthest dependents first. Dependents that
+/// are installed but not enabled are left in place and report the missing
+/// dependency when enabled later. `Configs/<name>/` is kept unless
+/// `remove_config` is `true`, which also applies to the cascaded dependents;
+/// `Logs/<name>/` and `.rext-manager/defaults/<name>/` are always kept.
 pub fn uninstall_subplugin(
     game_dir: &Path,
     name: &str,
     remove_config: bool,
+    force: bool,
 ) -> Result<UninstallReport, InstallerError> {
     validate_name(name).map_err(|reason| InstallerError::InvalidName {
         name: name.to_string(),
@@ -1685,20 +1802,66 @@ pub fn uninstall_subplugin(
             name: name.to_string(),
         })?;
     let canonical = plugin.name.clone();
-    if view
-        .enabled
-        .iter()
-        .any(|entry| names_conflict(entry, &canonical))
-    {
-        return Err(InstallerError::StillEnabled { name: canonical });
-    }
-    let dependents = installed_dependents(&view, &canonical);
-    if !dependents.is_empty() {
-        return Err(InstallerError::RequiredByInstalled {
+    let enabled_dependents = direct_enabled_dependents(&view, &canonical);
+    if !enabled_dependents.is_empty() && !force {
+        return Err(InstallerError::DependentsEnabled {
             name: canonical,
-            dependents,
+            dependents: enabled_dependents,
         });
     }
+
+    // Farthest dependents first, the requested plugin last.
+    let removal_order = if enabled_dependents.is_empty() {
+        vec![canonical]
+    } else {
+        let closure = dependency_closure_for_disable(&view, &canonical);
+        reverse_dependency_closure_order(&view, &canonical, &closure)
+    };
+
+    // Disable semantics before any file is deleted: an enabled entry must
+    // never point at a directory that is already gone.
+    let remaining: Vec<String> = view
+        .enabled
+        .iter()
+        .filter(|entry| {
+            !removal_order
+                .iter()
+                .any(|removed| names_conflict(removed, entry))
+        })
+        .cloned()
+        .collect();
+    if remaining != view.enabled {
+        write_plugins_yaml(&game_dir.join(PLUGINS_YAML_REL), &remaining)?;
+    }
+
+    let Some((target, dependents)) = removal_order.split_last() else {
+        return Err(InstallerError::PluginNotInstalled {
+            name: name.to_string(),
+        });
+    };
+    let mut cascaded = Vec::with_capacity(dependents.len());
+    for dependent in dependents {
+        let report = uninstall_plugin_files(game_dir, dependent, remove_config)?;
+        cascaded.push(report.name);
+    }
+    let mut report = uninstall_plugin_files(game_dir, target, remove_config)?;
+    report.cascaded = cascaded;
+    Ok(report)
+}
+
+/// Delete one installed plugin's files (spec §9.12 steps 3–6).
+fn uninstall_plugin_files(
+    game_dir: &Path,
+    name: &str,
+    remove_config: bool,
+) -> Result<UninstallReport, InstallerError> {
+    let view = read_installed_view(game_dir)?;
+    let plugin = view
+        .plugin(name)
+        .ok_or_else(|| InstallerError::PluginNotInstalled {
+            name: name.to_string(),
+        })?;
+    let canonical = plugin.name.clone();
 
     let plugin_dir_rel = format!("{SUBPLUGINS_REL}/{canonical}");
     let config_dir_rel = format!("{CONFIGS_REL}/{canonical}");
@@ -1752,6 +1915,7 @@ pub fn uninstall_subplugin(
         retained_config_dir: (!config_removed && config_exists)
             .then_some(game_dir.join(config_dir_rel)),
         removed_defaults_dir: defaults_exists.then_some(defaults_dir),
+        cascaded: Vec::new(),
         game_files,
         game_files_backup_retained,
         txid: transaction.txid().to_string(),
@@ -2127,16 +2291,14 @@ pub fn enable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerEr
 
 /// Disable RExtCore: restore the pristine EXE from the backup (spec §9.5).
 ///
-/// RExtCore files, sub-plugin files, configuration and `plugins.yaml` are kept
-/// so the core can be enabled again. All sub-plugins must be disabled first.
+/// Every enabled sub-plugin is disabled first (dependents before their
+/// dependencies, spec §9.9), so one action leaves `plugins.yaml` empty and the
+/// core disabled instead of the contradictory "core disabled, plugins enabled"
+/// state. RExtCore files, sub-plugin files and configuration are kept so the
+/// core can be enabled again.
 pub fn disable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerError> {
     let view = read_installed_view(game_dir)?;
     let core = require_installed_core(&view)?;
-    if !view.enabled.is_empty() {
-        return Err(InstallerError::CoreHasEnabledPlugins {
-            plugins: view.enabled.clone(),
-        });
-    }
     let original_sha256 = core.original_info.original_exe_sha256;
     let declared_fingerprint = core_replacement(core)?.patched_section_fingerprint;
 
@@ -2148,17 +2310,15 @@ pub fn disable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerE
     // needs the pristine backup to restore (its absence is a genuine error
     // in that case).
     let backup = match classify_exe(&exe_bytes, original_sha256)? {
-        ExeIdentity::Original => {
-            return disable_no_op_report(game_dir, &exe_bytes, exe_fingerprint);
-        }
+        ExeIdentity::Original => None,
         ExeIdentity::Unknown
             if exe_matches_declared_build(&exe_bytes, original_sha256, declared_fingerprint) =>
         {
-            return disable_no_op_report(game_dir, &exe_bytes, exe_fingerprint);
+            None
         }
-        ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(original_sha256) => {
-            read_original_backup(game_dir, original_sha256, declared_fingerprint)?
-        }
+        ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(original_sha256) => Some(
+            read_original_backup(game_dir, original_sha256, declared_fingerprint)?,
+        ),
         ExeIdentity::Managed(_) | ExeIdentity::Unknown => {
             return Err(InstallerError::ExeUnknown {
                 path: GAME_EXE_REL.to_string(),
@@ -2167,6 +2327,11 @@ pub fn disable_rext_core(game_dir: &Path) -> Result<CoreToggleReport, InstallerE
                     .to_string(),
             })
         }
+    };
+    // The EXE state is usable: disable the sub-plugins before the core.
+    disable_all_enabled_plugins(game_dir)?;
+    let Some(backup) = backup else {
+        return disable_no_op_report(game_dir, &exe_bytes, exe_fingerprint);
     };
     let backup_sha256 = Sha256Hex::from_bytes(sha256_bytes(&backup));
 
@@ -3101,20 +3266,29 @@ fn compute_enable_order(
     Ok(order)
 }
 
+/// Whether the enabled plugin `candidate` declares a dependency on `name`.
+///
+/// An enabled plugin whose manifest cannot be read has unknown dependency
+/// edges; it is treated as a dependent so a cascade never leaves a dangling
+/// enabled entry behind.
+fn enabled_depends_on(view: &InstalledView, candidate: &str, name: &str) -> bool {
+    let Some(plugin) = view.plugin(candidate) else {
+        return false;
+    };
+    let Some(manifest) = plugin.manifest.as_ref() else {
+        return true;
+    };
+    manifest
+        .dependencies
+        .iter()
+        .any(|(dependency, _)| names_conflict(dependency, name))
+}
+
 fn direct_enabled_dependents(view: &InstalledView, name: &str) -> Vec<String> {
     view.enabled
         .iter()
         .filter(|enabled| !names_conflict(enabled, name))
-        .filter(|enabled| {
-            view.plugin(enabled)
-                .and_then(|plugin| plugin.manifest.as_ref())
-                .is_some_and(|manifest| {
-                    manifest
-                        .dependencies
-                        .iter()
-                        .any(|(dependency, _)| names_conflict(dependency, name))
-                })
-        })
+        .filter(|enabled| enabled_depends_on(view, enabled, name))
         .cloned()
         .collect()
 }
@@ -3131,17 +3305,10 @@ fn dependency_closure_for_disable(view: &InstalledView, root: &str) -> Vec<Strin
             {
                 continue;
             }
-            let Some(manifest) = view
-                .plugin(enabled)
-                .and_then(|plugin| plugin.manifest.as_ref())
-            else {
-                continue;
-            };
-            if manifest.dependencies.iter().any(|(dependency, _)| {
-                removed
-                    .iter()
-                    .any(|removed_name| names_conflict(dependency, removed_name))
-            }) {
+            if removed
+                .iter()
+                .any(|removed_name| enabled_depends_on(view, enabled, removed_name))
+            {
                 added.push(enabled.clone());
             }
         }
@@ -3152,20 +3319,73 @@ fn dependency_closure_for_disable(view: &InstalledView, root: &str) -> Vec<Strin
     }
 }
 
-fn installed_dependents(view: &InstalledView, name: &str) -> Vec<String> {
-    view.plugins
-        .iter()
-        .filter(|plugin| !names_conflict(&plugin.name, name))
-        .filter(|plugin| {
-            plugin.manifest.as_ref().is_some_and(|manifest| {
-                manifest
-                    .dependencies
-                    .iter()
-                    .any(|(dependency, _)| names_conflict(dependency, name))
-            })
-        })
-        .map(|plugin| plugin.name.clone())
-        .collect()
+/// Removal order of a reverse dependency closure: farthest dependents first,
+/// `root` last.
+///
+/// Post-order depth-first walk over the "is required by" edges of `closure`,
+/// so every dependent is listed before the plugin it depends on.
+fn reverse_dependency_closure_order(
+    view: &InstalledView,
+    root: &str,
+    closure: &[String],
+) -> Vec<String> {
+    fn visit(
+        view: &InstalledView,
+        name: &str,
+        closure: &[String],
+        stack: &mut Vec<String>,
+        order: &mut Vec<String>,
+    ) {
+        if order
+            .iter()
+            .chain(stack.iter())
+            .any(|known| names_conflict(known, name))
+        {
+            return;
+        }
+        stack.push(name.to_string());
+        for candidate in closure {
+            if names_conflict(candidate, name) {
+                continue;
+            }
+            if enabled_depends_on(view, candidate, name) {
+                visit(view, candidate, closure, stack, order);
+            }
+        }
+        stack.pop();
+        order.push(name.to_string());
+    }
+
+    let mut stack = Vec::new();
+    let mut order = Vec::new();
+    visit(view, root, closure, &mut stack, &mut order);
+    order
+}
+
+/// Disable every enabled sub-plugin, dependents before their dependencies.
+///
+/// `plugins.yaml` ends up empty; a dependency cycle among the enabled plugins
+/// is reported instead of looping forever.
+fn disable_all_enabled_plugins(game_dir: &Path) -> Result<(), InstallerError> {
+    loop {
+        let view = read_installed_view(game_dir)?;
+        if view.enabled.is_empty() {
+            return Ok(());
+        }
+        let mut progressed = false;
+        for name in &view.enabled {
+            match disable_subplugin(game_dir, name, false) {
+                Ok(_) => progressed = true,
+                Err(InstallerError::RequiredByEnabled { .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if !progressed {
+            return Err(InstallerError::DependencyCycle {
+                plugins: view.enabled,
+            });
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -4467,8 +4687,10 @@ mod tests {
         );
     }
 
+    // TC-UN-002: uninstalling an enabled plugin needs no prior disable; its
+    // `plugins.yaml` entry is dropped and the user configuration is kept.
     #[test]
-    fn rext_installer_uninstall_requires_disabled_and_keeps_config() {
+    fn rext_installer_uninstall_enabled_plugin_drops_yaml_entry_and_keeps_config() {
         let (_dir, game) = game_sandbox();
         install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
         install_fixture_plugin(&game, "B", "1.0.0", &[]);
@@ -4479,19 +4701,16 @@ mod tests {
         );
         enable_subplugin(&game, "B").expect("enable B");
 
-        let error = uninstall_subplugin(&game, "B", false).expect_err("enabled blocks");
-        assert_eq!(error.code(), "installer.still_enabled");
-        assert_eq!(error.spec_ref(), "§9.12");
-        assert!(plugin_dir(&game, "B").is_dir());
-        assert_eq!(
-            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
-            vec!["B".to_string()]
-        );
-
-        disable_subplugin(&game, "B", false).expect("disable B");
-        let report = uninstall_subplugin(&game, "B", false).expect("uninstall B");
+        let report = uninstall_subplugin(&game, "B", false, false).expect("uninstall enabled B");
         assert_eq!(report.name, "B");
+        assert!(report.cascaded.is_empty());
         assert_absent(&plugin_dir(&game, "B"));
+        assert!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL))
+                .expect("plugins.yaml")
+                .is_empty(),
+            "the uninstall drops the enabled entry"
+        );
         assert_file(&config_dir(&game, "B").join("user.yaml"), USER_CONFIG);
         let defaults_root = game.join(DEFAULTS_REL).join("B");
         assert_absent(&defaults_root);
@@ -4500,12 +4719,140 @@ mod tests {
         assert_eq!(report.retained_config_dir, Some(config_dir(&game, "B")));
         assert_eq!(staging_entries(&game), 0);
 
-        let error = uninstall_subplugin(&game, "B", false).expect_err("already removed");
+        let error = uninstall_subplugin(&game, "B", false, false).expect_err("already removed");
         assert_eq!(error.code(), "installer.plugin_not_installed");
     }
 
+    // TC-UN-003: enabled dependents block the uninstall with a structured
+    // list; `force` uninstalls them farthest-first, then the target.
     #[test]
-    fn rext_installer_uninstall_dependents_block_and_remove_config_option() {
+    fn rext_installer_uninstall_force_cascades_enabled_dependents() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "C", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "B",
+            "1.0.0",
+            &[("C".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "A",
+            "1.0.0",
+            &[("B".to_string(), ">=1.0.0".to_string())],
+        );
+        enable_subplugin(&game, "C").expect("enable C");
+        enable_subplugin(&game, "B").expect("enable B");
+        enable_subplugin(&game, "A").expect("enable A");
+        write(&config_dir(&game, "A").join("user.yaml"), USER_CONFIG);
+        write(&config_dir(&game, "C").join("user.yaml"), USER_CONFIG);
+
+        let error = uninstall_subplugin(&game, "C", false, false).expect_err("dependent blocks");
+        assert_eq!(error.code(), "installer.dependents_enabled");
+        assert_eq!(error.spec_ref(), "§9.12");
+        let InstallerError::DependentsEnabled { name, dependents } = &error else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(name, "C");
+        assert_eq!(dependents, &vec!["B".to_string()]);
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml untouched"),
+            vec!["C".to_string(), "B".to_string(), "A".to_string()]
+        );
+
+        let report = uninstall_subplugin(&game, "C", true, true).expect("forced cascade");
+        assert_eq!(report.name, "C");
+        assert_eq!(report.cascaded, vec!["A".to_string(), "B".to_string()]);
+        for name in ["A", "B", "C"] {
+            assert_absent(&plugin_dir(&game, name));
+        }
+        assert!(read_plugins_yaml(&game.join(PLUGINS_YAML_REL))
+            .expect("plugins.yaml")
+            .is_empty());
+        // `remove_config` also applies to the cascaded dependents.
+        assert_absent(&config_dir(&game, "C"));
+        assert_absent(&config_dir(&game, "A"));
+    }
+
+    // TC-UN-005 (CP-A-11): a three-level cascade uninstalls farthest
+    // dependents first (Gamma, Beta, Alpha).
+    #[test]
+    fn rext_installer_uninstall_three_level_cascade_orders_dependents_first() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "Gamma",
+            "1.0.0",
+            &[("Beta".to_string(), ">=1.0.0".to_string())],
+        );
+        enable_subplugin(&game, "Alpha").expect("enable Alpha");
+        enable_subplugin(&game, "Beta").expect("enable Beta");
+        enable_subplugin(&game, "Gamma").expect("enable Gamma");
+
+        let report = uninstall_subplugin(&game, "Alpha", false, true).expect("forced cascade");
+        assert_eq!(report.name, "Alpha");
+        assert_eq!(
+            report.cascaded,
+            vec!["Gamma".to_string(), "Beta".to_string()]
+        );
+        for name in ["Alpha", "Beta", "Gamma"] {
+            assert_absent(&plugin_dir(&game, name));
+        }
+        assert!(read_plugins_yaml(&game.join(PLUGINS_YAML_REL))
+            .expect("plugins.yaml")
+            .is_empty());
+    }
+
+    // TC-UN-006 (CP-A-14): `remove_config` also deletes the cascaded
+    // dependents' configuration directories.
+    #[test]
+    fn rext_installer_uninstall_force_remove_config_cascades_to_dependents() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "Gamma",
+            "1.0.0",
+            &[("Beta".to_string(), ">=1.0.0".to_string())],
+        );
+        enable_subplugin(&game, "Alpha").expect("enable Alpha");
+        enable_subplugin(&game, "Beta").expect("enable Beta");
+        enable_subplugin(&game, "Gamma").expect("enable Gamma");
+        for name in ["Alpha", "Beta", "Gamma"] {
+            write(&config_dir(&game, name).join("user.yaml"), USER_CONFIG);
+        }
+
+        let report = uninstall_subplugin(&game, "Alpha", true, true).expect("forced cascade");
+        assert_eq!(
+            report.cascaded,
+            vec!["Gamma".to_string(), "Beta".to_string()]
+        );
+        for name in ["Alpha", "Beta", "Gamma"] {
+            assert_absent(&plugin_dir(&game, name));
+            assert_absent(&config_dir(&game, name));
+        }
+    }
+
+    // TC-UN-004: installed but disabled dependents stay in place (the scan
+    // reports them); they neither block the uninstall nor get removed.
+    #[test]
+    fn rext_installer_uninstall_leaves_disabled_dependent_in_place() {
         let (_dir, game) = game_sandbox();
         install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
         install_fixture_plugin(&game, "B", "1.0.0", &[]);
@@ -4515,23 +4862,56 @@ mod tests {
             "1.0.0",
             &[("B".to_string(), ">=1.0.0".to_string())],
         );
-        let error = uninstall_subplugin(&game, "B", false).expect_err("dependent blocks");
-        assert_eq!(error.code(), "installer.required_by_installed");
-        assert_eq!(error.spec_ref(), "§9.12");
-        let InstallerError::RequiredByInstalled { dependents, .. } = &error else {
+
+        let report = uninstall_subplugin(&game, "B", false, false).expect("uninstall B");
+        assert!(report.cascaded.is_empty());
+        assert_absent(&plugin_dir(&game, "B"));
+        assert!(plugin_dir(&game, "A").is_dir(), "A is left installed");
+
+        let error = enable_subplugin(&game, "A").expect_err("A lost its dependency");
+        assert_eq!(error.code(), "installer.dependency_missing");
+        let InstallerError::DependencyMissing { dependency, .. } = &error else {
             panic!("unexpected error {error:?}");
         };
-        assert_eq!(dependents, &vec!["A".to_string()]);
-        assert!(plugin_dir(&game, "B").is_dir());
+        assert_eq!(dependency, "B");
+    }
 
-        // A depends on B, so remove A first; no plugin depends on A.
-        uninstall_subplugin(&game, "A", false).expect("uninstall dependent A");
+    // TC-UN-007: an enabled plugin with an unreadable manifest has unknown
+    // dependency edges; a forced uninstall removes it instead of leaving a
+    // dangling enabled entry behind.
+    #[test]
+    fn rext_installer_uninstall_force_cascades_broken_enabled_dependent() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(&game, "Beta", "1.0.0", &[]);
+        write(
+            &plugin_dir(&game, "Beta").join("manifest.yaml"),
+            b"- not a manifest\n",
+        );
+        write_plugins_yaml(
+            &game.join(PLUGINS_YAML_REL),
+            &["Alpha".to_string(), "Beta".to_string()],
+        )
+        .expect("plugins.yaml");
+        let view = read_installed_view(&game).expect("view");
+        let beta = view.plugin("Beta").expect("Beta");
+        assert_eq!(beta.status, PluginStatus::Broken);
+        assert!(beta.manifest.is_none(), "the manifest must be unreadable");
 
-        write(&config_dir(&game, "B").join("user.yaml"), USER_CONFIG);
-        let report = uninstall_subplugin(&game, "B", true).expect("uninstall B with config");
-        assert_absent(&plugin_dir(&game, "B"));
-        assert_absent(&config_dir(&game, "B"));
-        assert_eq!(report.removed_config_dir, Some(config_dir(&game, "B")));
+        let error = uninstall_subplugin(&game, "Alpha", false, false)
+            .expect_err("the unknown dependent blocks the uninstall");
+        assert_eq!(error.code(), "installer.dependents_enabled");
+
+        let report = uninstall_subplugin(&game, "Alpha", false, true).expect("forced cascade");
+        assert_eq!(report.name, "Alpha");
+        assert_eq!(report.cascaded, vec!["Beta".to_string()]);
+        for name in ["Alpha", "Beta"] {
+            assert_absent(&plugin_dir(&game, name));
+        }
+        assert!(read_plugins_yaml(&game.join(PLUGINS_YAML_REL))
+            .expect("plugins.yaml")
+            .is_empty());
     }
 
     #[test]
@@ -4747,7 +5127,7 @@ mod tests {
         assert_file(backup, USER_CONFIG);
 
         // Uninstall restores the pre-install original (spec §9.12 step 3).
-        let uninstall = uninstall_subplugin(&game, "IMExt", false).expect("uninstall");
+        let uninstall = uninstall_subplugin(&game, "IMExt", false, false).expect("uninstall");
         assert_file(&game.join(target), USER_CONFIG);
         assert!(uninstall.game_files.iter().any(|outcome| {
             matches!(outcome, GameFileOutcome::Restored { target: restored, .. } if restored == target)
@@ -5074,8 +5454,10 @@ mod tests {
 
         let report = install_and_enable_subplugin(&game, &path).expect("install and enable");
         assert_eq!(report.install.status, PluginStatus::Installed);
-        assert_eq!(report.enable.status, PluginStatus::Enabled);
-        assert_eq!(report.enable.enabled, vec!["UTF8Ext".to_string()]);
+        assert!(report.enable_error.is_none());
+        let enable = report.enable.expect("enable step");
+        assert_eq!(enable.status, PluginStatus::Enabled);
+        assert_eq!(enable.enabled, vec!["UTF8Ext".to_string()]);
         assert_eq!(
             read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
             vec!["UTF8Ext".to_string()]
@@ -5083,8 +5465,10 @@ mod tests {
         assert_file(&plugin_dir(&game, "UTF8Ext").join("UTF8Ext.dll"), DLL);
     }
 
+    // TC-IE-002: "install and enable" enables the installed dependency chain
+    // first, so a disabled dependency no longer blocks the enable step.
     #[test]
-    fn rext_installer_enable_failure_keeps_installed_files() {
+    fn rext_installer_install_and_enable_cascades_disabled_dependency() {
         let (dir, game) = game_sandbox();
         install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
         install_fixture_plugin(&game, "UTF8Ext", "1.2.2", &[]);
@@ -5093,23 +5477,151 @@ mod tests {
             .config("imext_config.yaml", CONFIG);
         let path = package_path(dir.path(), &spec);
 
-        let error = install_and_enable_subplugin(&game, &path).expect_err("enable blocked");
-        assert_eq!(error.code(), "installer.dependency_not_enabled");
-        assert_eq!(error.spec_ref(), "§9.9");
+        let report = install_and_enable_subplugin(&game, &path).expect("install and enable");
+        assert!(report.enable_error.is_none());
+        let enable = report.enable.expect("enable step");
+        assert_eq!(enable.name, "IMExt");
+        assert_eq!(enable.status, PluginStatus::Enabled);
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            vec!["UTF8Ext".to_string(), "IMExt".to_string()],
+            "the dependency loads before its dependent"
+        );
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(
+            view.plugin("UTF8Ext").expect("UTF8Ext").status,
+            PluginStatus::Enabled
+        );
+        assert_eq!(
+            view.plugin("IMExt").expect("IMExt").status,
+            PluginStatus::Enabled
+        );
+    }
+
+    // TC-IE-003: a dependency chain that cannot be enabled is reported as a
+    // partial success: the install stays, the target stays disabled.
+    #[test]
+    fn rext_installer_install_and_enable_reports_broken_dependency_partially() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "Base", "1.2.2", &[]);
+        install_fixture_plugin(
+            &game,
+            "Mid",
+            "1.2.2",
+            &[("Base".to_string(), ">=1.2.2".to_string())],
+        );
+        fs::remove_file(plugin_dir(&game, "Base").join("Base.dll")).expect("break Base");
+        let spec = PackageSpec::plugin("Top", "1.2.2")
+            .dependency("Mid", ">=1.2.2")
+            .config("top_config.yaml", CONFIG);
+        let path = package_path(dir.path(), &spec);
+
+        let report = install_and_enable_subplugin(&game, &path).expect("install succeeds");
+        assert_eq!(report.install.status, PluginStatus::Installed);
+        assert!(report.enable.is_none(), "the target must not be enabled");
+        let error = report.enable_error.expect("structured enable failure");
+        assert_eq!(error.code(), "installer.dependency_unreadable");
+        assert_eq!(error.spec_ref(), "§9.8");
+        let InstallerError::DependencyUnreadable {
+            plugin, dependency, ..
+        } = &error
+        else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(plugin, "Mid");
+        assert_eq!(dependency, "Base");
 
         // The install transaction committed before the enable step; only the
         // enable step failed, so the files stay installed.
-        assert_file(&plugin_dir(&game, "IMExt").join("IMExt.dll"), DLL);
-        assert_file(
-            &config_dir(&game, "IMExt").join("imext_config.yaml"),
-            CONFIG,
-        );
-        assert_absent(&game.join(PLUGINS_YAML_REL));
+        assert_file(&plugin_dir(&game, "Top").join("Top.dll"), DLL);
+        assert_file(&config_dir(&game, "Top").join("top_config.yaml"), CONFIG);
         let view = read_installed_view(&game).expect("view");
         assert_eq!(
-            view.plugin("IMExt").expect("IMExt").status,
+            view.plugin("Top").expect("Top").status,
             PluginStatus::Installed
         );
+        assert!(!view.enabled.iter().any(|name| names_conflict(name, "Top")));
+    }
+
+    // TC-IE-004 (CP-A-21): a three-level chain is enabled dependency-first.
+    #[test]
+    fn rext_installer_install_and_enable_cascades_three_level_chain() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "Gamma",
+            "1.0.0",
+            &[("Beta".to_string(), ">=1.0.0".to_string())],
+        );
+        let spec = PackageSpec::plugin("Gamma", "1.0.0").dependency("Beta", ">=1.0.0");
+        let path = package_path(dir.path(), &spec);
+
+        let report = install_and_enable_subplugin(&game, &path).expect("install and enable");
+        assert!(report.enable_error.is_none());
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            vec!["Alpha".to_string(), "Beta".to_string(), "Gamma".to_string()]
+        );
+    }
+
+    // TC-IE-005 (CP-A-22): a diamond chain ends in a valid topological order
+    // (Alpha first, Delta last, every dependency before its dependent).
+    #[test]
+    fn rext_installer_install_and_enable_cascades_diamond_chain() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Beta",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "Gamma",
+            "1.0.0",
+            &[("Alpha".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "Delta",
+            "1.0.0",
+            &[
+                ("Beta".to_string(), ">=1.0.0".to_string()),
+                ("Gamma".to_string(), ">=1.0.0".to_string()),
+            ],
+        );
+        let spec = PackageSpec::plugin("Delta", "1.0.0")
+            .dependency("Beta", ">=1.0.0")
+            .dependency("Gamma", ">=1.0.0");
+        let path = package_path(dir.path(), &spec);
+
+        let report = install_and_enable_subplugin(&game, &path).expect("install and enable");
+        assert!(report.enable_error.is_none());
+        let enabled = read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml");
+        assert_eq!(enabled.len(), 4, "all four plugins enabled: {enabled:?}");
+        assert_eq!(enabled.first().map(String::as_str), Some("Alpha"));
+        assert_eq!(enabled.last().map(String::as_str), Some("Delta"));
+        let position = |name: &str| {
+            enabled
+                .iter()
+                .position(|entry| entry == name)
+                .unwrap_or_else(|| panic!("{name} missing from {enabled:?}"))
+        };
+        assert!(position("Alpha") < position("Beta"));
+        assert!(position("Alpha") < position("Gamma"));
+        assert!(position("Beta") < position("Delta"));
+        assert!(position("Gamma") < position("Delta"));
     }
 
     #[test]
@@ -5651,22 +6163,14 @@ mod tests {
         assert_eq!(core_view.status, CoreStatus::Active);
         assert_eq!(view.enabled.len(), 3, "shipped plugins.yaml enabled list");
 
-        // Core disable requires all sub-plugins disabled first; dependents
-        // must go before their dependencies (UTF8Ext is disabled last).
-        let mut remaining = view.enabled.clone();
-        while !remaining.is_empty() {
-            let mut progressed = false;
-            remaining.retain(|name| match disable_subplugin(&game, name, false) {
-                Ok(_) => {
-                    progressed = true;
-                    false
-                }
-                Err(InstallerError::RequiredByEnabled { .. }) => true,
-                Err(error) => panic!("disable {name}: {error}"),
-            });
-            assert!(progressed, "dependency cycle among enabled plugins");
-        }
+        // The disable cascades the enabled sub-plugins, dependents first.
         disable_rext_core(&game).expect("core disable");
+        assert!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL))
+                .expect("plugins.yaml")
+                .is_empty(),
+            "the core disable cascades every enabled sub-plugin"
+        );
         assert_eq!(
             sha_hex(&fs::read(game.join(GAME_EXE_REL)).expect("restored exe")),
             shipped_sha,
@@ -6106,9 +6610,10 @@ mod tests {
         );
     }
 
-    // TC-DC-002 / TC-UC-002: enabled sub-plugins block core disable/uninstall.
+    // TC-DC-002 / TC-UC-002: core uninstall still requires disabled
+    // sub-plugins; core disable cascades them instead of erroring.
     #[test]
-    fn rext_core_disable_uninstall_reject_enabled_subplugins() {
+    fn rext_core_disable_cascades_subplugins_and_uninstall_still_requires_disabled() {
         let (dir, game, _original, original_sha) = game_with_original_exe();
         install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
         write_plugins_yaml(&game.join(PLUGINS_YAML_REL), &["Alpha".to_string()])
@@ -6116,22 +6621,95 @@ mod tests {
         install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
         let managed_before = fs::read(game.join(GAME_EXE_REL)).expect("managed exe");
 
-        let error = disable_rext_core(&game).expect_err("enabled sub-plugin blocks disable");
-        assert_eq!(error.code(), "installer.core_has_enabled_plugins");
-        assert_eq!(error.spec_ref(), "§9.5");
-        let InstallerError::CoreHasEnabledPlugins { plugins } = &error else {
-            panic!("unexpected error {error:?}");
-        };
-        assert_eq!(plugins, &vec!["Alpha".to_string()]);
-
+        // TC-UC-002: uninstall still refuses while a sub-plugin is enabled.
         let error =
             uninstall_rext_core(&game, true).expect_err("enabled sub-plugin blocks uninstall");
         assert_eq!(error.code(), "installer.core_uninstall_has_plugins");
         assert_eq!(error.spec_ref(), "§9.7");
-
         assert_file(&game.join(GAME_EXE_REL), &managed_before);
         assert!(game.join(CORE_REL).is_dir());
-        assert!(game.join(PLUGINS_YAML_REL).is_file());
+
+        // TC-DC-002: one disable action cascades the sub-plugins and the core.
+        let report = disable_rext_core(&game).expect("disable cascades");
+        assert_eq!(report.status, CoreStatus::Disabled);
+        assert!(report.changed);
+        assert!(read_plugins_yaml(&game.join(PLUGINS_YAML_REL))
+            .expect("plugins.yaml")
+            .is_empty());
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(
+            view.plugin("Alpha").expect("Alpha").status,
+            PluginStatus::Installed,
+            "the sub-plugin is disabled but kept"
+        );
+        assert_ne!(
+            fs::read(game.join(GAME_EXE_REL)).expect("restored exe"),
+            managed_before,
+            "the core disable still restores the pristine EXE"
+        );
+    }
+
+    // TC-DC-003: the cascade disables dependents before their dependencies, so
+    // disabling a dependency never stops at `installer.required_by_enabled`.
+    #[test]
+    fn rext_core_disable_cascades_dependency_chain() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_fixture_plugin(&game, "Base", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Top",
+            "1.0.0",
+            &[("Base".to_string(), ">=1.0.0".to_string())],
+        );
+        write_plugins_yaml(
+            &game.join(PLUGINS_YAML_REL),
+            &["Base".to_string(), "Top".to_string()],
+        )
+        .expect("plugins.yaml");
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+
+        let report = disable_rext_core(&game).expect("disable cascades the chain");
+        assert_eq!(report.status, CoreStatus::Disabled);
+        assert!(read_plugins_yaml(&game.join(PLUGINS_YAML_REL))
+            .expect("plugins.yaml")
+            .is_empty());
+        let view = read_installed_view(&game).expect("view");
+        for name in ["Base", "Top"] {
+            assert_eq!(
+                view.plugin(name).expect(name).status,
+                PluginStatus::Installed,
+                "{name} must be disabled but kept"
+            );
+        }
+    }
+
+    // TC-DC-004 (CP-A-18): a second disable is a no-op even though the first
+    // one disabled sub-plugins on its way.
+    #[test]
+    fn rext_core_disable_is_idempotent_after_plugin_cascade() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        write_plugins_yaml(&game.join(PLUGINS_YAML_REL), &["Alpha".to_string()])
+            .expect("plugins.yaml");
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+
+        let first = disable_rext_core(&game).expect("first disable");
+        assert!(first.changed);
+
+        let second = disable_rext_core(&game).expect("second disable");
+        assert!(!second.changed, "the core already is in the disabled state");
+        assert!(read_plugins_yaml(&game.join(PLUGINS_YAML_REL))
+            .expect("plugins.yaml")
+            .is_empty());
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(
+            view.plugin("Alpha").expect("Alpha").status,
+            PluginStatus::Installed
+        );
+        assert_eq!(
+            view.core.map(|core| core.status),
+            Some(CoreStatus::Disabled)
+        );
     }
 
     // TC-EC-002: incomplete core files block enable/disable (spec §9.1).
@@ -6236,7 +6814,7 @@ mod tests {
         // TC-GF-004 setup: delete one target after install.
         fs::remove_file(game.join(deleted)).expect("delete game file");
 
-        let report = uninstall_subplugin(&game, "IMExt", false).expect("uninstall");
+        let report = uninstall_subplugin(&game, "IMExt", false, false).expect("uninstall");
 
         // TC-GF-002: unchanged → original restored; install-created → removed.
         assert_file(&game.join(keep), USER_CONFIG);
@@ -6295,7 +6873,7 @@ mod tests {
         install_subplugin(&game, &package_path(dir.path(), &spec)).expect("install");
         fs::remove_file(game.join(deleted)).expect("delete game file");
 
-        let report = uninstall_subplugin(&game, "IMExt", false).expect("uninstall");
+        let report = uninstall_subplugin(&game, "IMExt", false, false).expect("uninstall");
         assert!(matches!(
             report.game_files.first(),
             Some(GameFileOutcome::Missing { .. })
