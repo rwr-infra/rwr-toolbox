@@ -16,7 +16,12 @@ import {
 import { DirectoryService } from './services/directory.service';
 import { SteamLaunchService } from './services/steam-launch.service';
 import { ThemeService } from '../../shared/services/theme.service';
-import { SettingsService } from '../../core/services/settings.service';
+import {
+    normalizeRextBackupLimit,
+    REXT_BACKUP_LIMIT_MAX,
+    REXT_BACKUP_LIMIT_MIN,
+    SettingsService,
+} from '../../core/services/settings.service';
 import { DatePipe } from '@angular/common';
 import {
     PageHeaderComponent,
@@ -45,6 +50,9 @@ export class SettingsComponent implements OnInit {
     private directoryService = inject(DirectoryService);
     private themeService = inject(ThemeService);
     private settingsService = inject(SettingsService);
+    /** Input bounds, kept in one place with the service constants. */
+    protected readonly rextBackupLimitMin = REXT_BACKUP_LIMIT_MIN;
+    protected readonly rextBackupLimitMax = REXT_BACKUP_LIMIT_MAX;
     private steamLaunchService = inject(SteamLaunchService);
     private datePipe = inject(DatePipe);
 
@@ -59,6 +67,9 @@ export class SettingsComponent implements OnInit {
         this.settingsService.gameInstallDirectoryValidation;
     readonly rextWorkshopDirectorySig = computed(
         () => this.settingsService.settings().rextWorkshopDirectory,
+    );
+    readonly rextBackupLimitSig = computed(
+        () => this.settingsService.settings().rextBackupLimit,
     );
 
     /** Available locales */
@@ -247,6 +258,22 @@ export class SettingsComponent implements OnInit {
 
     async onClearRextWorkshopDirectory(): Promise<void> {
         await this.settingsService.setRextWorkshopDirectory(null);
+    }
+
+    /**
+     * Persist the REXT transaction backup retention limit.
+     *
+     * An empty or non-numeric input falls back to the default and an
+     * out-of-range number is clamped; the input is rewritten immediately so
+     * the field never keeps text the store rejected.
+     */
+    async onRextBackupLimitChange(event: Event): Promise<void> {
+        const target = event.target as HTMLInputElement;
+        const next = normalizeRextBackupLimit(
+            Number.parseInt(target.value, 10),
+        );
+        target.value = String(next);
+        await this.settingsService.setRextBackupLimit(next);
     }
 
     /**

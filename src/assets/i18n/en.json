@@ -214,6 +214,8 @@
             "clearDirectory": "Clear",
             "selectDirectoryTitle": "Select REXT Workshop Directory"
         },
+        "rextBackupLimit": "REXT backup retention (transactions)",
+        "rextBackupLimitHint": "Old transaction backup folders beyond this count are deleted after each operation. backups/original is never removed.",
         "gameLog": {
             "title": "Game Log",
             "description": "Open the location of rwr_game.log (Running with rifles) in your file manager",

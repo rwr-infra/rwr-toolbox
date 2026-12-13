@@ -273,6 +273,24 @@ export class RextService {
     }
 
     /**
+     * Keep only the newest `limit` transaction backup directories (TASK #2).
+     *
+     * Fire-and-forget: retention is best-effort, so a failed prune never
+     * raises the page-level error banner and callers do not await it.
+     */
+    pruneBackups(limit: number): void {
+        const gameDir = this.getGameDir();
+        if (!gameDir) {
+            return;
+        }
+        void invoke<unknown>('rext_prune_backups', { gameDir, limit }).catch(
+            () => {
+                // Retention never blocks or fails the mutation that ran.
+            },
+        );
+    }
+
+    /**
      * Manifest `preview` image of one package as a data URL (spec §3.2).
      *
      * Thumbnails are decorative: failures resolve to `null` instead of raising

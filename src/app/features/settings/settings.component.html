@@ -507,6 +507,28 @@
                 </p>
             </div>
 
+            <!-- REXT transaction backup retention -->
+            <div class="mt-4 flex flex-wrap justify-between items-start gap-4">
+                <div class="min-w-0 flex-1">
+                    <app-section-title
+                        labelKey="settings.rextBackupLimit"
+                    ></app-section-title>
+                    <p class="text-xs text-base-content/70 mt-1">
+                        {{ t('settings.rextBackupLimitHint') }}
+                    </p>
+                </div>
+
+                <input
+                    type="number"
+                    class="input input-sm w-24"
+                    [min]="rextBackupLimitMin"
+                    [max]="rextBackupLimitMax"
+                    step="1"
+                    [value]="rextBackupLimitSig()"
+                    (change)="onRextBackupLimitChange($event)"
+                />
+            </div>
+
             <div class="divider my-4"></div>
 
             <div class="flex justify-between items-center mb-4">

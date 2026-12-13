@@ -26,6 +26,7 @@ import {
     RextProgressStep,
     RextUninstallReportView,
 } from '../../shared/models/rext.models';
+import { SettingsService } from '../../core/services/settings.service';
 import { RextPreviewComponent } from './rext-preview.component';
 import { RextService } from './services/rext.service';
 
@@ -59,12 +60,18 @@ const PROGRESS_LABELS: Record<RextProgressStep, string> = {
 export class RextComponent implements OnInit {
     private rextService = inject(RextService);
     private translocoService = inject(TranslocoService);
+    private settingsService = inject(SettingsService);
 
     readonly scan = this.rextService.scanSig;
     readonly loading = this.rextService.loadingSig;
     readonly error = this.rextService.errorSig;
     readonly gameDir = this.rextService.gameDirSig;
     readonly workshopDir = this.rextService.workshopDirSig;
+
+    /** Transaction backups kept after each successful mutation (TASK #2). */
+    readonly backupLimit = computed(
+        () => this.settingsService.settings().rextBackupLimit,
+    );
 
     /** Step the running mutation is on, or `null` when idle (#4 / #9). */
     readonly progressStep = this.rextService.progressStepSig;
@@ -138,6 +145,10 @@ export class RextComponent implements OnInit {
      * marked as finished by the mutation teardown.
      */
     private refreshAfterMutation(): void {
+        // A committed mutation may have written a transaction backup: enforce
+        // the retention limit once per operation (TASK #2). The prune is
+        // best-effort and never blocks the refresh below.
+        this.rextService.pruneBackups(this.backupLimit());
         queueMicrotask(() => this.refresh());
     }
 

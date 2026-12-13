@@ -13,13 +13,13 @@
 //! keeps its `code`, `specRef` and a human readable `message` instead of being
 //! flattened into a string.
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -2055,6 +2055,135 @@ pub fn rext_open_backups(app: AppHandle, game_dir: String) -> Result<(), Seriali
         })
 }
 
+/// Result of one backup retention pass (TASK #2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PruneReport {
+    /// Transaction backup directories removed by this pass (full paths).
+    pub pruned: Vec<String>,
+    /// Transaction backup directories that could not be removed. The pass
+    /// keeps going and reports them instead of failing the command.
+    pub failed: Vec<String>,
+    /// Transaction backup directories left under the backups root.
+    pub remaining: usize,
+}
+
+/// Directories under the backups root that are not transactions and must
+/// never be pruned: `original/` holds the pristine EXE baseline (spec §8.5
+/// step 3) and `game-files/` holds the overwritten game-file backups an
+/// uninstall restores (spec §9.12 step 3). Compared case-insensitively because
+/// Windows paths are.
+const PROTECTED_BACKUP_DIRS: [&str; 2] = ["original", "game-files"];
+
+/// Smallest retention limit a prune honors.
+///
+/// The settings UI enforces 5, but the command is a separate entry point: a
+/// limit below 1 would otherwise delete every transaction backup, including
+/// the one just written by the mutation that triggered the pass.
+const BACKUP_LIMIT_FLOOR: u32 = 1;
+
+/// Gather the transaction backup directories of one backups root.
+///
+/// Every immediate subdirectory except [`PROTECTED_BACKUP_DIRS`] is a
+/// candidate. An entry whose metadata cannot be read is skipped: without a
+/// modification time it cannot be ordered, and deleting it blind could discard
+/// the newest backup.
+fn collect_backup_candidates(backups: &Path) -> Vec<(PathBuf, SystemTime)> {
+    let entries = match fs::read_dir(backups) {
+        Ok(entries) => entries,
+        // Callers check `is_dir`; a racing removal just leaves nothing to do.
+        Err(_) => return Vec::new(),
+    };
+    let mut candidates = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if PROTECTED_BACKUP_DIRS
+            .iter()
+            .any(|protected| name.eq_ignore_ascii_case(protected))
+        {
+            continue;
+        }
+        let path = entry.path();
+        // `symlink_metadata` never follows a link: a symlinked directory is
+        // not a transaction backup and must not be deleted through.
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(_) => continue,
+        };
+        if !metadata.is_dir() {
+            continue;
+        }
+        if let Ok(modified) = metadata.modified() {
+            candidates.push((path, modified));
+        }
+    }
+    candidates
+}
+
+/// Remove the oldest `candidates` so at most `limit` remain.
+///
+/// Directory modification time is the only usable recency signal: transaction
+/// ids embed a random hash and do not sort chronologically. Ties break on the
+/// path so a pass is repeatable. A failed removal does not abort the pass; the
+/// path is collected in the second list instead and still counts as remaining.
+fn prune_oldest(candidates: &[(PathBuf, SystemTime)], limit: usize) -> (Vec<String>, Vec<String>) {
+    let mut ordered: Vec<&(PathBuf, SystemTime)> = candidates.iter().collect();
+    ordered.sort_by(|(first_path, first_time), (second_path, second_time)| {
+        first_time
+            .cmp(second_time)
+            .then_with(|| first_path.cmp(second_path))
+    });
+
+    let excess = ordered.len().saturating_sub(limit);
+    let mut pruned = Vec::new();
+    let mut failed = Vec::new();
+    for (path, _) in ordered.into_iter().take(excess) {
+        match fs::remove_dir_all(path) {
+            Ok(()) => pruned.push(path.display().to_string()),
+            Err(_) => failed.push(path.display().to_string()),
+        }
+    }
+    (pruned, failed)
+}
+
+/// Enforce the transaction backup retention limit of one game directory
+/// (TASK #2).
+///
+/// Unlike [`backups_dir`], a missing backups root is not an error: it is
+/// created by the first mutation, so an unconfigured directory simply has
+/// nothing to prune.
+fn prune_backups(game_dir: &str, limit: u32) -> Result<PruneReport, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(game_dir), "state.game_dir_missing")?;
+    let backups = game_dir.join(BACKUPS_REL);
+    if !backups.is_dir() {
+        return Ok(PruneReport {
+            pruned: Vec::new(),
+            failed: Vec::new(),
+            remaining: 0,
+        });
+    }
+
+    let candidates = collect_backup_candidates(&backups);
+    let effective_limit = usize::try_from(limit.max(BACKUP_LIMIT_FLOOR)).unwrap_or(usize::MAX);
+    let (pruned, failed) = prune_oldest(&candidates, effective_limit);
+    Ok(PruneReport {
+        remaining: candidates.len() - pruned.len(),
+        pruned,
+        failed,
+    })
+}
+
+/// Prune old transaction backup directories (TASK #2).
+///
+/// Runs after a mutation commits and is best-effort: per-directory failures
+/// are reported in [`PruneReport::failed`] instead of failing the command, and
+/// a limit below 1 is clamped to 1 so retention can never wipe every backup.
+#[tauri::command]
+pub fn rext_prune_backups(game_dir: String, limit: u32) -> Result<PruneReport, SerializedError> {
+    prune_backups(&game_dir, limit)
+}
+
 /// Install one `.rextpkg` sub-plugin, optionally enabling it after the install
 /// transaction committed (spec §9.8).
 #[tauri::command]
@@ -3471,6 +3600,153 @@ mod tests {
             mixed,
             "components must be preserved"
         );
+    }
+
+    /// Retention keeps `limit` candidates and removes the oldest first. The
+    /// list is ordered by the supplied modification times, not by directory
+    /// name (transaction ids are not sortable), and only `excess` entries are
+    /// touched (TASK #2).
+    #[test]
+    fn prune_oldest_removes_oldest_candidates_and_respects_limit() {
+        let dir = sandbox();
+        let oldest = dir.path().join("oldest");
+        let middle = dir.path().join("middle");
+        let newest = dir.path().join("newest");
+        for path in [&oldest, &middle, &newest] {
+            fs::create_dir_all(path).expect("candidate dir");
+            write(&path.join("payload.bin"), b"backup");
+        }
+        let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        let candidates = vec![
+            (newest.clone(), base + Duration::from_secs(20)),
+            (oldest.clone(), base),
+            (middle.clone(), base + Duration::from_secs(10)),
+        ];
+
+        let (pruned, failed) = prune_oldest(&candidates, 2);
+
+        assert!(failed.is_empty(), "unexpected failures: {failed:?}");
+        assert_eq!(pruned, vec![oldest.display().to_string()]);
+        assert!(!oldest.exists(), "the oldest backup must be removed");
+        assert!(middle.exists(), "the remaining limit must be honored");
+        assert!(newest.exists(), "the newest backup must survive");
+    }
+
+    /// A candidate that cannot be deleted is reported and skipped; the pass
+    /// still prunes the rest instead of failing as a whole (TASK #2).
+    #[test]
+    fn prune_oldest_skips_failed_removals_and_continues() {
+        let dir = sandbox();
+        let missing = dir.path().join("missing");
+        let old = dir.path().join("old");
+        let new = dir.path().join("new");
+        fs::create_dir_all(&old).expect("old dir");
+        fs::create_dir_all(&new).expect("new dir");
+        let base = SystemTime::UNIX_EPOCH + Duration::from_secs(5_000);
+        let candidates = vec![
+            (missing.clone(), base),
+            (old.clone(), base + Duration::from_secs(1)),
+            (new.clone(), base + Duration::from_secs(2)),
+        ];
+
+        let (pruned, failed) = prune_oldest(&candidates, 1);
+
+        assert_eq!(failed, vec![missing.display().to_string()]);
+        assert_eq!(pruned, vec![old.display().to_string()]);
+        assert!(!old.exists(), "the next oldest must still be pruned");
+        assert!(new.exists(), "the newest backup must survive");
+    }
+
+    /// `backups/original/` (pristine EXE baseline) and `backups/game-files/`
+    /// (overwritten game files restored on uninstall) are never transaction
+    /// candidates, and the name match is case-insensitive (TASK #2).
+    #[test]
+    fn prune_backups_excludes_protected_directories() {
+        let (_dir, game) = game_sandbox();
+        let backups = game.join(BACKUPS_REL);
+        for name in ["tx-a", "tx-b", "tx-c"] {
+            fs::create_dir_all(backups.join(name)).expect("transaction dir");
+        }
+        fs::create_dir_all(backups.join("Original")).expect("original dir");
+        fs::create_dir_all(backups.join("game-files")).expect("game files dir");
+
+        let report = prune_backups(&game.to_string_lossy(), 1).expect("prune report");
+
+        assert!(report.failed.is_empty(), "unexpected failures: {report:?}");
+        assert_eq!(report.pruned.len(), 2, "only the excess must be pruned");
+        assert_eq!(report.remaining, 1);
+        assert!(
+            backups.join("Original").is_dir(),
+            "the original baseline must never be pruned"
+        );
+        assert!(
+            backups.join("game-files").is_dir(),
+            "persistent game-file backups must never be pruned"
+        );
+        assert_eq!(
+            fs::read_dir(&backups).expect("backups dir").count(),
+            3,
+            "one transaction dir plus the two protected dirs must remain"
+        );
+    }
+
+    /// A limit below 1 is clamped to 1: a misconfigured value must never wipe
+    /// every transaction backup, including the one just written (TASK #2).
+    #[test]
+    fn prune_backups_clamps_zero_limit_to_one() {
+        let (_dir, game) = game_sandbox();
+        let backups = game.join(BACKUPS_REL);
+        for name in ["tx-a", "tx-b", "tx-c"] {
+            fs::create_dir_all(backups.join(name)).expect("transaction dir");
+        }
+
+        let report = prune_backups(&game.to_string_lossy(), 0).expect("prune report");
+
+        assert!(report.failed.is_empty(), "unexpected failures: {report:?}");
+        assert_eq!(report.pruned.len(), 2, "limit 0 must behave like limit 1");
+        assert_eq!(report.remaining, 1);
+        assert_eq!(
+            fs::read_dir(&backups).expect("backups dir").count(),
+            1,
+            "exactly one transaction dir must remain"
+        );
+    }
+
+    /// A game directory that never ran a mutation has no backups root; the
+    /// prune is a no-op instead of an error (TASK #2).
+    #[test]
+    fn prune_backups_reports_zero_when_backups_missing() {
+        let (_dir, game) = game_sandbox();
+
+        let report = prune_backups(&game.to_string_lossy(), 20).expect("zero report");
+        assert_eq!(
+            report,
+            PruneReport {
+                pruned: Vec::new(),
+                failed: Vec::new(),
+                remaining: 0,
+            }
+        );
+    }
+
+    /// The public Tauri command returns the same zero report through the
+    /// serialization boundary (TASK #2).
+    #[test]
+    fn rext_prune_backups_reports_zero_when_backups_missing() {
+        let (_dir, game) = game_sandbox();
+
+        let report =
+            rext_prune_backups(game.to_string_lossy().to_string(), 20).expect("zero report");
+
+        assert_eq!(
+            report,
+            PruneReport {
+                pruned: Vec::new(),
+                failed: Vec::new(),
+                remaining: 0,
+            }
+        );
+        assert!(!game.join(BACKUPS_REL).exists());
     }
 
     /// Preview extraction from an in-memory archive: the manifest `preview`

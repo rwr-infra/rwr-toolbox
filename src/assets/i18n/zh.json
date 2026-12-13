@@ -214,6 +214,8 @@
             "clearDirectory": "清除",
             "selectDirectoryTitle": "选择 REXT Workshop 目录"
         },
+        "rextBackupLimit": "REXT 备份保留数量",
+        "rextBackupLimitHint": "超过该数量的旧事务备份目录会在每次操作后删除；backups/original 永不清理。",
         "gameLog": {
             "title": "游戏日志",
             "description": "在文件管理器中打开 rwr_game.log（Running with rifles）所在位置",

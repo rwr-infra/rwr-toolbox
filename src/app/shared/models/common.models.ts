@@ -45,6 +45,9 @@ export interface AppSettings {
     /** Optional Workshop directory the REXT scan reads `.rextpkg` files from. */
     rextWorkshopDirectory: string | null;
 
+    /** Transaction backup directories kept by the REXT manager. */
+    rextBackupLimit: number;
+
     /** Steam launch: boolean flags (known + custom). */
     steamLaunchBoolParams: Record<string, boolean>;
 
