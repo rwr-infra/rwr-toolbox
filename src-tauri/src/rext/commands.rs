@@ -1087,10 +1087,17 @@ impl From<UninstallReport> for UninstallReportView {
     }
 }
 
-/// Hard deadline for the game process probe (spec §9.2 step 7). A probe that
-/// does not finish in time is fail-closed: the mutation command is blocked.
+/// Per-attempt deadline for the `tasklist` game process probe (spec §9.2
+/// step 7); a probe that does not finish in time is fail-closed, blocking
+/// the mutation command. Real machines under load (antivirus scans, spinning
+/// disks) regularly exceed a 3 s budget, which turned every mutating command
+/// into `rext.game_check_failed`; 8 s plus a second attempt keeps the
+/// fail-closed contract usable.
 #[cfg(not(test))]
-const GAME_CHECK_TIMEOUT: Duration = Duration::from_secs(3);
+const GAME_CHECK_TIMEOUT: Duration = Duration::from_secs(8);
+/// Detection attempts before the fail-closed error is surfaced.
+#[cfg(not(test))]
+const GAME_CHECK_ATTEMPTS: usize = 2;
 /// Poll interval for `Child::try_wait`.
 const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
@@ -1132,19 +1139,27 @@ fn detect_game_running() -> Result<bool, SerializedError> {
             ),
         ));
     }
-    let mut command = Command::new("tasklist");
-    command.args(["/FI", "IMAGENAME eq rwr_game.exe", "/FO", "CSV", "/NH"]);
-    let output = run_process_with_timeout(&mut command, GAME_CHECK_TIMEOUT)?;
-    if !output.status.success() {
-        return Err(game_check_failed(format!(
-            "tasklist exited with {}: {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+    let mut last_error = None;
+    for _ in 0..GAME_CHECK_ATTEMPTS {
+        let mut command = Command::new("tasklist");
+        command.args(["/FI", "IMAGENAME eq rwr_game.exe", "/FO", "CSV", "/NH"]);
+        match run_process_with_timeout(&mut command, GAME_CHECK_TIMEOUT) {
+            Ok(output) if output.status.success() => {
+                return Ok(tasklist_reports_game(&String::from_utf8_lossy(
+                    &output.stdout,
+                )));
+            }
+            Ok(output) => {
+                last_error = Some(game_check_failed(format!(
+                    "tasklist exited with {}: {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim()
+                )));
+            }
+            Err(error) => last_error = Some(error),
+        }
     }
-    Ok(tasklist_reports_game(&String::from_utf8_lossy(
-        &output.stdout,
-    )))
+    Err(last_error.expect("at least one detection attempt"))
 }
 
 /// Run one process with a hard deadline.

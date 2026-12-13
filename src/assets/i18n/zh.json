@@ -439,6 +439,7 @@
             "compat": "兼容基线 {{ version }}",
             "notInstalled": "RExtCore 未安装",
             "notInstalledDesc": "在该游戏目录安装 RExtCore 之前，子插件无法运行。",
+            "disabledHint": "启用状态由游戏主程序是否带有 RExtCore 补丁决定（规范 §9.5）——ogre_init.cfg 只有补丁后的主程序才会读取。点击“启用”可为当前主程序打补丁。",
             "uninstallTitle": "卸载 RExtCore",
             "uninstallConfirm": "确定卸载 \"{{ name }}\"？游戏主程序将使用原版备份还原，配置默认保留。"
         },

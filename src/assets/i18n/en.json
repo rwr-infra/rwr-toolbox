@@ -439,6 +439,7 @@
             "compat": "Compat baseline {{ version }}",
             "notInstalled": "RExtCore is not installed",
             "notInstalledDesc": "Sub-plugins cannot run until RExtCore is installed in this game directory.",
+            "disabledHint": "The enabled state is defined by whether the game executable carries the RExtCore patch (spec §9.5) — ogre_init.cfg is only read by the patched executable. Click Enable to patch the current executable.",
             "uninstallTitle": "Uninstall RExtCore",
             "uninstallConfirm": "Uninstall \"{{ name }}\"? The game executable is restored from the pristine backup. Configuration is kept by default."
         },
