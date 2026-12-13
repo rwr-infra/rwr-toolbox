@@ -1,7 +1,14 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import {
+    DestroyRef,
+    Injectable,
+    computed,
+    inject,
+    signal,
+} from '@angular/core';
 import { Observable, from, of } from 'rxjs';
 import { map, catchError, finalize, tap } from 'rxjs/operators';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import {
     RextCoreInstallReportView,
     RextCoreToggleReportView,
@@ -11,10 +18,15 @@ import {
     RextEnableReportView,
     RextError,
     RextInstallView,
+    RextProgressPayload,
+    RextProgressStep,
     RextScanView,
     RextUninstallReportView,
 } from '../../../shared/models/rext.models';
 import { SettingsService } from '../../../core/services/settings.service';
+
+/** Event a mutating RExt command emits with the step it is currently on. */
+const REXT_PROGRESS_EVENT = 'rext://progress';
 
 /**
  * Turn a rejected `invoke` reason into the structured RExt error shape.
@@ -65,14 +77,51 @@ function normalizeRextError(error: unknown): RextError {
 })
 export class RextService {
     private settingsService = inject(SettingsService);
+    private destroyRef = inject(DestroyRef);
 
     private loadingState = signal<boolean>(false);
     private errorState = signal<RextError | null>(null);
     private scanState = signal<RextScanView | null>(null);
+    private progressState = signal<RextProgressStep | null>(null);
 
     readonly loadingSig = this.loadingState.asReadonly();
     readonly errorSig = this.errorState.asReadonly();
     readonly scanSig = this.scanState.asReadonly();
+
+    /** Step the running mutation is on, or `null` when idle. */
+    readonly progressStepSig = this.progressState.asReadonly();
+
+    constructor() {
+        let unlisten: (() => void) | null = null;
+        let destroyed = false;
+
+        listen<RextProgressPayload>(REXT_PROGRESS_EVENT, (event) => {
+            // A step that lands after its command finished must not stick.
+            if (!this.loadingState()) {
+                return;
+            }
+            const step = event.payload?.step;
+            // Unknown step names are dropped instead of leaking into i18n.
+            this.progressState.set(
+                step === 'game-check' || step === 'mutating' ? step : null,
+            );
+        })
+            .then((stop) => {
+                if (destroyed) {
+                    stop();
+                    return;
+                }
+                unlisten = stop;
+            })
+            .catch(() => {
+                // No Tauri runtime (browser preview): no step to report.
+            });
+
+        this.destroyRef.onDestroy(() => {
+            destroyed = true;
+            unlisten?.();
+        });
+    }
 
     /** Configured game install directory, trimmed; `null` when unset. */
     readonly gameDirSig = computed(() =>
@@ -246,6 +295,7 @@ export class RextService {
 
         this.loadingState.set(true);
         this.errorState.set(null);
+        this.progressState.set(null);
 
         return from(invoke<T>(command, { ...args, gameDir })).pipe(
             catchError((error: unknown) => {
@@ -254,6 +304,7 @@ export class RextService {
             }),
             finalize(() => {
                 this.loadingState.set(false);
+                this.progressState.set(null);
             }),
         );
     }

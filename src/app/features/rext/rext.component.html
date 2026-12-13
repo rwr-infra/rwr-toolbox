@@ -5,6 +5,15 @@
         descriptionKey="rext.description"
     >
         <div actions class="flex flex-wrap items-center gap-2">
+            @if (progressLabelKey(); as progressKey) {
+                <span
+                    class="flex items-center gap-2 text-xs text-base-content/70"
+                    role="status"
+                >
+                    <span class="loading loading-spinner loading-xs"></span>
+                    {{ t(progressKey) }}
+                </span>
+            }
             <button
                 class="btn btn-ghost btn-sm"
                 (click)="refresh()"

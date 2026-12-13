@@ -423,6 +423,10 @@
         "install": "Install",
         "installAndEnable": "Install & enable",
         "loading": "Loading REXT state...",
+        "progress": {
+            "gameCheck": "Checking whether the game is running…",
+            "mutating": "Applying changes…"
+        },
         "openSettings": "Open Settings",
         "noGameDir": {
             "title": "Game directory not configured",

@@ -23,9 +23,16 @@ import {
     RextCoreUninstallReportView,
     RextError,
     RextPluginView,
+    RextProgressStep,
     RextUninstallReportView,
 } from '../../shared/models/rext.models';
 import { RextService } from './services/rext.service';
+
+/** i18n key of every backend progress step (`rext://progress`). */
+const PROGRESS_LABELS: Record<RextProgressStep, string> = {
+    'game-check': 'rext.progress.gameCheck',
+    mutating: 'rext.progress.mutating',
+};
 
 /**
  * REXT sub-plugin management page (spec §9.1 / §9.2 / §9.8–§9.12).
@@ -56,6 +63,15 @@ export class RextComponent implements OnInit {
     readonly error = this.rextService.errorSig;
     readonly gameDir = this.rextService.gameDirSig;
     readonly workshopDir = this.rextService.workshopDirSig;
+
+    /** Step the running mutation is on, or `null` when idle (#4 / #9). */
+    readonly progressStep = this.rextService.progressStepSig;
+
+    /** i18n key of the reported step, rendered next to the spinner. */
+    readonly progressLabelKey = computed(() => {
+        const step = this.progressStep();
+        return step ? PROGRESS_LABELS[step] : null;
+    });
 
     /** Uninstall confirmation modal target (`isCore` selects the core flow). */
     readonly uninstallTarget = signal<{ name: string; isCore: boolean } | null>(

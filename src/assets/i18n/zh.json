@@ -423,6 +423,10 @@
         "install": "安装",
         "installAndEnable": "装并启用",
         "loading": "正在读取 REXT 状态...",
+        "progress": {
+            "gameCheck": "正在检查游戏运行状态…",
+            "mutating": "正在执行操作…"
+        },
         "openSettings": "打开设置",
         "noGameDir": {
             "title": "未配置游戏目录",

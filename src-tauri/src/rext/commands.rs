@@ -15,16 +15,16 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(test)]
-use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use tauri::{AppHandle, Emitter};
 
 use super::compat::{is_core_compatible, CoreCompatError, StrictVersion};
 use super::installer::{
@@ -1117,6 +1117,20 @@ const GAME_CHECK_TIMEOUT: Duration = Duration::from_secs(8);
 const GAME_CHECK_ATTEMPTS: usize = 2;
 /// Poll interval for `Child::try_wait`.
 const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(20);
+/// How long one game-process probe result remains valid (feedback #9).
+///
+/// Every mutating command probes for `rwr_game.exe`; a real `tasklist` run
+/// costs 1–3 s (worst case 16 s with the retry), which made each action feel
+/// slow. A 3 s TTL collapses bursts (`reorder` then `enable` then `disable`,
+/// ...) into a single probe.
+#[cfg(not(test))]
+const GAME_PROBE_TTL: Duration = Duration::from_secs(3);
+
+/// Last real probe result and the instant it was taken.
+///
+/// Only [`probe_game_running_cached`] touches this at runtime; tests drive the
+/// same lookup/store helpers with an explicit clock instead of sleeping.
+static GAME_PROBE_CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
 
 /// Test override for the real process probe.
 #[cfg(test)]
@@ -1143,7 +1157,63 @@ fn detect_game_running() -> Result<bool, SerializedError> {
     Ok(TEST_GAME_RUNNING.load(Ordering::SeqCst))
 }
 
+/// Borrow the probe cache, recovering from a poisoned mutex.
+///
+/// The cache holds no invariant beyond "the last probe result", so a panic in
+/// an unrelated critical section must not take every mutating command down.
+fn game_probe_cache() -> MutexGuard<'static, Option<(Instant, bool)>> {
+    GAME_PROBE_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Return the cached probe result when it is younger than `ttl`.
+///
+/// `now` is a parameter so the TTL policy is testable without sleeping; an
+/// entry exactly `ttl` old is stale.
+fn probe_cache_lookup(now: Instant, ttl: Duration) -> Option<bool> {
+    let cached = *game_probe_cache();
+    cached
+        .filter(|(taken_at, _)| now.saturating_duration_since(*taken_at) < ttl)
+        .map(|(_, running)| running)
+}
+
+/// Store one probe result taken at `now`.
+fn probe_cache_store(now: Instant, running: bool) {
+    *game_probe_cache() = Some((now, running));
+}
+
+/// Probe the game process, reusing a result younger than `ttl`.
+///
+/// Both the clock and the probe are injected so the TTL policy can be
+/// exercised without a real `tasklist` run and without sleeping. A failed
+/// probe is never cached: a transient timeout must not be pinned for the whole
+/// TTL.
+fn probe_game_running_cached(
+    now: Instant,
+    ttl: Duration,
+    probe: impl FnOnce() -> Result<bool, SerializedError>,
+) -> Result<bool, SerializedError> {
+    if let Some(running) = probe_cache_lookup(now, ttl) {
+        return Ok(running);
+    }
+    let running = probe()?;
+    probe_cache_store(now, running);
+    Ok(running)
+}
+
 /// Whether `rwr_game.exe` is currently running (spec §9.2 step 7).
+///
+/// The result is cached for [`GAME_PROBE_TTL`], measured from the instant the
+/// probe starts, so a slow probe shortens the window (it only ever expires
+/// sooner, never later). A burst of mutating commands therefore triggers one
+/// `tasklist` probe instead of one per command (#9).
+///
+/// Race window: the game can start after a cached "not running" answer.
+/// Within that TTL window every write to `rwr_game.exe` fails on the OS file
+/// lock, so the install/uninstall transactions roll back; `plugins.yaml`
+/// writes in the same window are accepted, and because they commit inside the
+/// same transaction they are rolled back with it — no half-applied state.
 #[cfg(not(test))]
 fn detect_game_running() -> Result<bool, SerializedError> {
     if !platform_supports_game_process_detection(std::env::consts::OS) {
@@ -1156,6 +1226,12 @@ fn detect_game_running() -> Result<bool, SerializedError> {
             ),
         ));
     }
+    probe_game_running_cached(Instant::now(), GAME_PROBE_TTL, probe_game_running)
+}
+
+/// One fail-closed `tasklist` probe, retried once before surfacing the error.
+#[cfg(not(test))]
+fn probe_game_running() -> Result<bool, SerializedError> {
     let mut last_error = None;
     for _ in 0..GAME_CHECK_ATTEMPTS {
         let mut command = Command::new("tasklist");
@@ -1176,7 +1252,7 @@ fn detect_game_running() -> Result<bool, SerializedError> {
             Err(error) => last_error = Some(error),
         }
     }
-    Err(last_error.expect("at least one detection attempt"))
+    Err(last_error.unwrap_or_else(|| game_check_failed("game process probe did not run")))
 }
 
 /// Run one process with a hard deadline.
@@ -1707,16 +1783,62 @@ pub struct EnabledOrderView {
     pub enabled: Vec<String>,
 }
 
+/// Event a mutating command emits so the page can label the current step
+/// (feedback #4 / #9).
+const REXT_PROGRESS_EVENT: &str = "rext://progress";
+/// Step emitted before the game-process probe, the slow part of a mutation.
+const PROGRESS_GAME_CHECK: &str = "game-check";
+/// Step emitted once the probe cleared the mutation.
+const PROGRESS_MUTATING: &str = "mutating";
+
+/// Emit one `rext://progress` step to the page.
+///
+/// A dropped emit only costs the step label — the mutation itself is
+/// unaffected — so the send error is deliberately ignored.
+fn emit_progress(app: &AppHandle, step: &str) {
+    let _ = app.emit(REXT_PROGRESS_EVENT, json!({ "step": step }));
+}
+
+/// Progress sink of one command, derived from its [`AppHandle`].
+fn app_progress(app: &AppHandle) -> impl FnMut(&str) + '_ {
+    move |step| emit_progress(app, step)
+}
+
+/// Validate the game directory, report progress, probe the game process and
+/// hand the resolved directory plus the fail-closed probe result to `body`
+/// (spec §9.2 step 7).
+///
+/// Every mutating command runs through here, so the page always sees
+/// `game-check` while the probe runs and `mutating` once the transaction
+/// starts. Order matters: an unset or relative game directory is reported
+/// before the running lock.
+fn run_mutation<R>(
+    mut progress: impl FnMut(&str),
+    game_dir: &str,
+    body: impl FnOnce(&Path, bool) -> Result<R, SerializedError>,
+) -> Result<R, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(game_dir), "state.game_dir_missing")?;
+    progress(PROGRESS_GAME_CHECK);
+    let game_running = detect_game_running()?;
+    progress(PROGRESS_MUTATING);
+    body(&game_dir, game_running)
+}
+
 /// Reorder the enabled sub-plugins (spec §5.2).
+///
+/// `async` on purpose: a synchronous command runs inline on the IPC thread and
+/// would delay every `rext://progress` event until the probe returned, which is
+/// exactly the "page feels stuck" symptom (#4).
 #[tauri::command]
-pub fn rext_set_order(
+pub async fn rext_set_order(
+    app: AppHandle,
     game_dir: String,
     names: Vec<String>,
     force: bool,
 ) -> Result<EnabledOrderView, SerializedError> {
-    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
-    let game_running = detect_game_running()?;
-    set_plugins_order(&game_dir, &names, force, game_running)
+    run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
+        set_plugins_order(game_dir, &names, force, game_running)
+    })
 }
 
 /// Install core (spec §9.8); the caller supplies the game-running flag.
@@ -1880,14 +2002,15 @@ pub fn rext_scan(
 /// Install one `.rextpkg` sub-plugin, optionally enabling it after the install
 /// transaction committed (spec §9.8).
 #[tauri::command]
-pub fn rext_install(
+pub async fn rext_install(
+    app: AppHandle,
     game_dir: String,
     package_path: String,
     enable: bool,
 ) -> Result<InstallView, SerializedError> {
-    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
-    let game_running = detect_game_running()?;
-    install_rext(&game_dir, Path::new(&package_path), enable, game_running)
+    run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
+        install_rext(game_dir, Path::new(&package_path), enable, game_running)
+    })
 }
 
 /// Detect the manifest `kind` of one `.rextpkg` (spec §3) so the file dialog
@@ -1901,75 +2024,89 @@ pub fn rext_package_kind(package_path: String) -> Result<String, SerializedError
 
 /// Enable one installed sub-plugin (spec §9.9).
 #[tauri::command]
-pub fn rext_enable(game_dir: String, name: String) -> Result<EnableReportView, SerializedError> {
-    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
-    let game_running = detect_game_running()?;
-    enable_rext(&game_dir, &name, game_running)
+pub async fn rext_enable(
+    app: AppHandle,
+    game_dir: String,
+    name: String,
+) -> Result<EnableReportView, SerializedError> {
+    run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
+        enable_rext(game_dir, &name, game_running)
+    })
 }
 
 /// Disable one sub-plugin, optionally cascading to enabled dependents
 /// (spec §9.10).
 #[tauri::command]
-pub fn rext_disable(
+pub async fn rext_disable(
+    app: AppHandle,
     game_dir: String,
     name: String,
     cascade: bool,
 ) -> Result<DisableReportView, SerializedError> {
-    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
-    let game_running = detect_game_running()?;
-    disable_rext(&game_dir, &name, cascade, game_running)
+    run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
+        disable_rext(game_dir, &name, cascade, game_running)
+    })
 }
 
 /// Uninstall one sub-plugin, optionally removing its user configuration and
 /// cascading to enabled dependents (spec §9.12).
 #[tauri::command]
-pub fn rext_uninstall(
+pub async fn rext_uninstall(
+    app: AppHandle,
     game_dir: String,
     name: String,
     remove_config: bool,
     force: bool,
 ) -> Result<UninstallReportView, SerializedError> {
-    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
-    let game_running = detect_game_running()?;
-    uninstall_rext(&game_dir, &name, remove_config, force, game_running)
+    run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
+        uninstall_rext(game_dir, &name, remove_config, force, game_running)
+    })
 }
 
 /// Install RExtCore from a `kind: core` package (spec §9.4).
 #[tauri::command]
-pub fn rext_install_core(
+pub async fn rext_install_core(
+    app: AppHandle,
     game_dir: String,
     package_path: String,
 ) -> Result<CoreInstallView, SerializedError> {
-    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
-    let game_running = detect_game_running()?;
-    install_core_rext(&game_dir, Path::new(&package_path), game_running)
+    run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
+        install_core_rext(game_dir, Path::new(&package_path), game_running)
+    })
 }
 
 /// Enable RExtCore by re-applying the patch (spec §9.5).
 #[tauri::command]
-pub fn rext_enable_core(game_dir: String) -> Result<CoreToggleView, SerializedError> {
-    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
-    let game_running = detect_game_running()?;
-    enable_core_rext(&game_dir, game_running)
+pub async fn rext_enable_core(
+    app: AppHandle,
+    game_dir: String,
+) -> Result<CoreToggleView, SerializedError> {
+    run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
+        enable_core_rext(game_dir, game_running)
+    })
 }
 
 /// Disable RExtCore by restoring the pristine EXE (spec §9.5).
 #[tauri::command]
-pub fn rext_disable_core(game_dir: String) -> Result<CoreToggleView, SerializedError> {
-    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
-    let game_running = detect_game_running()?;
-    disable_core_rext(&game_dir, game_running)
+pub async fn rext_disable_core(
+    app: AppHandle,
+    game_dir: String,
+) -> Result<CoreToggleView, SerializedError> {
+    run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
+        disable_core_rext(game_dir, game_running)
+    })
 }
 
 /// Uninstall RExtCore, optionally removing user configuration (spec §9.7).
 #[tauri::command]
-pub fn rext_uninstall_core(
+pub async fn rext_uninstall_core(
+    app: AppHandle,
     game_dir: String,
     remove_config: bool,
 ) -> Result<CoreUninstallView, SerializedError> {
-    let game_dir = ensure_game_dir_configured(Path::new(&game_dir), "state.game_dir_missing")?;
-    let game_running = detect_game_running()?;
-    uninstall_core_rext(&game_dir, remove_config, game_running)
+    run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
+        uninstall_core_rext(game_dir, remove_config, game_running)
+    })
 }
 
 /// Serializable summary of a successful pack run (spec §9.14).
@@ -2412,6 +2549,18 @@ mod tests {
         fn drop(&mut self) {
             TEST_GAME_RUNNING.store(false, Ordering::SeqCst);
         }
+    }
+
+    /// Serializes tests that drive the shared [`GAME_PROBE_CACHE`].
+    static GAME_PROBE_CACHE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Run `body` against an empty probe cache.
+    fn with_empty_probe_cache<R>(body: impl FnOnce() -> R) -> R {
+        let _lock = GAME_PROBE_CACHE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *game_probe_cache() = None;
+        body()
     }
 
     fn assert_view_round_trip<T>(view: &T, keys: &[&str])
@@ -3531,14 +3680,136 @@ mod tests {
     }
 
     #[test]
-    fn rext_public_wrapper_enforces_game_running_lock() {
+    fn rext_probe_cache_reuses_a_result_inside_the_ttl() {
+        with_empty_probe_cache(|| {
+            let ttl = Duration::from_secs(3);
+            let start = Instant::now();
+            let mut probes = 0;
+
+            let first = probe_game_running_cached(start, ttl, || {
+                probes += 1;
+                Ok(false)
+            })
+            .expect("first probe");
+            assert!(!first);
+            assert_eq!(probes, 1);
+
+            let second = probe_game_running_cached(start + Duration::from_secs(2), ttl, || {
+                probes += 1;
+                Ok(true)
+            })
+            .expect("second call inside the TTL");
+
+            assert!(!second, "the cached answer must win inside the TTL");
+            assert_eq!(probes, 1, "the second call must not probe again");
+        });
+    }
+
+    #[test]
+    fn rext_probe_cache_reprobes_once_the_ttl_expired() {
+        with_empty_probe_cache(|| {
+            let ttl = Duration::from_secs(3);
+            let start = Instant::now();
+            let mut probes = 0;
+
+            probe_game_running_cached(start, ttl, || {
+                probes += 1;
+                Ok(false)
+            })
+            .expect("first probe");
+
+            let refreshed = probe_game_running_cached(start + ttl, ttl, || {
+                probes += 1;
+                Ok(true)
+            })
+            .expect("expired entry must probe again");
+
+            assert!(refreshed);
+            assert_eq!(probes, 2, "an entry exactly one TTL old is stale");
+        });
+    }
+
+    #[test]
+    fn rext_probe_cache_stores_both_running_states() {
+        with_empty_probe_cache(|| {
+            let ttl = Duration::from_secs(3);
+            let start = Instant::now();
+
+            for running in [false, true] {
+                probe_cache_store(start, running);
+                assert_eq!(probe_cache_lookup(start, ttl), Some(running));
+                assert_eq!(
+                    probe_cache_lookup(start + Duration::from_millis(1), ttl),
+                    Some(running)
+                );
+                assert_eq!(
+                    probe_cache_lookup(start + ttl, ttl),
+                    None,
+                    "entry must expire"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn rext_probe_cache_does_not_cache_failures() {
+        with_empty_probe_cache(|| {
+            let ttl = Duration::from_secs(3);
+            let start = Instant::now();
+
+            let error = probe_game_running_cached(start, ttl, || {
+                Err(SerializedError::new(
+                    "rext.game_check_failed",
+                    "§9.2",
+                    "tasklist timed out",
+                ))
+            })
+            .expect_err("a probe failure surfaces");
+            assert_eq!(error.code, "rext.game_check_failed");
+            assert_eq!(
+                probe_cache_lookup(start, ttl),
+                None,
+                "a transient failure must never be cached"
+            );
+        });
+    }
+
+    #[test]
+    fn rext_mutation_reports_the_probe_and_apply_steps() {
+        let _idle = GameRunningGuard::enter(false);
+        let (_dir, game) = game_sandbox();
+        let mut steps: Vec<String> = Vec::new();
+
+        let game_running = run_mutation(
+            |step| steps.push(step.to_string()),
+            &game.to_string_lossy(),
+            |game_dir, game_running| {
+                assert_eq!(game_dir, game.as_path());
+                Ok(game_running)
+            },
+        )
+        .expect("the gate hands the resolved directory to the command core");
+
+        assert!(!game_running);
+        assert_eq!(
+            steps,
+            vec!["game-check".to_string(), "mutating".to_string()]
+        );
+    }
+
+    #[test]
+    fn rext_mutation_gate_enforces_game_running_lock() {
         let _running = GameRunningGuard::enter(true);
         let (_dir, game) = game_sandbox();
         install_core(&game);
         install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
 
-        let error = rext_enable(game.to_string_lossy().into_owned(), "Alpha".to_string())
-            .expect_err("public wrapper must block while the game is running");
+        let error = run_mutation(
+            |_| {},
+            &game.to_string_lossy(),
+            |game_dir, game_running| enable_rext(game_dir, "Alpha", game_running),
+        )
+        .expect_err("public wrapper must block while the game is running");
 
         assert_eq!(error.code, "rext.game_running");
         assert_eq!(error.spec_ref, "§9.2");
@@ -3559,15 +3830,24 @@ mod tests {
     }
 
     #[test]
-    fn rext_public_wrapper_validates_game_dir_before_lock() {
+    fn rext_mutation_gate_validates_game_dir_before_lock() {
         let _running = GameRunningGuard::enter(true);
 
-        let error = rext_enable(String::new(), "Alpha".to_string()).expect_err("empty path");
+        let error = run_mutation(
+            |_| {},
+            "",
+            |game_dir, game_running| enable_rext(game_dir, "Alpha", game_running),
+        )
+        .expect_err("empty path");
         assert_eq!(error.code, "state.game_dir_missing");
         assert_eq!(error.spec_ref, "§9.2");
 
-        let error = rext_enable("relative/game".to_string(), "Alpha".to_string())
-            .expect_err("relative path");
+        let error = run_mutation(
+            |_| {},
+            "relative/game",
+            |game_dir, game_running| enable_rext(game_dir, "Alpha", game_running),
+        )
+        .expect_err("relative path");
         assert_eq!(error.code, "rext.game_dir_invalid");
         assert_eq!(error.spec_ref, "§9.2");
     }
@@ -3694,22 +3974,34 @@ mod tests {
     // TC-CMD-004: an unconfigured game directory wins over the running lock
     // for the core commands too.
     #[test]
-    fn rext_core_wrapper_validates_game_dir_before_lock() {
+    fn rext_core_mutation_gate_validates_game_dir_before_lock() {
         let _running = GameRunningGuard::enter(true);
 
-        let error = rext_enable_core(String::new()).expect_err("empty path");
+        let error = run_mutation(|_| {}, "", enable_core_rext).expect_err("empty path");
         assert_eq!(error.code, "state.game_dir_missing");
         assert_eq!(error.spec_ref, "§9.2");
 
-        let error = rext_disable_core("relative/game".to_string()).expect_err("relative path");
+        let error =
+            run_mutation(|_| {}, "relative/game", disable_core_rext).expect_err("relative path");
         assert_eq!(error.code, "rext.game_dir_invalid");
         assert_eq!(error.spec_ref, "§9.2");
 
-        let error = rext_uninstall_core(String::new(), false).expect_err("empty path");
+        let error = run_mutation(
+            |_| {},
+            "",
+            |game_dir, game_running| uninstall_core_rext(game_dir, false, game_running),
+        )
+        .expect_err("empty path");
         assert_eq!(error.code, "state.game_dir_missing");
 
-        let error = rext_install_core(String::new(), "package.rextpkg".to_string())
-            .expect_err("empty path");
+        let error = run_mutation(
+            |_| {},
+            "",
+            |game_dir, game_running| {
+                install_core_rext(game_dir, Path::new("package.rextpkg"), game_running)
+            },
+        )
+        .expect_err("empty path");
         assert_eq!(error.code, "state.game_dir_missing");
     }
 }

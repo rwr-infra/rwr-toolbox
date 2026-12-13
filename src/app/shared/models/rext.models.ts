@@ -22,6 +22,21 @@ export interface RextError {
 /** Fail-soft scan finding; shares the serialized error shape. */
 export type RextWarning = RextError;
 
+/**
+ * Step reported by the backend while a mutating command runs
+ * (`rext://progress`, feedback #4 / #9).
+ *
+ * `game-check` covers the `tasklist` game-process probe, `mutating` covers the
+ * transaction itself.
+ */
+export type RextProgressStep = 'game-check' | 'mutating';
+
+/** Payload of one `rext://progress` event. */
+export interface RextProgressPayload {
+    /** Raw step name; unknown values are dropped by the service. */
+    step?: string;
+}
+
 /** RExtCore state returned by `rext_scan` (spec §9.1). */
 export interface RextCoreView {
     /** `active`, `disabled`, `installed` or `broken`. */
