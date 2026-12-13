@@ -48,6 +48,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use yaml_rust2::yaml::Hash;
+use yaml_rust2::{Yaml, YamlEmitter, YamlLoader};
 use zip::ZipArchive;
 
 use super::compat::{ensure_core_compatible, CoreCompatError, StrictVersion};
@@ -579,6 +581,9 @@ pub struct InstallReport {
     pub logs_dir: PathBuf,
     /// Game relative configuration targets copied on first install.
     pub config_installed: Vec<String>,
+    /// Game relative configuration targets backfilled from the package
+    /// defaults because the user file was missing keys.
+    pub config_merged: Vec<String>,
     /// Game relative configuration targets preserved because they existed.
     pub config_preserved: Vec<String>,
     /// `gameFiles` targets installed and backed up (spec §9.8 step 8).
@@ -742,6 +747,9 @@ pub struct CoreInstallReport {
     pub plugins_yaml_created: bool,
     /// Configuration targets copied on first install (spec §9.13).
     pub config_installed: Vec<String>,
+    /// Configuration targets backfilled from the package defaults because the
+    /// user file was missing keys.
+    pub config_merged: Vec<String>,
     /// Configuration targets preserved because they existed.
     pub config_preserved: Vec<String>,
     /// `gameFiles` targets installed and backed up (spec §9.8 step 8).
@@ -1500,35 +1508,17 @@ pub fn install_subplugin(
         staged.manifest_sha256,
     )?;
 
-    let mut config_installed = Vec::new();
-    let mut config_preserved = Vec::new();
-    for file in &staged.files {
-        if file.section != FileSection::Config {
-            continue;
-        }
-        let config_root = format!("{CONFIGS_REL}/{}", manifest.name);
-        let rest = file
-            .target
-            .strip_prefix(&format!("{config_root}/"))
-            .ok_or_else(|| InstallerError::TargetConflict {
-                path: file.target.clone(),
-                detail: format!("configuration target is outside {config_root}"),
-            })?;
-        let defaults_target = format!("{defaults_dir_rel}/{rest}");
-        ensure_ancestors_are_directories(game_dir, &defaults_target, true)?;
-        // §9.13: the native template is always recorded for this version.
-        transaction.replace_file(&defaults_target, &file.staged, file.sha256)?;
-
-        let config_target = game_dir.join(&file.target);
-        ensure_ancestors_are_directories(game_dir, &file.target, true)?;
-        if path_exists(&config_target)? {
-            // §9.13: first install only copies when the target does not exist.
-            config_preserved.push(file.target.clone());
-        } else {
-            transaction.replace_file(&file.target, &file.staged, file.sha256)?;
-            config_installed.push(file.target.clone());
-        }
-    }
+    let ConfigPlan {
+        installed: config_installed,
+        merged: config_merged,
+        preserved: config_preserved,
+    } = plan_config_files(
+        &mut transaction,
+        game_dir,
+        &manifest.name,
+        manifest.version,
+        &staged.files,
+    )?;
 
     // §9.8 step 7: create Logs/<name>/, keeping an existing directory as-is.
     transaction.create_dir(&logs_dir_rel)?;
@@ -1548,6 +1538,7 @@ pub fn install_subplugin(
         defaults_dir: game_dir.join(&defaults_dir_rel),
         logs_dir: game_dir.join(&logs_dir_rel),
         config_installed,
+        config_merged,
         config_preserved,
         game_files,
         backup_dir: transaction.backup_dir(),
@@ -2080,7 +2071,11 @@ pub fn install_rext_core(
             transaction.replace_file(&file.target, &file.staged, file.sha256)?;
         }
     }
-    let (config_installed, config_preserved) = plan_config_files(
+    let ConfigPlan {
+        installed: config_installed,
+        merged: config_merged,
+        preserved: config_preserved,
+    } = plan_config_files(
         &mut transaction,
         game_dir,
         &manifest.name,
@@ -2147,6 +2142,7 @@ pub fn install_rext_core(
         ogre_init_path: game_dir.join(OGRE_INIT_CFG_REL),
         plugins_yaml_created,
         config_installed,
+        config_merged,
         config_preserved,
         game_files,
         backup_dir: transaction.backup_dir(),
@@ -2947,22 +2943,34 @@ fn game_file_backup_rel(owner: &str, target: &str) -> String {
     format!("{GAME_FILE_BACKUP_ROOT_REL}/{owner}/{target}")
 }
 
+/// Configuration targets handled by [`plan_config_files`].
+#[derive(Debug, Default)]
+struct ConfigPlan {
+    /// Targets copied because they did not exist yet.
+    installed: Vec<String>,
+    /// Existing targets rewritten because the package defaults added keys.
+    merged: Vec<String>,
+    /// Existing targets left byte-identical.
+    preserved: Vec<String>,
+}
+
 /// Queue §9.13 configuration handling for every `payload/config` file.
 ///
 /// The native template is always recorded under
 /// `.rext-manager/defaults/<name>/<version>/`; the user target is only copied
-/// when it does not exist yet. Returns `(installed, preserved)` targets.
+/// when it does not exist yet. An existing YAML target is deep-merged with the
+/// new package defaults so keys the user deleted or never had are backfilled
+/// while every user value wins; unmergeable targets stay byte-identical.
 fn plan_config_files(
     transaction: &mut Transaction,
     game_dir: &Path,
     name: &str,
     version: StrictVersion,
     staged_files: &[StagedFile],
-) -> Result<(Vec<String>, Vec<String>), InstallerError> {
+) -> Result<ConfigPlan, InstallerError> {
     let defaults_dir_rel = format!("{DEFAULTS_REL}/{name}/{version}");
     let config_root = format!("{CONFIGS_REL}/{name}");
-    let mut installed = Vec::new();
-    let mut preserved = Vec::new();
+    let mut plan = ConfigPlan::default();
     for file in staged_files
         .iter()
         .filter(|file| file.section == FileSection::Config)
@@ -2981,13 +2989,146 @@ fn plan_config_files(
         let config_target = game_dir.join(&file.target);
         ensure_ancestors_are_directories(game_dir, &file.target, true)?;
         if path_exists(&config_target)? {
-            preserved.push(file.target.clone());
+            // §9.13: the user target wins, but keys it is missing are
+            // backfilled from the package defaults.
+            match merged_config_bytes(&file.target, &file.staged, &config_target)? {
+                Some(bytes) => {
+                    let staged =
+                        transaction.stage_bytes(&format!("merged/{}", file.target), &bytes)?;
+                    transaction.replace_file(
+                        &file.target,
+                        &staged,
+                        Sha256Hex::from_bytes(sha256_bytes(&bytes)),
+                    )?;
+                    plan.merged.push(file.target.clone());
+                }
+                None => plan.preserved.push(file.target.clone()),
+            }
         } else {
             transaction.replace_file(&file.target, &file.staged, file.sha256)?;
-            installed.push(file.target.clone());
+            plan.installed.push(file.target.clone());
         }
     }
-    Ok((installed, preserved))
+    Ok(plan)
+}
+
+/// Compute the backfilled bytes for an existing YAML configuration target.
+///
+/// Returns `None` when the target must stay untouched: a non-YAML extension,
+/// unreadable or unparseable YAML on either side, multiple documents, a merge
+/// that adds no structure (idempotence keeps comments on reinstalls), or a
+/// merged document the emitter cannot render. Mappings merge recursively, keys
+/// only present in the defaults are backfilled, keys only present in the user
+/// file are kept, and every other pairing (scalars, sequences) keeps the user
+/// value. An empty user document is treated as an empty mapping while the
+/// defaults hold keys, so a blanked config file is fully backfilled.
+///
+/// Anchors and aliases are resolved by `yaml-rust2` before the merge and
+/// [`YamlEmitter`] writes the expanded form, so a rewrite duplicates an
+/// aliased subtree inline. That happens only on the single rewrite that
+/// backfills keys; a file needing no backfill is never rewritten.
+fn merged_config_bytes(
+    target: &str,
+    defaults: &Path,
+    existing: &Path,
+) -> Result<Option<Vec<u8>>, InstallerError> {
+    if !has_yaml_extension(target) {
+        return Ok(None);
+    }
+    let defaults_bytes = fs::read(defaults)
+        .map_err(|error| io_error(format!("read {}", defaults.display()), error))?;
+    let existing_bytes = fs::read(existing)
+        .map_err(|error| io_error(format!("read {}", existing.display()), error))?;
+    let (Ok(defaults_text), Ok(existing_text)) = (
+        std::str::from_utf8(&defaults_bytes),
+        std::str::from_utf8(&existing_bytes),
+    ) else {
+        return Ok(None);
+    };
+    let (Ok(defaults_documents), Ok(existing_documents)) = (
+        YamlLoader::load_from_str(defaults_text),
+        YamlLoader::load_from_str(existing_text),
+    ) else {
+        return Ok(None);
+    };
+    let [defaults_document] = defaults_documents.as_slice() else {
+        return Ok(None);
+    };
+    if defaults_document.is_badvalue() {
+        return Ok(None);
+    }
+    // A blank user file parses as no document, a bare `---` as a null
+    // placeholder; both are an empty mapping to backfill.
+    let existing_document = match existing_documents.as_slice() {
+        [] => None,
+        [document] => Some(document),
+        _ => return Ok(None),
+    };
+    let mut merged_document = match existing_document {
+        None | Some(Yaml::BadValue | Yaml::Null) => {
+            // Seed the merge from an empty mapping so the package defaults are
+            // written instead of leaving the user file blank.
+            if !matches!(defaults_document, Yaml::Hash(map) if !map.is_empty()) {
+                return Ok(None);
+            }
+            Yaml::Hash(Hash::new())
+        }
+        Some(document) => document.clone(),
+    };
+    backfill_yaml(&mut merged_document, defaults_document);
+
+    // The in-memory structural diff decides whether to write: a merge that
+    // adds nothing never rewrites the user file (comments survive reinstalls),
+    // and a successful merge is not discarded because of an emitter round-trip
+    // quirk.
+    if existing_document.is_some_and(|document| merged_document == *document) {
+        return Ok(None);
+    }
+
+    let mut emitted = String::new();
+    if YamlEmitter::new(&mut emitted)
+        .dump(&merged_document)
+        .is_err()
+    {
+        return Ok(None);
+    }
+    let Ok(reloaded) = YamlLoader::load_from_str(&emitted) else {
+        return Ok(None);
+    };
+    // The bytes we are about to write must read back as the merged structure
+    // (e.g. an alias expansion must still be valid YAML).
+    if !matches!(reloaded.as_slice(), [document] if *document == merged_document) {
+        return Ok(None);
+    }
+    Ok(Some(emitted.into_bytes()))
+}
+
+/// `true` for a `.yaml` / `.yml` target (ASCII case insensitive).
+fn has_yaml_extension(target: &str) -> bool {
+    Path::new(target)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("yaml") || extension.eq_ignore_ascii_case("yml")
+        })
+}
+
+/// Backfill every key `user` is missing; mappings recurse, everything else
+/// keeps the user node.
+fn backfill_yaml(user: &mut Yaml, defaults: &Yaml) {
+    let Yaml::Hash(user_map) = user else {
+        return;
+    };
+    let Yaml::Hash(default_map) = defaults else {
+        return;
+    };
+    for (key, default_value) in default_map {
+        if let Some(user_value) = user_map.get_mut(key) {
+            backfill_yaml(user_value, default_value);
+        } else {
+            user_map.insert(key.clone(), default_value.clone());
+        }
+    }
 }
 
 fn require_core_manifest(view: &InstalledView) -> Result<&Manifest, InstallerError> {
@@ -4578,6 +4719,263 @@ mod tests {
         assert_file(
             &defaults_dir(&game, "UTF8Ext", "1.2.2").join("utf8ext_config.yaml"),
             CONFIG,
+        );
+    }
+
+    fn parse_single_yaml_document(text: &str) -> Yaml {
+        let documents = YamlLoader::load_from_str(text).expect("parse yaml");
+        assert_eq!(documents.len(), 1, "expected exactly one YAML document");
+        documents.into_iter().next().expect("document")
+    }
+
+    #[test]
+    fn rext_installer_backfills_missing_config_key() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        let target = config_dir(&game, "Backfill").join("config.yaml");
+        write(&target, b"# user\nuser_key: mine\n");
+
+        let spec = PackageSpec::plugin("Backfill", "1.2.2").config(
+            "config.yaml",
+            b"# default\nuser_key: default\nextra: backfilled\n",
+        );
+        let path = package_path(dir.path(), &spec);
+        let report = install_subplugin(&game, &path).expect("install Backfill");
+
+        assert!(report.config_installed.is_empty());
+        assert_eq!(
+            report.config_merged,
+            vec!["RExtPlugins/Configs/Backfill/config.yaml".to_string()]
+        );
+        assert!(report.config_preserved.is_empty());
+        let text = fs::read_to_string(&target).expect("read merged config");
+        let document = parse_single_yaml_document(&text);
+        assert_eq!(document["user_key"], Yaml::String("mine".to_string()));
+        assert_eq!(document["extra"], Yaml::String("backfilled".to_string()));
+    }
+
+    #[test]
+    fn rext_installer_keeps_config_when_structure_matches() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        let target = config_dir(&game, "Complete").join("config.yaml");
+        let user = b"alpha: mine\nbeta: also-mine\n";
+        write(&target, user);
+
+        let spec = PackageSpec::plugin("Complete", "1.2.2")
+            .config("config.yaml", b"alpha: default\nbeta: default\n");
+        let path = package_path(dir.path(), &spec);
+        let report = install_subplugin(&game, &path).expect("install Complete");
+
+        assert!(report.config_merged.is_empty());
+        assert_eq!(
+            report.config_preserved,
+            vec!["RExtPlugins/Configs/Complete/config.yaml".to_string()]
+        );
+        assert_file(&target, user);
+
+        // No backfill means no rewrite: quoted scalars keep their exact bytes
+        // and are never normalized through the emitter.
+        let quoted_target = config_dir(&game, "Quoted").join("config.yaml");
+        let quoted = b"alpha: \"true\"\nspeed: \"077\"\n";
+        write(&quoted_target, quoted);
+        let quoted_spec = PackageSpec::plugin("Quoted", "1.2.2")
+            .config("config.yaml", b"alpha: default\nspeed: default\n");
+        let quoted_path = package_path(dir.path(), &quoted_spec);
+        let quoted_report = install_subplugin(&game, &quoted_path).expect("install Quoted");
+        assert!(quoted_report.config_merged.is_empty());
+        assert_eq!(
+            quoted_report.config_preserved,
+            vec!["RExtPlugins/Configs/Quoted/config.yaml".to_string()]
+        );
+        assert_file(&quoted_target, quoted);
+    }
+
+    #[test]
+    fn rext_installer_handles_unparseable_and_empty_config() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+
+        let broken_target = config_dir(&game, "Broken").join("config.yaml");
+        let broken = b"alpha: [unterminated\n";
+        write(&broken_target, broken);
+        let broken_spec =
+            PackageSpec::plugin("Broken", "1.2.2").config("config.yaml", b"alpha: default\n");
+        let broken_path = package_path(dir.path(), &broken_spec);
+        let broken_report = install_subplugin(&game, &broken_path).expect("install Broken");
+        assert!(broken_report.config_merged.is_empty());
+        assert_eq!(
+            broken_report.config_preserved,
+            vec!["RExtPlugins/Configs/Broken/config.yaml".to_string()]
+        );
+        assert_file(&broken_target, broken);
+
+        let multi_target = config_dir(&game, "MultiDoc").join("config.yaml");
+        let multi = b"alpha: mine\n---\nbeta: other\n";
+        write(&multi_target, multi);
+        let multi_spec = PackageSpec::plugin("MultiDoc", "1.2.2")
+            .config("config.yaml", b"alpha: default\nbeta: default\n");
+        let multi_path = package_path(dir.path(), &multi_spec);
+        let multi_report = install_subplugin(&game, &multi_path).expect("install MultiDoc");
+        assert!(multi_report.config_merged.is_empty());
+        assert_eq!(
+            multi_report.config_preserved,
+            vec!["RExtPlugins/Configs/MultiDoc/config.yaml".to_string()]
+        );
+        assert_file(&multi_target, multi);
+
+        let empty_target = config_dir(&game, "EmptyDoc").join("config.yaml");
+        let empty = b"---\n";
+        write(&empty_target, empty);
+        let empty_spec =
+            PackageSpec::plugin("EmptyDoc", "1.2.2").config("config.yaml", b"alpha: default\n");
+        let empty_path = package_path(dir.path(), &empty_spec);
+        let empty_report = install_subplugin(&game, &empty_path).expect("install EmptyDoc");
+        assert_eq!(
+            empty_report.config_merged,
+            vec!["RExtPlugins/Configs/EmptyDoc/config.yaml".to_string()]
+        );
+        assert!(empty_report.config_preserved.is_empty());
+        let text = fs::read_to_string(&empty_target).expect("read backfilled config");
+        let document = parse_single_yaml_document(&text);
+        assert_eq!(document["alpha"], Yaml::String("default".to_string()));
+    }
+
+    #[test]
+    fn rext_installer_backfills_nested_config_and_keeps_user_sequences() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        let target = config_dir(&game, "Nested").join("config.yaml");
+        write(&target, b"nested:\n  kept: mine\nlist:\n  - mine\n");
+
+        let spec = PackageSpec::plugin("Nested", "1.2.2").config(
+            "config.yaml",
+            b"nested:\n  added: default\n  kept: default\nlist:\n  - default\n",
+        );
+        let path = package_path(dir.path(), &spec);
+        let report = install_subplugin(&game, &path).expect("install Nested");
+
+        assert_eq!(
+            report.config_merged,
+            vec!["RExtPlugins/Configs/Nested/config.yaml".to_string()]
+        );
+        let text = fs::read_to_string(&target).expect("read merged config");
+        let document = parse_single_yaml_document(&text);
+        assert_eq!(document["nested"]["kept"], Yaml::String("mine".to_string()));
+        assert_eq!(
+            document["nested"]["added"],
+            Yaml::String("default".to_string())
+        );
+        assert_eq!(document["list"][0], Yaml::String("mine".to_string()));
+        assert_eq!(document["list"].as_vec().expect("sequence").len(), 1);
+    }
+
+    #[test]
+    fn rext_installer_preserves_non_yaml_config() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        let target = config_dir(&game, "Binary").join("settings.cfg");
+        let user = b"user=1\n";
+        write(&target, user);
+
+        let spec = PackageSpec::plugin("Binary", "1.2.2").config("settings.cfg", b"default=1\n");
+        let path = package_path(dir.path(), &spec);
+        let report = install_subplugin(&game, &path).expect("install Binary");
+
+        assert!(report.config_merged.is_empty());
+        assert_eq!(
+            report.config_preserved,
+            vec!["RExtPlugins/Configs/Binary/settings.cfg".to_string()]
+        );
+        assert_file(&target, user);
+    }
+
+    #[test]
+    fn rext_installer_config_merge_is_idempotent_across_reinstall() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        let target_rel = "RExtPlugins/Configs/Idem/config.yaml".to_string();
+        let target = config_dir(&game, "Idem").join("config.yaml");
+        let spec = PackageSpec::plugin("Idem", "1.2.2").config("config.yaml", CONFIG);
+        let path = package_path(dir.path(), &spec);
+
+        let first = install_subplugin(&game, &path).expect("first install");
+        assert_eq!(first.config_installed, vec![target_rel.clone()]);
+        assert!(first.config_merged.is_empty());
+
+        let uninstall = uninstall_subplugin(&game, "Idem", false, false).expect("uninstall");
+        assert_eq!(
+            uninstall.retained_config_dir,
+            Some(config_dir(&game, "Idem"))
+        );
+
+        let second = install_subplugin(&game, &path).expect("second install");
+        assert_eq!(second.config_preserved, vec![target_rel.clone()]);
+        assert!(second.config_merged.is_empty());
+        assert_file(&target, CONFIG);
+
+        let third = install_subplugin(&game, &path).expect("third install");
+        assert_eq!(third.config_preserved, vec![target_rel]);
+        assert!(third.config_merged.is_empty());
+        assert_file(&target, CONFIG);
+    }
+
+    #[test]
+    fn rext_installer_merge_writes_once_then_preserves() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        let target = config_dir(&game, "Once").join("config.yaml");
+        write(&target, b"user_key: mine\n");
+
+        let spec = PackageSpec::plugin("Once", "1.2.2")
+            .config("config.yaml", b"user_key: default\nextra: default\n");
+        let path = package_path(dir.path(), &spec);
+
+        let first = install_subplugin(&game, &path).expect("first reinstall");
+        assert_eq!(
+            first.config_merged,
+            vec!["RExtPlugins/Configs/Once/config.yaml".to_string()]
+        );
+        let after_merge = fs::read(&target).expect("read merged config");
+        let document =
+            parse_single_yaml_document(std::str::from_utf8(&after_merge).expect("merged utf8"));
+        assert_eq!(document["extra"], Yaml::String("default".to_string()));
+
+        let second = install_subplugin(&game, &path).expect("second reinstall");
+        assert!(second.config_merged.is_empty());
+        assert_eq!(
+            second.config_preserved,
+            vec!["RExtPlugins/Configs/Once/config.yaml".to_string()]
+        );
+        assert_file(&target, &after_merge);
+    }
+
+    #[test]
+    fn rext_installer_merge_keeps_non_string_keys() {
+        let (dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        let target = config_dir(&game, "NumericKey").join("config.yaml");
+        write(&target, b"1: mine\n");
+
+        let spec = PackageSpec::plugin("NumericKey", "1.2.2")
+            .config("config.yaml", b"1: default\nadded: backfilled\n");
+        let path = package_path(dir.path(), &spec);
+        let report = install_subplugin(&game, &path).expect("install NumericKey");
+
+        assert_eq!(
+            report.config_merged,
+            vec!["RExtPlugins/Configs/NumericKey/config.yaml".to_string()]
+        );
+        let text = fs::read_to_string(&target).expect("read merged config");
+        let document = parse_single_yaml_document(&text);
+        let map = document.as_hash().expect("mapping");
+        assert_eq!(
+            map.get(&Yaml::Integer(1)),
+            Some(&Yaml::String("mine".to_string()))
+        );
+        assert_eq!(
+            map.get(&Yaml::String("added".to_string())),
+            Some(&Yaml::String("backfilled".to_string()))
         );
     }
 

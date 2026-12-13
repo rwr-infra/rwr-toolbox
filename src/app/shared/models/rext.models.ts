@@ -109,6 +109,9 @@ export interface RextCoreInstallReportView {
     pluginsYamlCreated: boolean;
     /** Configuration targets copied on first install. */
     configInstalled: string[];
+    /** Configuration targets backfilled from the package defaults because the
+     * user file was missing keys. */
+    configMerged: string[];
     /** Configuration targets preserved because they existed. */
     configPreserved: string[];
     /** `gameFiles` targets installed. */
@@ -219,6 +222,9 @@ export interface RextInstallReportView {
     logsDir: string;
     /** Configuration targets copied on first install. */
     configInstalled: string[];
+    /** Configuration targets backfilled from the package defaults because the
+     * user file was missing keys. */
+    configMerged: string[];
     /** Configuration targets preserved because they existed. */
     configPreserved: string[];
     /** Backup directory when anything was backed up. */

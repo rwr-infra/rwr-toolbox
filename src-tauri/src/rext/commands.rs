@@ -745,6 +745,9 @@ pub struct InstallReportView {
     pub logs_dir: String,
     /// Configuration targets copied on first install.
     pub config_installed: Vec<String>,
+    /// Configuration targets backfilled from the package defaults because the
+    /// user file was missing keys.
+    pub config_merged: Vec<String>,
     /// Configuration targets preserved because they existed.
     pub config_preserved: Vec<String>,
     /// `gameFiles` targets installed by this package (spec §9.8 step 8).
@@ -874,6 +877,9 @@ pub struct CoreInstallView {
     pub plugins_yaml_created: bool,
     /// Configuration targets copied on first install.
     pub config_installed: Vec<String>,
+    /// Configuration targets backfilled from the package defaults because the
+    /// user file was missing keys.
+    pub config_merged: Vec<String>,
     /// Configuration targets preserved because they existed.
     pub config_preserved: Vec<String>,
     /// `gameFiles` targets installed.
@@ -993,6 +999,7 @@ impl From<CoreInstallReport> for CoreInstallView {
             ogre_init_path: report.ogre_init_path.display().to_string(),
             plugins_yaml_created: report.plugins_yaml_created,
             config_installed: report.config_installed,
+            config_merged: report.config_merged,
             config_preserved: report.config_preserved,
             game_files: report
                 .game_files
@@ -1053,6 +1060,7 @@ impl From<InstallReport> for InstallReportView {
             defaults_dir: report.defaults_dir.display().to_string(),
             logs_dir: report.logs_dir.display().to_string(),
             config_installed: report.config_installed,
+            config_merged: report.config_merged,
             config_preserved: report.config_preserved,
             game_files: report
                 .game_files
