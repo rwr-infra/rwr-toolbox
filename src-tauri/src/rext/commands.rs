@@ -2011,7 +2011,7 @@ pub fn rext_scan(
 /// a structured error instead of an empty OS folder being opened.
 fn backups_dir(game_dir: &str) -> Result<PathBuf, SerializedError> {
     let game_dir = ensure_game_dir_configured(Path::new(game_dir), "state.game_dir_missing")?;
-    let backups = game_dir.join(BACKUPS_REL);
+    let backups = native_separators(&game_dir.join(BACKUPS_REL));
     if !backups.is_dir() {
         return Err(SerializedError::new(
             "rext.backups_missing",
@@ -2020,6 +2020,16 @@ fn backups_dir(game_dir: &str) -> Result<PathBuf, SerializedError> {
         ));
     }
     Ok(backups)
+}
+
+/// Rebuild a path with platform separators.
+///
+/// `BACKUPS_REL` embeds forward slashes and `Path::join` keeps them as-is.
+/// Windows Explorer receives the path as a command line argument, treats a
+/// mixed-separator path as invalid and opens the user profile directory
+/// instead — normalize before handing any path to the OS shell.
+fn native_separators(path: &Path) -> PathBuf {
+    path.components().collect()
 }
 
 /// Open the persistent backup directory in the OS file manager (spec §9.12).
@@ -3420,6 +3430,39 @@ mod tests {
         let path = backups_dir(&game.to_string_lossy()).expect("existing backups folder");
 
         assert_eq!(path, game.join(BACKUPS_REL));
+        // Regression: BACKUPS_REL embeds forward slashes and Path::join keeps
+        // them; Explorer opens the user profile for such mixed-separator
+        // command line arguments. The shell-facing path must be native.
+        #[cfg(windows)]
+        assert!(
+            !path.to_string_lossy().contains('/'),
+            "mixed separators leak to Explorer: {}",
+            path.display()
+        );
+    }
+
+    /// `native_separators` rebuilds the path from components, so embedded
+    /// forward slashes become platform separators (unit-level, platform
+    /// independent via the string form).
+    #[test]
+    fn native_separators_rebuilds_embedded_forward_slashes() {
+        let mixed = if cfg!(windows) {
+            std::path::PathBuf::from("C:\\game").join("RExtPlugins/.rext-manager/backups")
+        } else {
+            std::path::PathBuf::from("/game").join("RExtPlugins/.rext-manager/backups")
+        };
+        let rebuilt = native_separators(&mixed);
+        let text = rebuilt.to_string_lossy();
+        let separator = std::path::MAIN_SEPARATOR_STR;
+        assert!(
+            !text.contains('/') || separator == "/",
+            "forward slash survived normalization: {text}"
+        );
+        assert_eq!(
+            Path::new(text.as_ref()),
+            mixed,
+            "components must be preserved"
+        );
     }
 
     /// Preview extraction from an in-memory archive: the manifest `preview`
