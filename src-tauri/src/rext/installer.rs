@@ -84,6 +84,8 @@ pub const DEFAULTS_REL: &str = "RExtPlugins/.rext-manager/defaults";
 pub const PLUGINS_YAML_REL: &str = "RExtPlugins/plugins.yaml";
 /// The game executable patched by RExtCore (spec §8).
 pub const GAME_EXE_REL: &str = "rwr_game.exe";
+/// Root of every persistent backup (spec §9.12 step 3).
+pub const BACKUPS_REL: &str = "RExtPlugins/.rext-manager/backups";
 /// Persistent backup of the pristine game EXE (spec §8.5 step 3).
 pub const ORIGINAL_EXE_BACKUP_REL: &str = "RExtPlugins/.rext-manager/backups/original/rwr_game.exe";
 /// Persistent backups of game files a plugin overwrote (spec §9.12 step 3).

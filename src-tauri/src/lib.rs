@@ -320,6 +320,8 @@ pub fn run() {
             rext::commands::rext_pack,
             rext::commands::rext_set_order,
             rext::commands::rext_package_kind,
+            rext::commands::rext_package_preview,
+            rext::commands::rext_open_backups,
             rext::commands::rext_enable_core,
             rext::commands::rext_disable_core,
             rext::commands::rext_uninstall_core,

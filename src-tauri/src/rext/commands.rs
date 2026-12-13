@@ -13,6 +13,8 @@
 //! keeps its `code`, `specRef` and a human readable `message` instead of being
 //! flattened into a string.
 
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, MutexGuard};
@@ -25,6 +27,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_opener::OpenerExt;
+use zip::ZipArchive;
 
 use super::compat::{is_core_compatible, CoreCompatError, StrictVersion};
 use super::installer::{
@@ -32,11 +36,13 @@ use super::installer::{
     install_and_enable_subplugin, install_rext_core, install_subplugin, uninstall_rext_core,
     uninstall_subplugin, ConflictSource, CoreInstallReport, CoreToggleReport, CoreUninstallReport,
     DisableReport, EnableReport, GameFileOutcome, InstallAndEnableReport, InstallReport,
-    InstallerError, UninstallReport, PLUGINS_YAML_REL,
+    InstallerError, UninstallReport, BACKUPS_REL, PLUGINS_YAML_REL,
 };
-use super::manifest::{names_conflict, Manifest, ManifestError, ManifestKind};
+use super::manifest::{
+    names_conflict, parse_manifest_bytes, Manifest, ManifestError, ManifestKind,
+};
 use super::pack::{pack_plugin, PackError, PackReport};
-use super::package::{validate_package, PackageError};
+use super::package::{validate_package, PackageError, ValidatedPackage};
 use super::scanner::{
     derive_workshop_dirs, scan, scan_derived_workshops, ScanError, ScanReport, WorkshopPackage,
 };
@@ -1999,6 +2005,38 @@ pub fn rext_scan(
     scan_rext(Path::new(&game_dir), workshop_dir.as_deref().map(Path::new))
 }
 
+/// Resolve the persistent backup directory of one game directory (spec §9.12).
+///
+/// The folder is created by the first core install, so a missing directory is
+/// a structured error instead of an empty OS folder being opened.
+fn backups_dir(game_dir: &str) -> Result<PathBuf, SerializedError> {
+    let game_dir = ensure_game_dir_configured(Path::new(game_dir), "state.game_dir_missing")?;
+    let backups = game_dir.join(BACKUPS_REL);
+    if !backups.is_dir() {
+        return Err(SerializedError::new(
+            "rext.backups_missing",
+            "§9.12",
+            "no backups directory yet; it is created on the first core install",
+        ));
+    }
+    Ok(backups)
+}
+
+/// Open the persistent backup directory in the OS file manager (spec §9.12).
+#[tauri::command]
+pub fn rext_open_backups(app: AppHandle, game_dir: String) -> Result<(), SerializedError> {
+    let backups = backups_dir(&game_dir)?;
+    app.opener()
+        .open_path(backups.to_string_lossy().to_string(), None::<String>)
+        .map_err(|error| {
+            SerializedError::new(
+                "rext.backups_open_failed",
+                "§9.12",
+                format!("could not open the backups folder: {error}"),
+            )
+        })
+}
+
 /// Install one `.rextpkg` sub-plugin, optionally enabling it after the install
 /// transaction committed (spec §9.8).
 #[tauri::command]
@@ -2020,6 +2058,103 @@ pub async fn rext_install(
 pub fn rext_package_kind(package_path: String) -> Result<String, SerializedError> {
     let package = validate_package(Path::new(&package_path))?;
     Ok(package.manifest.kind.as_str().to_string())
+}
+
+/// Largest preview image the UI accepts as a thumbnail. A larger manifest
+/// `preview` is skipped instead of being base64-inflated into the webview.
+const PREVIEW_MAX_BYTES: u64 = 5 * 1024 * 1024;
+/// Largest `manifest.yaml` the preview pre-scan reads. A larger manifest
+/// falls through to full validation, which owns its own limits.
+const PREVIEW_MANIFEST_MAX_BYTES: u64 = 1024 * 1024;
+
+/// Declared uncompressed size of the manifest preview entry (spec §3.2).
+///
+/// Returns `None` when the archive cannot be inspected cheaply; full package
+/// validation then decides. Avoids extracting a preview before the size cap
+/// is known.
+fn declared_preview_size(package_path: &Path) -> Option<u64> {
+    let file = File::open(package_path).ok()?;
+    let mut archive = ZipArchive::new(file).ok()?;
+
+    let mut manifest_bytes = Vec::new();
+    {
+        let mut manifest_entry = archive.by_name("manifest.yaml").ok()?;
+        if manifest_entry.size() > PREVIEW_MANIFEST_MAX_BYTES {
+            return None;
+        }
+        manifest_entry.read_to_end(&mut manifest_bytes).ok()?;
+    }
+    let preview = parse_manifest_bytes(&manifest_bytes).ok()?.preview?;
+
+    for index in 0..archive.len() {
+        let entry = archive.by_index_raw(index).ok()?;
+        if !entry.is_dir() && entry.name().eq_ignore_ascii_case(&preview) {
+            return Some(entry.size());
+        }
+    }
+    None
+}
+
+/// MIME type of the declared preview file, derived from its extension
+/// (spec §3.2). Unknown extensions fall back to PNG.
+fn preview_mime(file_name: &str) -> &'static str {
+    let extension = Path::new(file_name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default();
+    if extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg") {
+        "image/jpeg"
+    } else if extension.eq_ignore_ascii_case("webp") {
+        "image/webp"
+    } else if extension.eq_ignore_ascii_case("gif") {
+        "image/gif"
+    } else if extension.eq_ignore_ascii_case("svg") {
+        "image/svg+xml"
+    } else if extension.eq_ignore_ascii_case("bmp") {
+        "image/bmp"
+    } else {
+        "image/png"
+    }
+}
+
+/// Encode the optional preview image of a validated package as a data URL
+/// (spec §3.2). `None` when the manifest declares no preview.
+fn preview_data_url(package: &ValidatedPackage) -> Option<String> {
+    use base64::Engine;
+
+    let bytes = package.preview.as_deref()?;
+    let file_name = package.manifest.preview.as_deref()?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(format!("data:{};base64,{encoded}", preview_mime(file_name)))
+}
+
+/// Load the optional manifest `preview` image of one `.rextpkg` as a data URL
+/// (spec §3.2). Fail-soft: a package without a preview, or one whose declared
+/// preview file is missing, yields `Ok(None)` instead of an error — the row
+/// simply shows no thumbnail.
+#[tauri::command]
+pub fn rext_package_preview(package_path: String) -> Result<Option<String>, SerializedError> {
+    let path = Path::new(&package_path);
+    if declared_preview_size(path).is_some_and(|size| size > PREVIEW_MAX_BYTES) {
+        return Ok(None);
+    }
+
+    match validate_package(path) {
+        Ok(package) => {
+            // A zip entry can lie about its uncompressed size; the bytes read
+            // are the last word.
+            if package
+                .preview
+                .as_ref()
+                .is_some_and(|bytes| bytes.len() as u64 > PREVIEW_MAX_BYTES)
+            {
+                return Ok(None);
+            }
+            Ok(preview_data_url(&package))
+        }
+        Err(PackageError::PreviewMissing { .. }) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Enable one installed sub-plugin (spec §9.9).
@@ -2321,6 +2456,7 @@ mod tests {
         version: String,
         dll: Vec<u8>,
         config: Option<(String, Vec<u8>)>,
+        preview: Option<(String, Vec<u8>)>,
         dependencies: Vec<(String, String)>,
     }
 
@@ -2331,6 +2467,7 @@ mod tests {
                 version: version.to_string(),
                 dll: DLL.to_vec(),
                 config: None,
+                preview: None,
                 dependencies: Vec::new(),
             }
         }
@@ -2343,6 +2480,11 @@ mod tests {
 
         fn with_config(mut self, file: &str, bytes: &[u8]) -> Self {
             self.config = Some((file.to_string(), bytes.to_vec()));
+            self
+        }
+
+        fn with_preview(mut self, file: &str, bytes: &[u8]) -> Self {
+            self.preview = Some((file.to_string(), bytes.to_vec()));
             self
         }
 
@@ -2383,6 +2525,9 @@ mod tests {
                     text.push_str(&format!("  {name}: '{range}'\n"));
                 }
             }
+            if let Some((file, _)) = &self.preview {
+                text.push_str(&format!("preview: {file}\n"));
+            }
             text
         }
 
@@ -2400,20 +2545,30 @@ mod tests {
             if let Some((file, bytes)) = &self.config {
                 entries.push((format!("payload/config/{file}"), bytes.clone()));
             }
+            if let Some((file, bytes)) = &self.preview {
+                entries.push((file.clone(), bytes.clone()));
+            }
             entries
         }
     }
 
-    fn write_package(path: &Path, spec: &PackageSpec) {
-        let file = fs::File::create(path).expect("create package");
-        let mut zip = zip::ZipWriter::new(file);
+    /// Build an in-memory `.rextpkg` archive, so preview extraction tests do
+    /// not need a package on disk.
+    fn zip_bytes(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        let mut zip = zip::ZipWriter::new(&mut buffer);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored);
-        for (name, bytes) in spec.zip_entries() {
+        for (name, bytes) in entries {
             zip.start_file(name, options).expect("zip entry");
-            zip.write_all(&bytes).expect("write zip entry");
+            zip.write_all(bytes).expect("write zip entry");
         }
         zip.finish().expect("finish zip");
+        buffer.into_inner()
+    }
+
+    fn write_package(path: &Path, spec: &PackageSpec) {
+        write(path, &zip_bytes(&spec.zip_entries()));
     }
 
     fn package_path(sandbox: &Path, spec: &PackageSpec) -> PathBuf {
@@ -3243,6 +3398,122 @@ mod tests {
             "unexpected code {}",
             error.code
         );
+    }
+
+    /// The backups entry is only offered once the directory exists; before the
+    /// first core install it maps to a structured error (spec §9.12).
+    #[test]
+    fn backups_dir_reports_missing_directory() {
+        let (_dir, game) = game_sandbox();
+
+        let error = backups_dir(&game.to_string_lossy()).expect_err("missing backups folder");
+
+        assert_eq!(error.code, "rext.backups_missing");
+        assert_eq!(error.spec_ref, "§9.12");
+    }
+
+    #[test]
+    fn backups_dir_resolves_existing_directory() {
+        let (_dir, game) = game_sandbox();
+        fs::create_dir_all(game.join(BACKUPS_REL)).expect("backups dir");
+
+        let path = backups_dir(&game.to_string_lossy()).expect("existing backups folder");
+
+        assert_eq!(path, game.join(BACKUPS_REL));
+    }
+
+    /// Preview extraction from an in-memory archive: the manifest `preview`
+    /// file becomes a base64 PNG data URL (spec §3.2).
+    #[test]
+    fn rext_package_preview_encodes_declared_thumbnail() {
+        use base64::Engine;
+
+        let spec = PackageSpec::plugin("Alpha", "1.0.0").with_preview("preview.png", b"PNGDATA");
+        let package = crate::rext::package::validate_package_reader(std::io::Cursor::new(
+            zip_bytes(&spec.zip_entries()),
+        ))
+        .expect("valid in-memory package");
+
+        let data_url = preview_data_url(&package).expect("declared preview");
+
+        let encoded = base64::engine::general_purpose::STANDARD.encode(b"PNGDATA");
+        assert_eq!(data_url, format!("data:image/png;base64,{encoded}"));
+        assert_eq!(preview_mime("THUMB.JPEG"), "image/jpeg");
+        assert_eq!(preview_mime("preview"), "image/png");
+    }
+
+    /// End-to-end preview command: a package on disk with a small thumbnail
+    /// comes back as a PNG data URL (spec §3.2).
+    #[test]
+    fn rext_package_preview_returns_data_url_from_package_file() {
+        use base64::Engine;
+
+        let (dir, _game) = game_sandbox();
+        let path = package_path(
+            dir.path(),
+            &PackageSpec::plugin("Alpha", "1.0.0").with_preview("preview.png", b"PNGDATA"),
+        );
+
+        let data_url = rext_package_preview(path.display().to_string())
+            .expect("preview command")
+            .expect("declared preview");
+        let encoded = data_url
+            .strip_prefix("data:image/png;base64,")
+            .expect("png data URL");
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("base64 payload");
+
+        assert_eq!(decoded, b"PNGDATA");
+    }
+
+    #[test]
+    fn rext_package_preview_is_none_without_declared_preview() {
+        let (dir, _game) = game_sandbox();
+        let path = package_path(dir.path(), &PackageSpec::plugin("Alpha", "1.0.0"));
+
+        let preview = rext_package_preview(path.display().to_string()).expect("preview command");
+
+        assert_eq!(preview, None);
+    }
+
+    /// A preview above the 5 MB display cap is skipped before extraction, so
+    /// it can never inflate into a huge data URL in the webview.
+    #[test]
+    fn rext_package_preview_skips_oversized_thumbnail() {
+        let (dir, _game) = game_sandbox();
+        let oversized = vec![0u8; 6 * 1024 * 1024];
+        let path = package_path(
+            dir.path(),
+            &PackageSpec::plugin("Alpha", "1.0.0").with_preview("preview.png", &oversized),
+        );
+
+        let preview = rext_package_preview(path.display().to_string()).expect("fail-soft preview");
+
+        assert_eq!(preview, None);
+    }
+
+    /// A declared preview whose archive entry is missing is fail-soft, so the
+    /// row renders without a thumbnail instead of an error banner.
+    #[test]
+    fn rext_package_preview_is_none_when_declared_file_is_missing() {
+        let (dir, _game) = game_sandbox();
+        let spec = PackageSpec::plugin("Alpha", "1.0.0");
+        let mut manifest = spec.manifest_yaml();
+        manifest.push_str("preview: preview.png\n");
+        let entries = vec![
+            ("manifest.yaml".to_string(), manifest.into_bytes()),
+            (
+                format!("payload/plugin/{}.dll", spec.name),
+                spec.dll.clone(),
+            ),
+        ];
+        let path = dir.path().join("missing-preview.rextpkg");
+        write(&path, &zip_bytes(&entries));
+
+        let preview = rext_package_preview(path.display().to_string()).expect("fail-soft preview");
+
+        assert_eq!(preview, None);
     }
 
     #[test]

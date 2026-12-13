@@ -6,7 +6,7 @@ import {
     signal,
 } from '@angular/core';
 import { Observable, from, of } from 'rxjs';
-import { map, catchError, finalize, tap } from 'rxjs/operators';
+import { map, catchError, finalize, shareReplay, tap } from 'rxjs/operators';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
@@ -84,6 +84,16 @@ export class RextService {
     private scanState = signal<RextScanView | null>(null);
     private progressState = signal<RextProgressStep | null>(null);
 
+    /** Preview data URL per package path; `null` marks a missing preview. */
+    private readonly previewCache = new Map<string, string | null>();
+    /** In-flight preview requests, so a repeated render does not refetch. */
+    private readonly previewRequests = new Map<
+        string,
+        Observable<string | null>
+    >();
+    /** Bumped by a successful scan; late preview responses from before it are dropped. */
+    private previewGeneration = 0;
+
     readonly loadingSig = this.loadingState.asReadonly();
     readonly errorSig = this.errorState.asReadonly();
     readonly scanSig = this.scanState.asReadonly();
@@ -160,7 +170,13 @@ export class RextService {
                 workshopDir: this.getWorkshopDir(),
             }),
         ).pipe(
-            tap((view) => this.scanState.set(view)),
+            tap((view) => {
+                // A scan may describe rebuilt packages at the same paths.
+                this.previewGeneration += 1;
+                this.previewCache.clear();
+                this.previewRequests.clear();
+                this.scanState.set(view);
+            }),
             catchError((error: unknown) => {
                 this.scanState.set(null);
                 this.errorState.set(normalizeRextError(error));
@@ -174,7 +190,9 @@ export class RextService {
 
     /** Detect the manifest `kind` of one `.rextpkg` (spec §3). */
     packageKind(path: string): Observable<'plugin' | 'core' | null> {
-        return from(invoke<string>('rext_package_kind', { packagePath: path })).pipe(
+        return from(
+            invoke<string>('rext_package_kind', { packagePath: path }),
+        ).pipe(
             map((kind) => (kind === 'plugin' || kind === 'core' ? kind : null)),
             catchError((error: unknown) => {
                 this.errorState.set(normalizeRextError(error));
@@ -223,8 +241,76 @@ export class RextService {
     }
 
     /** Reorder the enabled plugins (`plugins.yaml`, spec §5.2). */
-    setOrder(names: string[]): Observable<RextEnabledOrderView | null> {
-        return this.mutate<RextEnabledOrderView>('rext_set_order', { names });
+    setOrder(
+        names: string[],
+        force: boolean,
+    ): Observable<RextEnabledOrderView | null> {
+        return this.mutate<RextEnabledOrderView>('rext_set_order', {
+            names,
+            force,
+        });
+    }
+
+    /**
+     * Open the persistent backup directory in the OS file manager (spec §9.12).
+     *
+     * A missing directory is reported as a structured error by the backend and
+     * rendered by the page-level error banner.
+     */
+    openBackups(): Observable<boolean> {
+        const gameDir = this.getGameDir();
+        if (!gameDir) {
+            return of(false);
+        }
+        this.errorState.set(null);
+        return from(invoke<void>('rext_open_backups', { gameDir })).pipe(
+            map(() => true),
+            catchError((error: unknown) => {
+                this.errorState.set(normalizeRextError(error));
+                return of(false);
+            }),
+        );
+    }
+
+    /**
+     * Manifest `preview` image of one package as a data URL (spec §3.2).
+     *
+     * Thumbnails are decorative: failures resolve to `null` instead of raising
+     * the page-level error banner. Results (including `null`) are cached per
+     * package path, and concurrent callers share one request.
+     */
+    packagePreview(packagePath: string): Observable<string | null> {
+        const cached = this.previewCache.get(packagePath);
+        if (cached !== undefined) {
+            return of(cached);
+        }
+        const pending = this.previewRequests.get(packagePath);
+        if (pending) {
+            return pending;
+        }
+
+        const generation = this.previewGeneration;
+        const request = from(
+            invoke<string | null>('rext_package_preview', { packagePath }),
+        ).pipe(
+            map((dataUrl) => dataUrl ?? null),
+            catchError(() => of<string | null>(null)),
+            tap((dataUrl) => {
+                // A scan completed while the request was in flight: the
+                // package may have changed, so do not cache the result.
+                if (generation === this.previewGeneration) {
+                    this.previewCache.set(packagePath, dataUrl);
+                }
+            }),
+            finalize(() => {
+                if (this.previewRequests.get(packagePath) === request) {
+                    this.previewRequests.delete(packagePath);
+                }
+            }),
+            shareReplay({ bufferSize: 1, refCount: false }),
+        );
+        this.previewRequests.set(packagePath, request);
+        return request;
     }
 
     /** Enable one installed sub-plugin (spec §9.9). */

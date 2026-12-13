@@ -71,16 +71,20 @@
                     @if (errorHeadline(err); as headlineKey) {
                         <p class="mt-1 text-sm">{{ t(headlineKey) }}</p>
                     }
-                    <p class="mt-1 font-mono text-xs break-all">
+                    <p
+                        class="mt-1 font-mono text-xs break-all text-error-content/70"
+                    >
                         {{ err.code }}
+                        @if (err.specRef) {
+                            <span> &middot; {{ err.specRef }}</span>
+                        }
                     </p>
-                    @if (err.specRef) {
-                        <p class="text-xs break-all text-error-content">
-                            {{ err.specRef }}
-                        </p>
-                    }
                     @if (err.message) {
-                        <p class="text-xs break-all">{{ err.message }}</p>
+                        <p
+                            class="mt-0.5 text-xs break-all text-error-content/70"
+                        >
+                            {{ err.message }}
+                        </p>
                     }
                     @if (dependentNames(err).length > 0) {
                         <p class="mt-1 text-xs break-all">
@@ -175,10 +179,11 @@
                         }
 
                         <!-- Core lifecycle actions (spec §9.5 / §9.7). A
-                             broken core offers no actions: fix the reasons
-                             first. -->
-                        @if (core.status !== 'broken') {
-                            <div class="mt-3 flex flex-wrap items-center gap-1">
+                             broken core offers no lifecycle actions: fix the
+                             reasons first. The backups folder stays reachable
+                             because opening it changes nothing. -->
+                        <div class="mt-3 flex flex-wrap items-center gap-1">
+                            @if (core.status !== 'broken') {
                                 @if (core.status === 'disabled') {
                                     <button
                                         class="btn btn-ghost btn-xs"
@@ -216,12 +221,12 @@
                                     ></i-lucide>
                                     {{ t('rext.plugins.uninstall') }}
                                 </button>
-                            </div>
-                            @if (core.status === 'disabled') {
-                                <p class="mt-2 text-xs text-base-content/70">
-                                    {{ t('rext.core.disabledHint') }}
-                                </p>
                             }
+                        </div>
+                        @if (core.status === 'disabled') {
+                            <p class="mt-2 text-xs text-base-content/70">
+                                {{ t('rext.core.disabledHint') }}
+                            </p>
                         }
                     } @else {
                         <div class="mt-2 flex items-start gap-2">
@@ -239,6 +244,17 @@
                             </div>
                         </div>
                     }
+                    <button
+                        class="btn btn-ghost btn-xs mt-3 self-start"
+                        (click)="onOpenBackups()"
+                        [disabled]="loading() || !view.core"
+                    >
+                        <i-lucide
+                            name="folder-open"
+                            class="h-3.5 w-3.5"
+                        ></i-lucide>
+                        {{ t('rext.core.openBackups') }}
+                    </button>
                 </div>
             </div>
 
@@ -288,11 +304,11 @@
                                                 >
                                             }
                                             <span
-                                                class="badge badge-xs badge-soft gap-1"
+                                                class="badge badge-sm gap-1"
                                                 [class.badge-success]="
                                                     plugin.status === 'enabled'
                                                 "
-                                                [class.badge-neutral]="
+                                                [class.badge-ghost]="
                                                     plugin.status !==
                                                         'enabled' &&
                                                     plugin.status !== 'broken'
@@ -309,27 +325,25 @@
                                                     "
                                                     class="h-3 w-3"
                                                 ></i-lucide>
+                                                @if (
+                                                    plugin.status ===
+                                                        'enabled' &&
+                                                    plugin.order !== null
+                                                ) {
+                                                    <span class="font-mono"
+                                                        >#{{
+                                                            plugin.order
+                                                        }}</span
+                                                    >
+                                                }
                                                 {{
                                                     t(
-                                                        pluginStatusKey(
+                                                        pluginBadgeKey(
                                                             plugin.status
                                                         )
                                                     )
                                                 }}
                                             </span>
-                                            @if (plugin.order !== null) {
-                                                <span
-                                                    class="badge badge-xs badge-ghost"
-                                                    >{{
-                                                        t(
-                                                            'rext.plugins.order',
-                                                            {
-                                                                order: plugin.order,
-                                                            }
-                                                        )
-                                                    }}</span
-                                                >
-                                            }
                                         </div>
 
                                         @if (plugin.brokenReasons.length > 0) {
@@ -529,67 +543,76 @@
                                     <div
                                         class="flex flex-wrap items-start justify-between gap-2 rounded-box bg-base-200/50 p-3"
                                     >
-                                        <div class="min-w-0 flex-1">
-                                            <div
-                                                class="flex flex-wrap items-center gap-2"
-                                            >
-                                                <p
-                                                    class="truncate text-sm font-medium"
-                                                    [title]="pkg.name"
+                                        <div
+                                            class="flex min-w-0 flex-1 items-start gap-3"
+                                        >
+                                            <app-rext-preview
+                                                [path]="pkg.path"
+                                            ></app-rext-preview>
+                                            <div class="min-w-0 flex-1">
+                                                <div
+                                                    class="flex flex-wrap items-center gap-2"
                                                 >
-                                                    {{ pkg.name }}
-                                                </p>
-                                                <span
-                                                    class="badge badge-xs badge-neutral"
-                                                    >v{{ pkg.version }}</span
-                                                >
-                                                @if (pkg.kind === 'core') {
-                                                    <span
-                                                        class="badge badge-xs badge-soft badge-info"
+                                                    <p
+                                                        class="truncate text-sm font-medium"
+                                                        [title]="pkg.name"
                                                     >
-                                                        {{
-                                                            t(
-                                                                'rext.available.corePackage'
-                                                            )
-                                                        }}
-                                                    </span>
-                                                }
-                                                @if (pkg.needsUpdate) {
+                                                        {{ pkg.name }}
+                                                    </p>
                                                     <span
-                                                        class="badge badge-xs badge-soft badge-warning"
+                                                        class="badge badge-xs badge-neutral"
+                                                        >v{{
+                                                            pkg.version
+                                                        }}</span
                                                     >
-                                                        {{
-                                                            t(
-                                                                'rext.available.needsUpdate'
-                                                            )
-                                                        }}
-                                                    </span>
-                                                }
-                                                @if (pkg.kind !== 'core') {
-                                                    <span
-                                                        class="badge badge-xs badge-soft"
-                                                        [class.badge-success]="
-                                                            pkg.compatible
-                                                        "
-                                                        [class.badge-error]="
-                                                            !pkg.compatible
-                                                        "
-                                                    >
-                                                        {{
-                                                            t(
+                                                    @if (pkg.kind === 'core') {
+                                                        <span
+                                                            class="badge badge-xs badge-soft badge-info"
+                                                        >
+                                                            {{
+                                                                t(
+                                                                    'rext.available.corePackage'
+                                                                )
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @if (pkg.needsUpdate) {
+                                                        <span
+                                                            class="badge badge-xs badge-soft badge-warning"
+                                                        >
+                                                            {{
+                                                                t(
+                                                                    'rext.available.needsUpdate'
+                                                                )
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @if (pkg.kind !== 'core') {
+                                                        <span
+                                                            class="badge badge-xs badge-soft"
+                                                            [class.badge-success]="
                                                                 pkg.compatible
-                                                                    ? 'rext.available.compatible'
-                                                                    : 'rext.available.incompatible'
-                                                            )
-                                                        }}
-                                                    </span>
-                                                }
+                                                            "
+                                                            [class.badge-error]="
+                                                                !pkg.compatible
+                                                            "
+                                                        >
+                                                            {{
+                                                                t(
+                                                                    pkg.compatible
+                                                                        ? 'rext.available.compatible'
+                                                                        : 'rext.available.incompatible'
+                                                                )
+                                                            }}
+                                                        </span>
+                                                    }
+                                                </div>
+                                                <p
+                                                    class="mt-1 break-all font-mono text-xs text-base-content/70"
+                                                >
+                                                    {{ pkg.path }}
+                                                </p>
                                             </div>
-                                            <p
-                                                class="mt-1 break-all font-mono text-xs text-base-content/70"
-                                            >
-                                                {{ pkg.path }}
-                                            </p>
                                         </div>
 
                                         <div

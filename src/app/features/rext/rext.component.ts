@@ -26,6 +26,7 @@ import {
     RextProgressStep,
     RextUninstallReportView,
 } from '../../shared/models/rext.models';
+import { RextPreviewComponent } from './rext-preview.component';
 import { RextService } from './services/rext.service';
 
 /** i18n key of every backend progress step (`rext://progress`). */
@@ -51,6 +52,7 @@ const PROGRESS_LABELS: Record<RextProgressStep, string> = {
         PageHeaderComponent,
         EmptyStateComponent,
         SectionTitleComponent,
+        RextPreviewComponent,
     ],
     templateUrl: './rext.component.html',
 })
@@ -187,11 +189,13 @@ export class RextComponent implements OnInit {
                     }
                 });
             } else {
-                this.rextService.install(selected, false).subscribe((result) => {
-                    if (result) {
-                        this.refreshAfterMutation();
-                    }
-                });
+                this.rextService
+                    .install(selected, false)
+                    .subscribe((result) => {
+                        if (result) {
+                            this.refreshAfterMutation();
+                        }
+                    });
             }
         });
     }
@@ -246,11 +250,29 @@ export class RextComponent implements OnInit {
         }
         const next = [...order];
         [next[from], next[to]] = [next[to], next[from]];
-        this.rextService.setOrder(next).subscribe((result) => {
+        this.rextService.setOrder(next, false).subscribe((result) => {
             if (result) {
                 this.refreshAfterMutation();
+                return;
             }
+
+            const failure = this.error();
+            if (failure?.code !== 'order.dependency_conflict') {
+                return;
+            }
+            const pairs = this.orderPairs(failure);
+            if (pairs.length === 0) {
+                return;
+            }
+            // Deferred so the mutation's `finalize` has dropped the loading
+            // flag before the dialog takes its own hold.
+            queueMicrotask(() => void this.confirmOrderConflict(next, pairs));
         });
+    }
+
+    /** Open the persistent backup directory (spec §9.12). */
+    onOpenBackups(): void {
+        this.rextService.openBackups().subscribe();
     }
 
     onEnable(plugin: RextPluginView): void {
@@ -337,14 +359,14 @@ export class RextComponent implements OnInit {
         return plugin.order !== null;
     }
 
-    protected pluginStatusKey(status: string): string {
+    protected pluginBadgeKey(status: string): string {
         if (status === 'enabled') {
-            return 'rext.status.enabled';
+            return 'rext.plugins.badgeEnabled';
         }
         if (status === 'broken') {
-            return 'rext.status.broken';
+            return 'rext.plugins.badgeBroken';
         }
-        return 'rext.status.installed';
+        return 'rext.plugins.badgeInstalled';
     }
 
     protected pluginStatusIcon(status: string): string {
@@ -380,11 +402,39 @@ export class RextComponent implements OnInit {
         return 'check-circle';
     }
 
-    /** Localised headline for known blocking reasons, when one exists. */
+    /**
+     * Localised headline for a backend error code, when one exists.
+     *
+     * Every backend code ships a `rext.errors.<code_with_underscores>` entry;
+     * unknown codes (a JS failure, a newer backend) fall back to the raw
+     * message so nothing is hidden.
+     */
     protected errorHeadline(error: RextError): string | null {
-        return error.code === 'rext.game_running'
-            ? 'rext.error.gameRunning'
-            : null;
+        const key = `rext.errors.${error.code.replace(/\./g, '_')}`;
+        const translations = this.translocoService.getTranslation(
+            this.translocoService.getActiveLang(),
+        );
+        return translationExists(translations, key) ? key : null;
+    }
+
+    /** `{ dependent, dependency }` pairs of an order conflict. */
+    private orderPairs(
+        error: RextError,
+    ): { dependent: string; dependency: string }[] {
+        const pairs = error.details?.['pairs'];
+        if (!Array.isArray(pairs)) {
+            return [];
+        }
+        return pairs.flatMap((pair) => {
+            if (typeof pair !== 'object' || pair === null) {
+                return [];
+            }
+            const { dependent, dependency } = pair as Record<string, unknown>;
+            return typeof dependent === 'string' &&
+                typeof dependency === 'string'
+                ? [{ dependent, dependency }]
+                : [];
+        });
     }
 
     /** String entries of `details.dependents`, when the backend supplied them. */
@@ -396,6 +446,62 @@ export class RextComponent implements OnInit {
         return dependents.filter(
             (name): name is string => typeof name === 'string',
         );
+    }
+
+    /**
+     * Confirm an order that loads a plugin before its dependency, then retry
+     * with `force` (spec §5.2).
+     */
+    private async confirmOrderConflict(
+        names: string[],
+        pairs: { dependent: string; dependency: string }[],
+    ): Promise<void> {
+        if (this.loading()) {
+            return;
+        }
+
+        this.rextService.beginBusy();
+        let confirmed: boolean;
+        try {
+            confirmed = await ask(
+                this.translocoService.translate('rext.order.conflictConfirm', {
+                    pairs: pairs
+                        .map((pair) =>
+                            this.translocoService.translate(
+                                'rext.order.pair',
+                                pair,
+                            ),
+                        )
+                        .join(', '),
+                }),
+                {
+                    title: this.translocoService.translate(
+                        'rext.order.conflictTitle',
+                    ),
+                    kind: 'warning',
+                    okLabel: this.translocoService.translate(
+                        'rext.order.conflictOk',
+                    ),
+                    cancelLabel:
+                        this.translocoService.translate('common.cancel'),
+                },
+            );
+        } catch (error) {
+            console.error('REXT order conflict confirmation failed:', error);
+            return;
+        } finally {
+            this.rextService.endBusy();
+        }
+
+        if (!confirmed) {
+            return;
+        }
+
+        this.rextService.setOrder(names, true).subscribe((result) => {
+            if (result) {
+                this.refreshAfterMutation();
+            }
+        });
     }
 
     private async confirmCascadeDisable(
@@ -443,4 +549,19 @@ export class RextComponent implements OnInit {
             }
         });
     }
+}
+
+/** Whether a dotted translation key resolves to a string in `translations`. */
+function translationExists(
+    translations: Record<string, unknown>,
+    key: string,
+): boolean {
+    let node: unknown = translations;
+    for (const part of key.split('.')) {
+        if (typeof node !== 'object' || node === null) {
+            return false;
+        }
+        node = (node as Record<string, unknown>)[part];
+    }
+    return typeof node === 'string';
 }
