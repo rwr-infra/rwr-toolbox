@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, from, of } from 'rxjs';
-import { catchError, finalize, tap } from 'rxjs/operators';
+import { map, catchError, finalize, tap } from 'rxjs/operators';
 import { invoke } from '@tauri-apps/api/core';
 import {
     RextCoreInstallReportView,
@@ -119,6 +119,17 @@ export class RextService {
             }),
             finalize(() => {
                 this.loadingState.set(false);
+            }),
+        );
+    }
+
+    /** Detect the manifest `kind` of one `.rextpkg` (spec §3). */
+    packageKind(path: string): Observable<'plugin' | 'core' | null> {
+        return from(invoke<string>('rext_package_kind', { packagePath: path })).pipe(
+            map((kind) => (kind === 'plugin' || kind === 'core' ? kind : null)),
+            catchError((error: unknown) => {
+                this.errorState.set(normalizeRextError(error));
+                return of(null);
             }),
         );
     }

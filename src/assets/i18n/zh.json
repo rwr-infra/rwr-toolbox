@@ -479,8 +479,7 @@
             "needsUpdate": "可更新",
             "corePackage": "核心包",
             "compatible": "兼容",
-            "incompatible": "不兼容",
-            "compat": "需要 RExtCore {{ version }}"
+            "incompatible": "不兼容"
         },
         "incompatible": {
             "title": "无效插件包"

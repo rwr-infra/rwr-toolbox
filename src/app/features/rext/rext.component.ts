@@ -157,9 +157,25 @@ export class RextComponent implements OnInit {
             return;
         }
 
-        this.rextService.install(selected, false).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
+        // Route by manifest kind: a core package picked through the dialog
+        // installs through the dedicated lifecycle command (spec §9.4),
+        // where "install and enable" has no meaning.
+        this.rextService.packageKind(selected).subscribe((kind) => {
+            if (!kind) {
+                return;
+            }
+            if (kind === 'core') {
+                this.rextService.installCore(selected).subscribe((result) => {
+                    if (result) {
+                        this.refreshAfterMutation();
+                    }
+                });
+            } else {
+                this.rextService.install(selected, false).subscribe((result) => {
+                    if (result) {
+                        this.refreshAfterMutation();
+                    }
+                });
             }
         });
     }

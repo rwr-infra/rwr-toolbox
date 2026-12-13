@@ -36,7 +36,7 @@ use super::installer::{
 };
 use super::manifest::{names_conflict, ManifestError, ManifestKind};
 use super::pack::{pack_plugin, PackError, PackReport};
-use super::package::PackageError;
+use super::package::{validate_package, PackageError};
 use super::scanner::{
     derive_workshop_dirs, scan, scan_derived_workshops, ScanError, ScanReport, WorkshopPackage,
 };
@@ -1778,6 +1778,15 @@ pub fn rext_install(
     install_rext(&game_dir, Path::new(&package_path), enable, game_running)
 }
 
+/// Detect the manifest `kind` of one `.rextpkg` (spec §3) so the file dialog
+/// can route core packages to the dedicated core lifecycle command (§9.4)
+/// instead of failing with `installer.package_not_plugin`.
+#[tauri::command]
+pub fn rext_package_kind(package_path: String) -> Result<String, SerializedError> {
+    let package = validate_package(Path::new(&package_path))?;
+    Ok(package.manifest.kind.as_str().to_string())
+}
+
 /// Enable one installed sub-plugin (spec §9.9).
 #[tauri::command]
 pub fn rext_enable(game_dir: String, name: String) -> Result<EnableReportView, SerializedError> {
@@ -2806,6 +2815,37 @@ mod tests {
             .expect("empty workshop path means not configured");
         assert!(empty_workshop.available.is_empty());
         assert!(empty_workshop.incompatible.is_empty());
+    }
+
+    /// `rext_package_kind` routes the file dialog: plugin packages report
+    /// `plugin`, core packages report `core`, and a corrupt file fails with
+    /// the structured package error instead of a generic message (spec §3).
+    #[test]
+    fn rext_package_kind_detects_core_and_plugin() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        let workshop = dir.path().join("workshop");
+        fs::create_dir_all(&workshop).expect("workshop dir");
+        write_core_package(&workshop.join("RExtCore-2.0.0.rextpkg"));
+        let plugin_path = package_path(&workshop, &PackageSpec::plugin("Alpha", "1.0.0"));
+        let core_path = workshop.join("RExtCore-2.0.0.rextpkg");
+
+        assert_eq!(
+            rext_package_kind(plugin_path.display().to_string()).expect("plugin kind"),
+            "plugin"
+        );
+        assert_eq!(
+            rext_package_kind(core_path.display().to_string()).expect("core kind"),
+            "core"
+        );
+        let corrupt = workshop.join("corrupt.rextpkg");
+        write(&corrupt, b"not a zip archive");
+        let error = rext_package_kind(corrupt.display().to_string()).expect_err("corrupt package");
+        assert!(
+            error.code.starts_with("package."),
+            "unexpected code {}",
+            error.code
+        );
     }
 
     #[test]

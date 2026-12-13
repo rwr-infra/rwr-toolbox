@@ -479,7 +479,6 @@
             "needsUpdate": "Update available",
             "compatible": "Compatible",
             "incompatible": "Incompatible",
-            "compat": "Requires RExtCore {{ version }}",
             "corePackage": "Core package"
         },
         "incompatible": {
