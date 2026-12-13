@@ -166,6 +166,14 @@
                                     track $index
                                 ) {
                                     <li class="text-xs break-all">
+                                        @if (
+                                            errorHeadline(reason);
+                                            as headlineKey
+                                        ) {
+                                            <span class="block font-medium">{{
+                                                t(headlineKey)
+                                            }}</span>
+                                        }
                                         <span
                                             class="font-mono text-base-content/70"
                                             >{{ reason.code }}</span
@@ -355,6 +363,21 @@
                                                     <li
                                                         class="text-xs break-all"
                                                     >
+                                                        @if (
+                                                            errorHeadline(
+                                                                reason
+                                                            );
+                                                            as headlineKey
+                                                        ) {
+                                                            <span
+                                                                class="block font-medium"
+                                                                >{{
+                                                                    t(
+                                                                        headlineKey
+                                                                    )
+                                                                }}</span
+                                                            >
+                                                        }
                                                         <span
                                                             class="font-mono text-base-content/70"
                                                             >{{
@@ -486,10 +509,21 @@
                         <ul class="mt-1 space-y-1">
                             @for (warning of warnings(); track $index) {
                                 <li class="text-xs break-all">
-                                    <span class="font-mono">{{
-                                        warning.code
-                                    }}</span>
-                                    <span>&middot; {{ warning.message }}</span>
+                                    @if (
+                                        errorHeadline(warning);
+                                        as headlineKey
+                                    ) {
+                                        <span class="block font-medium">{{
+                                            t(headlineKey)
+                                        }}</span>
+                                    }
+                                    <span
+                                        class="font-mono text-base-content/70"
+                                        >{{ warning.code }}</span
+                                    >
+                                    <span class="text-base-content/70"
+                                        >&middot; {{ warning.message }}</span
+                                    >
                                 </li>
                             }
                         </ul>
