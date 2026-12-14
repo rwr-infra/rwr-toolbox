@@ -204,11 +204,22 @@ export class RextComponent implements OnInit {
                 return;
             }
             if (kind === 'core') {
-                this.rextService.installCore(selected).subscribe((result) => {
-                    if (result) {
-                        this.refreshAfterMutation();
-                    }
-                });
+                // An installed core turns "install" into "update" (same
+                // semantics as the dedicated update button): the backend
+                // update command handles reinstall, upgrade and downgrade.
+                if (this.scan()?.core) {
+                    this.rextService.updateCore(selected).subscribe((result) => {
+                        if (result) {
+                            this.refreshAfterMutation();
+                        }
+                    });
+                } else {
+                    this.rextService.installCore(selected).subscribe((result) => {
+                        if (result) {
+                            this.refreshAfterMutation();
+                        }
+                    });
+                }
             } else {
                 this.rextService
                     .install(selected, false)
@@ -227,13 +238,23 @@ export class RextComponent implements OnInit {
             return;
         }
         if (pkg.kind === 'core') {
-            // Core packages install through the dedicated lifecycle command
-            // (spec §9.4); there is no "install and enable" for the core.
-            this.rextService.installCore(pkg.path).subscribe((result) => {
-                if (result) {
-                    this.refreshAfterMutation();
-                }
-            });
+            // Core packages route through the dedicated lifecycle commands:
+            // an installed core turns "install" into "update" (same semantics
+            // as the core-card update button); there is no "install and
+            // enable" for the core.
+            if (this.scan()?.core) {
+                this.rextService.updateCore(pkg.path).subscribe((result) => {
+                    if (result) {
+                        this.refreshAfterMutation();
+                    }
+                });
+            } else {
+                this.rextService.installCore(pkg.path).subscribe((result) => {
+                    if (result) {
+                        this.refreshAfterMutation();
+                    }
+                });
+            }
             return;
         }
         this.rextService.install(pkg.path, enable).subscribe((result) => {

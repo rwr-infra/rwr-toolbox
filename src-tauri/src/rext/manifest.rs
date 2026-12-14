@@ -1117,24 +1117,12 @@ fn require<'a>(
     })
 }
 
-fn ensure_known_fields(
-    entries: Mapping<'_>,
-    prefix: &str,
-    allowed: &[&str],
-) -> Result<(), ManifestError> {
-    for (key, _) in entries {
-        if !allowed.contains(&key.as_str()) {
-            let field = if prefix.is_empty() {
-                key.clone()
-            } else {
-                format!("{prefix}.{key}")
-            };
-            return Err(ManifestError::UnknownField { field });
-        }
-    }
-    Ok(())
-}
-
+/// Lenient field validation (user feedback): unknown fields are ignored, not
+/// rejected — forward-compatible with manifest extensions like a future
+/// `description` field this toolbox does not support yet. Structural
+/// validation (required fields, types, values) stays strict; only the
+/// unknown-key rule was relaxed, so `ManifestError::UnknownField` is now
+/// unreachable from parsing.
 fn parse_sha256(node: &Node, field: &str) -> Result<Sha256Hex, ManifestError> {
     let value = expect_scalar(node, field)?;
     Sha256Hex::parse(value).ok_or_else(|| ManifestError::InvalidSha256 {
@@ -1336,7 +1324,6 @@ fn parse_file_entry(
 ) -> Result<(FileEntry, String, String), ManifestError> {
     let field_prefix = format!("files.{}[{index}]", section.as_str());
     let entries = expect_mapping(node, &field_prefix)?;
-    ensure_known_fields(entries, &field_prefix, &["path", "target", "sha256"])?;
 
     let path_field = format!("{field_prefix}.path");
     let target_field = format!("{field_prefix}.target");
@@ -1413,7 +1400,6 @@ fn ensure_unique_entries(entries: FieldLocations) -> Result<(), ManifestError> {
 
 fn parse_patch_info(node: &Node) -> Result<PatchInfo, ManifestError> {
     let entries = expect_mapping(node, "patchInfo")?;
-    ensure_known_fields(entries, "patchInfo", &["patchProtocol", "replacements"])?;
 
     let protocol_node = require(entries, "patchProtocol", "patchInfo.patchProtocol")?;
     let patch_protocol = parse_u32_strict(protocol_node, "patchInfo.patchProtocol")?;
@@ -1433,11 +1419,6 @@ fn parse_patch_info(node: &Node) -> Result<PatchInfo, ManifestError> {
         })?;
         let prefix = format!("patchInfo.replacements.{exe_name}");
         let value_entries = expect_mapping(value, &prefix)?;
-        ensure_known_fields(
-            value_entries,
-            &prefix,
-            &["patchedSectionFingerprint", "writes"],
-        )?;
 
         let fingerprint_field = format!("{prefix}.patchedSectionFingerprint");
         let fingerprint_node = require(
@@ -1465,7 +1446,6 @@ fn parse_patch_info(node: &Node) -> Result<PatchInfo, ManifestError> {
         {
             let item_prefix = format!("{writes_field}[{index}]");
             let item_entries = expect_mapping(item, &item_prefix)?;
-            ensure_known_fields(item_entries, &item_prefix, &["foa", "bytes"])?;
 
             let foa_field = format!("{item_prefix}.foa");
             let bytes_field = format!("{item_prefix}.bytes");
@@ -1507,24 +1487,6 @@ impl Manifest {
             Node::Mapping(entries) => entries,
             Node::Scalar(_) | Node::Sequence(_) => return Err(ManifestError::RootNotMapping),
         };
-        ensure_known_fields(
-            entries,
-            "",
-            &[
-                "schemaVersion",
-                "kind",
-                "name",
-                "version",
-                "rextcoreCompatVersion",
-                "entryDll",
-                "preview",
-                "originalInfo",
-                "patchInfo",
-                "dependencies",
-                "conflicts",
-                "files",
-            ],
-        )?;
 
         let schema_version = {
             let node = require(entries, "schemaVersion", "schemaVersion")?;
@@ -1610,7 +1572,6 @@ impl Manifest {
                 for (index, item) in items.iter().enumerate() {
                     let prefix = format!("{field}[{index}]");
                     let item_entries = expect_mapping(item, &prefix)?;
-                    ensure_known_fields(item_entries, &prefix, &["name", "version"])?;
                     conflicts.push(Conflict {
                         name: parse_name(
                             require(item_entries, "name", &format!("{prefix}.name"))?,
@@ -1628,7 +1589,6 @@ impl Manifest {
 
         let files_node = require(entries, "files", "files")?;
         let file_entries = expect_mapping(files_node, "files")?;
-        ensure_known_fields(file_entries, "files", &["plugin", "gameFiles", "config"])?;
 
         let draft = ManifestDraft {
             kind,
@@ -1688,15 +1648,9 @@ impl Manifest {
 
 fn parse_original_info(node: &Node, kind: ManifestKind) -> Result<OriginalInfo, ManifestError> {
     let entries = expect_mapping(node, "originalInfo")?;
-    ensure_known_fields(entries, "originalInfo", &["rwr_game.exe"])?;
 
     let exe_node = require(entries, "rwr_game.exe", "originalInfo.rwr_game.exe")?;
     let exe_entries = expect_mapping(exe_node, "originalInfo.rwr_game.exe")?;
-    ensure_known_fields(
-        exe_entries,
-        "originalInfo.rwr_game.exe",
-        &["originalExeSha256", "gameVersionLabel"],
-    )?;
 
     // Spec §7.5: sub-plugins only keep the pristine EXE SHA-256, so the
     // informational label is rejected for `kind: plugin` like any unknown field.
@@ -2273,15 +2227,21 @@ mod tests {
     }
 
     #[test]
-    fn rext_manifest_rejects_unknown_and_missing_fields() {
-        let text = format!("{}unknownField: 1\n", plugin_manifest("TestPlugin"));
-        let error = parse_error(&text);
-        assert_eq!(
-            error,
-            ManifestError::UnknownField {
-                field: "unknownField".to_string()
-            }
+    /// Unknown fields are IGNORED (lenient, forward-compatible with e.g.
+    /// `description`); missing required fields are still rejected.
+    fn rext_manifest_ignores_unknown_and_rejects_missing_fields() {
+        // A future field like `description` parses cleanly.
+        let text = format!("{}description: My plugin\n", plugin_manifest("TestPlugin"));
+        let manifest = parse_manifest_bytes(text.as_bytes()).expect("lenient parse");
+        assert_eq!(manifest.name.as_str(), "TestPlugin");
+
+        // The plugin-only `gameVersionLabel` constraint (spec §7.5) still
+        // rejects, even though unknown keys in general are ignored.
+        let text = plugin_manifest("TestPlugin").replace(
+            &format!("originalExeSha256: {SHA}\n"),
+            &format!("originalExeSha256: {SHA}\n    gameVersionLabel: 1.98.1\n"),
         );
+        let error = parse_error(&text);
         assert_eq!(error.code(), "manifest.unknown_field");
 
         let text = plugin_manifest("TestPlugin").replace("entryDll: TestPlugin.dll\n", "");

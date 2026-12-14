@@ -2249,11 +2249,11 @@ pub fn update_rext_core(
 
     let view = read_installed_view(game_dir)?;
     let core = require_update_core(&view)?;
-    if core.version == manifest.version {
-        return Err(InstallerError::CoreUpdateSameVersion {
-            version: manifest.version,
-        });
-    }
+    // A same-version package is a repair reinstall, matching the install
+    // command's semantics: rerunning the full update flow is idempotent for
+    // the core directory (files replace to the same content, user config and
+    // plugins.yaml untouched), so it no longer errors (user feedback: the
+    // "install from file" path already accepted the same version).
     let installed_original = core.original_info.original_exe_sha256;
     let new_original = manifest.original_info.original_exe_sha256;
     if installed_original != new_original {
@@ -8276,8 +8276,11 @@ mod tests {
     }
 
     // TC-CU-006
+    /// A same-version package is a repair reinstall (user feedback: the
+    /// install path already accepted it): the full update flow reruns and
+    /// stays idempotent for user data.
     #[test]
-    fn rext_core_update_rejects_same_version() {
+    fn rext_core_update_same_version_is_repair_reinstall() {
         let (dir, game, _original, original_sha) = game_with_original_exe();
         install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
         let package = core_update_package(
@@ -8285,14 +8288,32 @@ mod tests {
             "same",
             "1.2.2",
             &original_sha,
-            &patch_writes_b(),
+            &patch_writes_a(),
         );
-        assert_update_rejected_without_writes(
-            &game,
-            &package,
-            "installer.core_update_same_version",
-            "§9.6",
+        write(&game.join(format!("{CORE_REL}/user_note.txt")), b"keep me");
+        write_plugins_yaml(&game.join(PLUGINS_YAML_REL), &["Alpha".to_string()])
+            .expect("plugins.yaml");
+        // §9.6 step 11: user data outside the core directory.
+        write(
+            &game.join("Configs/RExtCore/ogre_init.cfg"),
+            b"user config\n",
         );
+
+        let report = update_rext_core(&game, &package).expect("repair update");
+
+        assert_eq!(report.status, CoreStatus::Active);
+        assert!(report.exe_changed);
+        // §9.6 step 11: user data lives OUTSIDE the core directory and
+        // survives the replacement untouched.
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            vec!["Alpha".to_string()]
+        );
+        assert_eq!(
+            fs::read(game.join("Configs/RExtCore/ogre_init.cfg")).expect("user config"),
+            b"user config\n"
+        );
+        assert_eq!(staging_entries(&game), 0);
     }
 
     // TC-CU-007: a lower package version is an explicit downgrade.

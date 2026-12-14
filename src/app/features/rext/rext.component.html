@@ -678,7 +678,12 @@
                                                     name="download"
                                                     class="h-3.5 w-3.5"
                                                 ></i-lucide>
-                                                {{ t('rext.install') }}
+                                                {{
+                                                    pkg.kind === 'core' &&
+                                                    scan()?.core
+                                                        ? t('rext.core.update')
+                                                        : t('rext.install')
+                                                }}
                                             </button>
                                             @if (pkg.kind !== 'core') {
                                                 <button
