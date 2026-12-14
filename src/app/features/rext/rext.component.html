@@ -811,6 +811,18 @@
                               })
                     }}
                 </p>
+                @if (!target.isCore) {
+                    <label class="mt-3 flex cursor-pointer items-start gap-2">
+                        <input
+                            type="checkbox"
+                            class="checkbox checkbox-sm checkbox-warning"
+                            [(ngModel)]="cascadeUninstall"
+                        />
+                        <span class="text-sm">{{
+                            t('rext.plugins.cascadeUninstall')
+                        }}</span>
+                    </label>
+                }
                 <label class="mt-3 flex cursor-pointer items-start gap-2">
                     <input
                         type="checkbox"

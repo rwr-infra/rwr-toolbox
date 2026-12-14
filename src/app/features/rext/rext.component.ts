@@ -92,6 +92,8 @@ export class RextComponent implements OnInit {
 
     /** "Also delete configuration" checkbox in the uninstall modal. */
     removeConfigOnUninstall = false;
+    /** Uninstall enabled dependents together with the target (force). */
+    cascadeUninstall = false;
 
     /** Enabled plugins in `plugins.yaml` order, then the rest by name. */
     readonly plugins = computed(() => {
@@ -377,6 +379,7 @@ export class RextComponent implements OnInit {
 
     openUninstall(plugin: RextPluginView): void {
         this.removeConfigOnUninstall = false;
+        this.cascadeUninstall = false;
         this.uninstallTarget.set({ name: plugin.name, isCore: false });
         // Focus the dialog title once the modal is rendered; Escape and the
         // title's aria-labelledby anchor the keyboard/screen-reader path.
@@ -386,6 +389,7 @@ export class RextComponent implements OnInit {
     /** Open the uninstall modal for RExtCore (spec §9.7). */
     openCoreUninstall(): void {
         this.removeConfigOnUninstall = false;
+        this.cascadeUninstall = false;
         this.uninstallTarget.set({
             name: this.scan()?.core?.name || 'RExtCore',
             isCore: true,
@@ -410,9 +414,11 @@ export class RextComponent implements OnInit {
             : this.rextService.uninstall(
                   target.name,
                   this.removeConfigOnUninstall,
+                  this.cascadeUninstall,
               );
         request.subscribe((result) => {
             this.removeConfigOnUninstall = false;
+            this.cascadeUninstall = false;
             if (result) {
                 this.refreshAfterMutation();
             }

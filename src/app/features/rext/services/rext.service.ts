@@ -363,10 +363,12 @@ export class RextService {
     uninstall(
         name: string,
         removeConfig: boolean,
+        force = false,
     ): Observable<RextUninstallReportView | null> {
         return this.mutate<RextUninstallReportView>('rext_uninstall', {
             name,
             removeConfig,
+            force,
         });
     }
 

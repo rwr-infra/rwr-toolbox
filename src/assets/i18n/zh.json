@@ -682,7 +682,8 @@
             "cascadeOk": "全部禁用",
             "badgeEnabled": "已启用",
             "badgeInstalled": "未启用",
-            "badgeBroken": "已损坏"
+            "badgeBroken": "已损坏",
+            "cascadeUninstall": "同时卸载依赖此插件且已启用的插件"
         },
         "order": {
             "conflictTitle": "依赖顺序冲突",

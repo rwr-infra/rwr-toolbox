@@ -15,6 +15,8 @@
 
 use std::fs::{self, File};
 use std::io::Read;
+#[cfg(all(windows, not(test)))]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, MutexGuard};
@@ -1308,6 +1310,11 @@ fn detect_game_running() -> Result<bool, SerializedError> {
     probe_game_running_cached(Instant::now(), GAME_PROBE_TTL, probe_game_running)
 }
 
+/// Windows `CREATE_NO_WINDOW` process flag: console tools like `tasklist`
+/// would otherwise flash a console window on every mutating command.
+#[cfg(all(windows, not(test)))]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// One fail-closed `tasklist` probe, retried once before surfacing the error.
 #[cfg(not(test))]
 fn probe_game_running() -> Result<bool, SerializedError> {
@@ -1315,6 +1322,9 @@ fn probe_game_running() -> Result<bool, SerializedError> {
     for _ in 0..GAME_CHECK_ATTEMPTS {
         let mut command = Command::new("tasklist");
         command.args(["/FI", "IMAGENAME eq rwr_game.exe", "/FO", "CSV", "/NH"]);
+        // Hide the console window this console tool would otherwise pop up
+        // on every mutating command (user feedback #1).
+        command.creation_flags(CREATE_NO_WINDOW);
         match run_process_with_timeout(&mut command, GAME_CHECK_TIMEOUT) {
             Ok(output) if output.status.success() => {
                 return Ok(tasklist_reports_game(&String::from_utf8_lossy(
@@ -2415,8 +2425,10 @@ pub async fn rext_uninstall(
     game_dir: String,
     name: String,
     remove_config: bool,
-    force: bool,
+    // Absent in older frontend calls; treated as `false` (plain uninstall).
+    force: Option<bool>,
 ) -> Result<UninstallReportView, SerializedError> {
+    let force = force.unwrap_or(false);
     run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
         uninstall_rext(game_dir, &name, remove_config, force, game_running)
     })

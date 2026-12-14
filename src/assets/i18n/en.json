@@ -682,7 +682,8 @@
             "cascadeOk": "Disable all",
             "badgeEnabled": "Enabled",
             "badgeInstalled": "Not enabled",
-            "badgeBroken": "Broken"
+            "badgeBroken": "Broken",
+            "cascadeUninstall": "Also uninstall plugins that depend on this one and are enabled"
         },
         "order": {
             "conflictTitle": "Dependency order conflict",
