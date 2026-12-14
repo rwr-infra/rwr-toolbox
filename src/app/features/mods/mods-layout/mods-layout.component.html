@@ -1,4 +1,5 @@
 <div class="p-2 sm:p-4" *transloco="let t">
+    @if (!rextActive()) {
     <div class="tabs tabs-box mb-3">
         <a
             class="tab gap-2"
@@ -24,15 +25,8 @@
         >
             {{ t('menu.assets') }}
         </a>
-        <a
-            class="tab gap-2"
-            routerLink="/mods/rext"
-            routerLinkActive="tab-active"
-            [routerLinkActiveOptions]="{ exact: true }"
-        >
-            {{ t('menu.rext') }}
-        </a>
     </div>
+    }
 
     <router-outlet></router-outlet>
 </div>
