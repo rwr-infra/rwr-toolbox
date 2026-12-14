@@ -63,6 +63,37 @@ export class AppComponent implements OnInit {
         );
     }
 
+    /**
+     * Controlled expansion state per group label. Native <details> toggling
+     * races with router navigation (a child click collapsed the group), so
+     * expansion is a plain signal: the summary toggles it explicitly, child
+     * navigation forces it open, and tab switches inside the group leave it
+     * untouched.
+     */
+    private readonly expandedGroups = signal<Set<string>>(new Set());
+
+    private groupKey(item: MenuItem): string {
+        return item.label ?? item.icon ?? '';
+    }
+
+    isExpanded(item: MenuItem): boolean {
+        return (
+            this.expandedGroups().has(this.groupKey(item)) ||
+            this.hasActiveChild(item)
+        );
+    }
+
+    toggleGroup(item: MenuItem): void {
+        const next = new Set(this.expandedGroups());
+        const key = this.groupKey(item);
+        if (next.has(key)) {
+            next.delete(key);
+        } else {
+            next.add(key);
+        }
+        this.expandedGroups.set(next);
+    }
+
     /** True while any child route of the group is active (keeps it open). */
     hasActiveChild(item: MenuItem): boolean {
         return (item.children ?? []).some(

@@ -23,9 +23,13 @@
                          only; navigation and the single highlight live on the
                          children. Any child route keeps the group open. -->
                     <li>
-                        <details [open]="hasActiveChild(item)">
+                        <details
+                            [open]="isExpanded(item)"
+                            (click)="$event.preventDefault()"
+                        >
                             <summary
                                 class="py-2 px-3 text-sm cursor-pointer"
+                                (click)="toggleGroup(item)"
                             >
                                 <i-lucide
                                     [name]="item.icon"
