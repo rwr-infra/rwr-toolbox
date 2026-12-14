@@ -120,6 +120,26 @@ export interface RextCoreInstallReportView {
     backupDir?: string;
 }
 
+/** Successful RExtCore update report (spec §9.6). */
+export interface RextCoreUpdateReportView {
+    /** Installed core version before the update. */
+    fromVersion: string;
+    /** Installed core version after the update. */
+    toVersion: string;
+    /** Derived state after the update (`active` / `disabled`). */
+    status: string;
+    /** Whether the game executable was rewritten. */
+    exeChanged: boolean;
+    /** SHA-256 of the game executable after the update. */
+    exeSha256: string;
+    /** §8.3 fingerprint backfilled into the new manifest. */
+    sectionFingerprint: string;
+    /** Transaction id. */
+    txid: string;
+    /** Backup directory; the old core directory is backed up below it. */
+    backupDir?: string;
+}
+
 /** Successful RExtCore enable/disable report (spec §9.5). */
 export interface RextCoreToggleReportView {
     /** Derived state after the action (`active` / `disabled`). */

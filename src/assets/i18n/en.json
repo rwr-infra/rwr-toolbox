@@ -448,6 +448,8 @@
             "installer_core_patch_missing": "The package has no game executable patch for this core build.",
             "installer_core_unavailable": "RExtCore is not usable in its current state.",
             "installer_core_uninstall_has_plugins": "Sub-plugins are still installed; uninstall them before the core.",
+            "installer_core_update_incompatible_plugins": "Some enabled sub-plugins are not compatible with this RExtCore version. Disable them and retry the update.",
+            "installer_core_update_same_version": "This RExtCore version is already installed. Use reinstall or repair instead of updating.",
             "installer_dependency_cycle": "The plugin dependency graph contains a cycle.",
             "installer_dependency_missing": "A required dependency is not installed.",
             "installer_dependency_not_enabled": "A required dependency is not enabled.",
@@ -455,6 +457,7 @@
             "installer_dependency_version": "A dependency does not satisfy the required version range.",
             "installer_dependent_version": "An installed dependent does not accept this version.",
             "installer_dependents_enabled": "Other enabled plugins depend on this plugin.",
+            "installer_exe_baseline_changed": "This RExtCore package targets a different version of rwr_game.exe than the installed core — the game may have been updated. Install the RExtCore version that matches the new game build, or verify the game files and try again.",
             "installer_exe_unknown": "The game's rwr_game.exe has been modified — the game may have updated it. RExtCore doesn't recognize this version yet; please wait for a RExtCore update before trying again.",
             "installer_fingerprint_mismatch": "The patched game executable doesn't match what RExtCore expects — the game may have updated. Please wait for a RExtCore update, or verify the game files and try again.",
             "installer_game_exe_missing": "The game executable (rwr_game.exe) is missing.",
@@ -650,6 +653,7 @@
             "disabledHint": "The enabled state is defined by whether the game executable carries the RExtCore patch (spec §9.5) — ogre_init.cfg is only read by the patched executable. Click Enable to patch the current executable.",
             "uninstallTitle": "Uninstall RExtCore",
             "uninstallConfirm": "Uninstall \"{{ name }}\"? The game executable is restored from the pristine backup. Configuration is kept by default.",
+            "update": "Update from package…",
             "openBackups": "Open backups folder"
         },
         "status": {

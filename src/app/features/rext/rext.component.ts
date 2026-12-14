@@ -152,12 +152,11 @@ export class RextComponent implements OnInit {
         queueMicrotask(() => this.refresh());
     }
 
-    /** Install a `.rextpkg` chosen through the native file dialog. */
-    async onInstallFromFile(): Promise<void> {
-        if (!this.gameDir() || this.loading()) {
-            return;
-        }
-
+    /**
+     * Pick one `.rextpkg` through the native dialog while holding the shared
+     * loading flag, so no command can start behind the dialog.
+     */
+    private async pickPackageFile(): Promise<string | null> {
         this.rextService.beginBusy();
         let selected: string | string[] | null;
         try {
@@ -177,12 +176,23 @@ export class RextComponent implements OnInit {
             });
         } catch (error) {
             console.error('Failed to open REXT package dialog:', error);
-            return;
+            return null;
         } finally {
             this.rextService.endBusy();
         }
+        return typeof selected === 'string' && selected !== ''
+            ? selected
+            : null;
+    }
 
-        if (typeof selected !== 'string' || selected === '') {
+    /** Install a `.rextpkg` chosen through the native file dialog. */
+    async onInstallFromFile(): Promise<void> {
+        if (!this.gameDir() || this.loading()) {
+            return;
+        }
+
+        const selected = await this.pickPackageFile();
+        if (!selected) {
             return;
         }
 
@@ -227,6 +237,29 @@ export class RextComponent implements OnInit {
             return;
         }
         this.rextService.install(pkg.path, enable).subscribe((result) => {
+            if (result) {
+                this.refreshAfterMutation();
+            }
+        });
+    }
+
+    /**
+     * Update RExtCore from a `.rextpkg` chosen through the native dialog
+     * (spec §9.6).
+     *
+     * The package kind is validated by the backend: a plugin package is
+     * rejected with `installer.package_not_core` through the shared error
+     * banner.
+     */
+    async onUpdateCoreFromFile(): Promise<void> {
+        if (!this.scan()?.core || this.loading()) {
+            return;
+        }
+        const selected = await this.pickPackageFile();
+        if (!selected) {
+            return;
+        }
+        this.rextService.updateCore(selected).subscribe((result) => {
             if (result) {
                 this.refreshAfterMutation();
             }

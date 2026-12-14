@@ -448,6 +448,8 @@
             "installer_core_patch_missing": "该核心版本没有对应的主程序补丁。",
             "installer_core_unavailable": "RExtCore 当前状态不可用。",
             "installer_core_uninstall_has_plugins": "仍有子插件已安装，请先卸载子插件再卸载核心。",
+            "installer_core_update_incompatible_plugins": "仍有已启用的子插件不兼容该版本 RExtCore。请先禁用这些插件后重试更新。",
+            "installer_core_update_same_version": "该 RExtCore 版本已经安装。请使用重装或修复，而不是更新。",
             "installer_dependency_cycle": "插件依赖关系存在循环。",
             "installer_dependency_missing": "缺少必需的前置插件。",
             "installer_dependency_not_enabled": "必需的前置插件未启用。",
@@ -455,6 +457,7 @@
             "installer_dependency_version": "前置插件不满足版本要求。",
             "installer_dependent_version": "已安装的依赖方不接受该版本。",
             "installer_dependents_enabled": "其他已启用插件依赖该插件。",
+            "installer_exe_baseline_changed": "该 RExtCore 更新包面向的游戏主程序版本与已安装核心不一致，可能是游戏已更新。请改用与新游戏版本匹配的 RExtCore，或校验游戏完整性后重试。",
             "installer_exe_unknown": "当前游戏 rwr_game.exe 已被修改，可能是游戏更新了这个文件。RExtCore 暂时无法识别，请等待 RExtCore 更新支持后再操作。",
             "installer_fingerprint_mismatch": "打完补丁后的游戏文件与 RExtCore 期望的不一致，可能是游戏已更新。请等待 RExtCore 更新支持，或校验游戏完整性后重试。",
             "installer_game_exe_missing": "缺少游戏主程序（rwr_game.exe）。",
@@ -650,6 +653,7 @@
             "disabledHint": "启用状态由游戏主程序是否带有 RExtCore 补丁决定（规范 §9.5）——ogre_init.cfg 只有补丁后的主程序才会读取。点击“启用”可为当前主程序打补丁。",
             "uninstallTitle": "卸载 RExtCore",
             "uninstallConfirm": "确定卸载 \"{{ name }}\"？游戏主程序将使用原版备份还原，配置默认保留。",
+            "update": "从包更新…",
             "openBackups": "打开备份文件夹"
         },
         "status": {

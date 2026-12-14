@@ -12,6 +12,7 @@ import { listen } from '@tauri-apps/api/event';
 import {
     RextCoreInstallReportView,
     RextCoreToggleReportView,
+    RextCoreUpdateReportView,
     RextCoreUninstallReportView,
     RextDisableReportView,
     RextEnabledOrderView,
@@ -221,6 +222,15 @@ export class RextService {
         });
     }
 
+    /** Update RExtCore with a same-baseline package (spec §9.6). */
+    updateCore(
+        packagePath: string,
+    ): Observable<RextCoreUpdateReportView | null> {
+        return this.mutate<RextCoreUpdateReportView>('rext_update_core', {
+            packagePath,
+        });
+    }
+
     /** Enable RExtCore by re-applying the patch (spec §9.5). */
     enableCore(): Observable<RextCoreToggleReportView | null> {
         return this.mutate<RextCoreToggleReportView>('rext_enable_core', {});
@@ -284,8 +294,10 @@ export class RextService {
             return;
         }
         void invoke<unknown>('rext_prune_backups', { gameDir, limit }).catch(
-            () => {
-                // Retention never blocks or fails the mutation that ran.
+            (error: unknown) => {
+                // Retention never blocks or fails the mutation that ran;
+                // failures surface only in the debug log (TASK decision).
+                console.warn('[REXT] backup prune skipped:', error);
             },
         );
     }

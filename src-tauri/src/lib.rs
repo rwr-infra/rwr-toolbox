@@ -326,6 +326,7 @@ pub fn run() {
             rext::commands::rext_enable_core,
             rext::commands::rext_disable_core,
             rext::commands::rext_uninstall_core,
+            rext::commands::rext_update_core,
             steam_launch::steam_check_rwr_available,
             steam_launch::steam_launch_rwr,
             version_check::get_update_status,

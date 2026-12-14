@@ -34,9 +34,10 @@ use super::compat::{is_core_compatible, CoreCompatError, StrictVersion};
 use super::installer::{
     disable_rext_core, disable_subplugin, enable_rext_core, enable_subplugin,
     install_and_enable_subplugin, install_rext_core, install_subplugin, uninstall_rext_core,
-    uninstall_subplugin, ConflictSource, CoreInstallReport, CoreToggleReport, CoreUninstallReport,
-    DisableReport, EnableReport, GameFileOutcome, InstallAndEnableReport, InstallReport,
-    InstallerError, UninstallReport, BACKUPS_REL, PLUGINS_YAML_REL,
+    uninstall_subplugin, update_rext_core, ConflictSource, CoreInstallReport, CoreToggleReport,
+    CoreUninstallReport, CoreUpdateReport, DisableReport, EnableReport, GameFileOutcome,
+    InstallAndEnableReport, InstallReport, InstallerError, UninstallReport, BACKUPS_REL,
+    PLUGINS_YAML_REL,
 };
 use super::manifest::{
     names_conflict, parse_manifest_bytes, Manifest, ManifestError, ManifestKind,
@@ -553,6 +554,32 @@ fn installer_error(error: &InstallerError) -> SerializedError {
                 "actual": actual.to_string(),
             })),
         ),
+        InstallerError::ExeBaselineChanged {
+            installed,
+            declared,
+            backup,
+        } => (
+            format!(
+                "RExtCore package targets a different rwr_game.exe build (installed \
+                 {installed}, package {declared})"
+            ),
+            Some(json!({
+                "installed": installed.to_string(),
+                "declared": declared.to_string(),
+                "backup": backup.as_ref().map(|hash| hash.to_string()),
+            })),
+        ),
+        InstallerError::CoreUpdateSameVersion { version } => (
+            format!("RExtCore {version} is already installed; reinstall or repair it instead"),
+            Some(json!({ "version": version.to_string() })),
+        ),
+        InstallerError::CoreUpdateIncompatiblePlugins { plugins } => (
+            format!(
+                "RExtCore update is blocked by incompatible enabled sub-plugins: {}",
+                plugins.join(", ")
+            ),
+            Some(json!({ "plugins": plugins })),
+        ),
         InstallerError::CoreHasEnabledPlugins { plugins } => (
             format!(
                 "RExtCore cannot be disabled while sub-plugins are enabled: {}",
@@ -889,6 +916,29 @@ pub struct CoreInstallView {
     pub backup_dir: Option<String>,
 }
 
+/// Successful RExtCore update report (spec §9.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreUpdateView {
+    /// Installed core version before the update.
+    pub from_version: String,
+    /// Installed core version after the update.
+    pub to_version: String,
+    /// Derived state after the update (`active` / `disabled`).
+    pub status: String,
+    /// Whether the game executable was rewritten.
+    pub exe_changed: bool,
+    /// SHA-256 of the game executable after the update.
+    pub exe_sha256: String,
+    /// §8.3 fingerprint backfilled into the new manifest.
+    pub section_fingerprint: String,
+    /// Transaction id.
+    pub txid: String,
+    /// Backup directory; the old core directory is backed up below it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_dir: Option<String>,
+}
+
 /// Successful RExtCore enable / disable report (spec §9.5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1006,6 +1056,21 @@ impl From<CoreInstallReport> for CoreInstallView {
                 .into_iter()
                 .map(|file| file.target)
                 .collect(),
+            backup_dir: report.backup_dir.map(|path| path.display().to_string()),
+        }
+    }
+}
+
+impl From<CoreUpdateReport> for CoreUpdateView {
+    fn from(report: CoreUpdateReport) -> Self {
+        Self {
+            from_version: report.from_version.to_string(),
+            to_version: report.to_version.to_string(),
+            status: core_status_label(report.status).to_string(),
+            exe_changed: report.exe_changed,
+            exe_sha256: report.exe_sha256.to_string(),
+            section_fingerprint: report.section_fingerprint.to_string(),
+            txid: report.txid,
             backup_dir: report.backup_dir.map(|path| path.display().to_string()),
         }
     }
@@ -2000,6 +2065,18 @@ fn uninstall_core_rext(
     Ok(uninstall_rext_core(&game_dir, remove_config)?.into())
 }
 
+/// Update core to a same-baseline package (spec §9.6); the caller supplies
+/// the game-running flag.
+fn update_core_rext(
+    game_dir: &Path,
+    package_path: &Path,
+    game_running: bool,
+) -> Result<CoreUpdateView, SerializedError> {
+    let game_dir = ensure_game_dir_configured(game_dir, "state.game_dir_missing")?;
+    ensure_game_not_running(game_running)?;
+    Ok(update_rext_core(&game_dir, package_path)?.into())
+}
+
 /// Scan RExt state in one game directory (read only; spec §9.1 / §9.2).
 ///
 /// Read-only command: it deliberately has no game-running check. When
@@ -2388,6 +2465,18 @@ pub async fn rext_uninstall_core(
 ) -> Result<CoreUninstallView, SerializedError> {
     run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
         uninstall_core_rext(game_dir, remove_config, game_running)
+    })
+}
+
+/// Update RExtCore with a same-baseline `kind: core` package (spec §9.6).
+#[tauri::command]
+pub async fn rext_update_core(
+    app: AppHandle,
+    game_dir: String,
+    package_path: String,
+) -> Result<CoreUpdateView, SerializedError> {
+    run_mutation(app_progress(&app), &game_dir, |game_dir, game_running| {
+        update_core_rext(game_dir, Path::new(&package_path), game_running)
     })
 }
 
@@ -4450,13 +4539,16 @@ mod tests {
         assert_eq!(error.spec_ref, "§9.2");
     }
 
-    // TC-CMD-001: the four core commands are blocked by the game-running lock
+    // TC-CMD-001: the five core commands are blocked by the game-running lock
     // with zero side effects (spec §9.2 step 7).
     #[test]
     fn rext_core_commands_blocked_by_game_running_lock() {
         let (dir, game) = game_sandbox();
         install_core(&game);
         let package = package_path(dir.path(), &PackageSpec::plugin("Alpha", "1.0.0"));
+        // A valid same-baseline update package: only the lock can reject it.
+        let update_package = dir.path().join("RExtCore-2.0.0.rextpkg");
+        write_core_package(&update_package);
         let before = snapshot(&game);
 
         let attempts: Vec<(&str, Result<(), SerializedError>)> = vec![
@@ -4469,6 +4561,10 @@ mod tests {
             (
                 "uninstall core",
                 uninstall_core_rext(&game, true, true).map(|_| ()),
+            ),
+            (
+                "update core",
+                update_core_rext(&game, &update_package, true).map(|_| ()),
             ),
         ];
 

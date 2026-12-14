@@ -1,15 +1,14 @@
 //! Sub-plugin install / enable / disable / uninstall transactions
 //! (spec §9.3, §9.8–§9.13).
 //!
-//! ## CP3 boundary
+//! ## Scope
 //!
-//! Only sub-plugin lifecycle actions are implemented here. RExtCore
-//! install/update/disable/uninstall (EXE patch flows, §9.4–§9.7), `gameFiles`
-//! installation, Workshop download, `.rextpkg` packing and Tauri command
-//! wiring are later checkpoints (CP4+). A package that declares `gameFiles`
-//! entries is rejected with [`InstallerError::UnsupportedFeature`] instead of
-//! silently skipping declared payload, so an install can never leave a
-//! half-applied package.
+//! Sub-plugin and RExtCore lifecycles are implemented here (spec §9.3–§9.13),
+//! including the same-baseline RExtCore update (spec §9.6). Workshop download,
+//! `.rextpkg` packing and Tauri command wiring live outside this module. A
+//! package that declares an unsupported feature is rejected with
+//! [`InstallerError::UnsupportedFeature`] instead of silently skipping declared
+//! payload, so an install can never leave a half-applied package.
 //!
 //! `state.yaml` persistence (§9.3 step 8) is not part of CP3 either: installed
 //! state is derived from disk and `plugins.yaml` by [`super::state`], which is
@@ -52,7 +51,7 @@ use yaml_rust2::yaml::Hash;
 use yaml_rust2::{Yaml, YamlEmitter, YamlLoader};
 use zip::ZipArchive;
 
-use super::compat::{ensure_core_compatible, CoreCompatError, StrictVersion};
+use super::compat::{ensure_core_compatible, is_core_compatible, CoreCompatError, StrictVersion};
 use super::manifest::{
     backfill_patched_section_fingerprint, names_conflict, parse_manifest_bytes, validate_name,
     validate_relative_path, BackfillError, FileEntry, FileSection, Manifest, ManifestKind,
@@ -189,6 +188,30 @@ pub enum InstallerError {
         expected: Sha256Hex,
         /// Actual backup hash.
         actual: Sha256Hex,
+    },
+    /// A core update package targets a different game build than the
+    /// installed RExtCore (spec §9.6 step 3).
+    ///
+    /// This is the "the game was updated" case: cross-baseline core updates
+    /// need a package packed against the new executable.
+    ExeBaselineChanged {
+        /// `originalExeSha256` the installed core targets.
+        installed: Sha256Hex,
+        /// `originalExeSha256` the package declares.
+        declared: Sha256Hex,
+        /// Pristine backup digest when the backup is not the declared build.
+        backup: Option<Sha256Hex>,
+    },
+    /// The package is the already installed core version (spec §9.6 step 2).
+    CoreUpdateSameVersion {
+        /// Installed and package version.
+        version: StrictVersion,
+    },
+    /// Enabled sub-plugins are not compatible with the package's
+    /// `rextcoreCompatVersion` (spec §9.6 step 6).
+    CoreUpdateIncompatiblePlugins {
+        /// Every incompatible enabled sub-plugin, in `plugins.yaml` order.
+        plugins: Vec<String>,
     },
     /// RExtCore cannot be disabled while sub-plugins are enabled (spec §9.5).
     ///
@@ -423,6 +446,11 @@ impl InstallerError {
             Self::ExeUnknown { .. } => "installer.exe_unknown",
             Self::OriginalBackupMissing { .. } => "installer.original_backup_missing",
             Self::OriginalBackupMismatch { .. } => "installer.original_backup_mismatch",
+            Self::ExeBaselineChanged { .. } => "installer.exe_baseline_changed",
+            Self::CoreUpdateSameVersion { .. } => "installer.core_update_same_version",
+            Self::CoreUpdateIncompatiblePlugins { .. } => {
+                "installer.core_update_incompatible_plugins"
+            }
             Self::CoreHasEnabledPlugins { .. } => "installer.core_has_enabled_plugins",
             Self::CoreUninstallHasEnabledPlugins { .. } => "installer.core_uninstall_has_plugins",
             Self::CorePatchMissing { .. } => "installer.core_patch_missing",
@@ -478,6 +506,9 @@ impl InstallerError {
             | Self::OriginalBackupMismatch { .. } => "§8.5",
             Self::CoreHasEnabledPlugins { .. } => "§9.5",
             Self::CoreUninstallHasEnabledPlugins { .. } => "§9.7",
+            Self::ExeBaselineChanged { .. }
+            | Self::CoreUpdateSameVersion { .. }
+            | Self::CoreUpdateIncompatiblePlugins { .. } => "§9.6",
             Self::CorePatchMissing { .. } => "§9.4",
             Self::FingerprintMismatch { .. } => "§8.3",
             Self::Patch(source) => source.spec_ref(),
@@ -755,6 +786,27 @@ pub struct CoreInstallReport {
     /// `gameFiles` targets installed and backed up (spec §9.8 step 8).
     pub game_files: Vec<GameFileInstall>,
     /// Backup directory when anything was backed up.
+    pub backup_dir: Option<PathBuf>,
+}
+
+/// Result of a successful RExtCore update (spec §9.6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreUpdateReport {
+    /// Installed core version before the update.
+    pub from_version: StrictVersion,
+    /// Installed core version after the update.
+    pub to_version: StrictVersion,
+    /// Derived state after the update (`active` / `disabled`).
+    pub status: CoreStatus,
+    /// Whether the game executable was rewritten.
+    pub exe_changed: bool,
+    /// SHA-256 of the game executable after the update.
+    pub exe_sha256: Sha256Hex,
+    /// §8.3 fingerprint backfilled into the new manifest.
+    pub section_fingerprint: Sha256Hex,
+    /// Transaction id.
+    pub txid: String,
+    /// Backup directory; the old core directory is backed up below it.
     pub backup_dir: Option<PathBuf>,
 }
 
@@ -2149,6 +2201,299 @@ pub fn install_rext_core(
     })
 }
 
+/// Update RExtCore with a package of the same game baseline (spec §9.6).
+///
+/// Same-baseline only: the package must declare the `originalExeSha256` the
+/// installed core targets. A package for another game build (for example after
+/// a Steam update) is rejected with [`InstallerError::ExeBaselineChanged`];
+/// cross-baseline updates are a separate feature. The installed version must
+/// differ from the package version — the same version is
+/// [`InstallerError::CoreUpdateSameVersion`] (reinstall / repair is the right
+/// flow) — while a lower package version is an explicitly allowed downgrade.
+///
+/// The EXE baseline is resolved from the live executable (spec §9.6 step 3):
+///
+/// | current `rwr_game.exe` | update branch | EXE effect |
+/// |---|---|---|
+/// | managed modification for the installed original | active | re-patched from the pristine backup |
+/// | pristine original (digest match) | disabled | untouched |
+/// | pristine build (section fingerprint match) | disabled | untouched |
+/// | anything else | — | [`InstallerError::ExeUnknown`] |
+///
+/// Every enabled sub-plugin is pre-checked against the package's
+/// `rextcoreCompatVersion` before a byte is written; one incompatible entry
+/// blocks the whole update and names the offenders (spec §9.6 steps 4–6). The
+/// transaction backs up the old core directory, replaces its files, merges the
+/// package defaults into the existing native configuration (§9.13) and leaves
+/// `Configs/RExtCore`, `Logs/RExtCore` and `plugins.yaml` untouched (spec
+/// §9.6 step 11 / step 12). An active core gets the canonical
+/// `ogre_init.cfg`; a disabled core keeps its own loader configuration and
+/// stays disabled (spec §9.6 last paragraph).
+pub fn update_rext_core(
+    game_dir: &Path,
+    package_path: &Path,
+) -> Result<CoreUpdateReport, InstallerError> {
+    let package = validate_package(package_path)?;
+    let manifest = package.manifest.clone();
+    if manifest.kind != ManifestKind::Core {
+        return Err(InstallerError::PackageNotCore {
+            kind: manifest.kind,
+        });
+    }
+    if manifest.name != "RExtCore" || manifest.entry_dll != "RExtCore.dll" {
+        return Err(InstallerError::CoreIdentityInvalid {
+            name: manifest.name.clone(),
+            entry_dll: manifest.entry_dll.clone(),
+        });
+    }
+
+    let view = read_installed_view(game_dir)?;
+    let core = require_update_core(&view)?;
+    if core.version == manifest.version {
+        return Err(InstallerError::CoreUpdateSameVersion {
+            version: manifest.version,
+        });
+    }
+    let installed_original = core.original_info.original_exe_sha256;
+    let new_original = manifest.original_info.original_exe_sha256;
+    if installed_original != new_original {
+        return Err(InstallerError::ExeBaselineChanged {
+            installed: installed_original,
+            declared: new_original,
+            backup: None,
+        });
+    }
+
+    // §9.6 steps 4–6: no write may happen before every enabled sub-plugin is
+    // known to stay compatible with the new core.
+    let incompatible = incompatible_enabled_plugins(&view, &manifest)?;
+    if !incompatible.is_empty() {
+        return Err(InstallerError::CoreUpdateIncompatiblePlugins {
+            plugins: incompatible,
+        });
+    }
+
+    let patch = core_replacement(&manifest)?;
+    // The packager ships `patchedSectionFingerprint: null`; the backfilled
+    // value of the installed manifest describes the same game build, so it is
+    // the fallback identity basis (§8.2 rule 6).
+    let declared_fingerprint = patch
+        .patched_section_fingerprint
+        .or(core_replacement(core)?.patched_section_fingerprint);
+    let exe_path = game_dir.join(GAME_EXE_REL);
+    let exe_bytes = read_game_exe(game_dir)?;
+    let writes = patch
+        .writes
+        .iter()
+        .map(|write| (write.foa, write.bytes.clone()))
+        .collect::<Vec<_>>();
+
+    // §9.6 step 3: the live EXE selects the branch. A managed modification is
+    // re-patched from the pristine backup (the live file itself may be
+    // corrupted); the pristine build is the disabled state.
+    let active = match classify_exe(&exe_bytes, new_original)? {
+        ExeIdentity::Managed(tags) if tags.original_sha256_hash() == Some(new_original) => true,
+        ExeIdentity::Managed(_) => {
+            return Err(InstallerError::ExeUnknown {
+                path: GAME_EXE_REL.to_string(),
+                detail: "managed EXE OriginalSha256 tag does not match the installed \
+                         originalExeSha256"
+                    .to_string(),
+            })
+        }
+        ExeIdentity::Original => false,
+        ExeIdentity::Unknown
+            if exe_matches_declared_build(&exe_bytes, new_original, declared_fingerprint) =>
+        {
+            // Fingerprint-basis pristine build (e.g. the shipped plugin test
+            // tree, whose EXE digest differs from the declared original).
+            false
+        }
+        ExeIdentity::Unknown => {
+            return Err(InstallerError::ExeUnknown {
+                path: GAME_EXE_REL.to_string(),
+                detail: "no known original hash, no complete VERSIONINFO tags, and the \
+                         section fingerprint does not match the declared \
+                         patchedSectionFingerprint"
+                    .to_string(),
+            })
+        }
+    };
+
+    let (exe_out, section_fingerprint) = if active {
+        // §9.6 steps 3 and 8: the pristine backup is the patch input, never
+        // the live executable.
+        let backup_path = game_dir.join(ORIGINAL_EXE_BACKUP_REL);
+        let baseline = fs::read(&backup_path).map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => InstallerError::OriginalBackupMissing {
+                path: ORIGINAL_EXE_BACKUP_REL.to_string(),
+            },
+            _ => io_error(format!("read {}", backup_path.display()), error),
+        })?;
+        if !exe_matches_declared_build(&baseline, new_original, declared_fingerprint) {
+            let actual = Sha256Hex::from_bytes(sha256_bytes(&baseline));
+            return Err(InstallerError::ExeBaselineChanged {
+                installed: installed_original,
+                declared: new_original,
+                backup: Some(actual),
+            });
+        }
+        let patched = apply_patch(&baseline, &writes)?;
+        let fingerprint = section_fingerprint(&patched)?;
+        if let Some(expected) = patch.patched_section_fingerprint {
+            if expected != fingerprint {
+                return Err(InstallerError::FingerprintMismatch {
+                    expected,
+                    actual: fingerprint,
+                });
+            }
+        }
+        let tags = build_core_tags(&manifest, fingerprint);
+        let exe_final = add_version_resource(&patched, &tags)?;
+        (Some((exe_final, tags)), fingerprint)
+    } else {
+        // §9.6 last paragraph: a disabled core keeps its EXE. The patch is
+        // applied in memory only, so the new manifest can be backfilled with
+        // the patched-build fingerprint.
+        let patched = apply_patch(&exe_bytes, &writes)?;
+        let fingerprint = section_fingerprint(&patched)?;
+        if let Some(expected) = patch.patched_section_fingerprint {
+            if expected != fingerprint {
+                return Err(InstallerError::FingerprintMismatch {
+                    expected,
+                    actual: fingerprint,
+                });
+            }
+        }
+        (None, fingerprint)
+    };
+
+    let mut transaction = Transaction::begin(game_dir)?;
+    let staged = stage_package(&transaction, package_path, &manifest)?;
+    let backfilled = backfill_patched_section_fingerprint(
+        &staged.manifest_bytes,
+        GAME_EXE_REL,
+        &section_fingerprint,
+    )?;
+    let backfilled_sha256 = Sha256Hex::from_bytes(sha256_bytes(&backfilled));
+
+    // §9.6 step 11: a disabled core keeps its own loader configuration byte
+    // for byte; the canonical active content is written further below.
+    let preserved_ogre = if active {
+        None
+    } else {
+        let ogre_path = game_dir.join(OGRE_INIT_CFG_REL);
+        match fs::read(&ogre_path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(io_error(format!("read {}", ogre_path.display()), error)),
+        }
+    };
+
+    // §9.6 step 7: the whole old core directory is backed up and removed by
+    // this same transaction, so a late failure restores it exactly.
+    if path_exists(&game_dir.join(CORE_REL))? {
+        transaction.delete_path(CORE_REL)?;
+    }
+
+    // The EXE is replaced first so a late failure exercises the full journal
+    // rollback over an already written executable.
+    if let Some((exe_final, _)) = &exe_out {
+        let exe_staged = transaction.stage_bytes("updated/rwr_game.exe", exe_final)?;
+        transaction.replace_file(
+            GAME_EXE_REL,
+            &exe_staged,
+            Sha256Hex::from_bytes(sha256_bytes(exe_final)),
+        )?;
+    }
+    for file in &staged.files {
+        if file.section == FileSection::Plugin {
+            transaction.replace_file(&file.target, &file.staged, file.sha256)?;
+        }
+    }
+    let ConfigPlan { .. } = plan_config_files(
+        &mut transaction,
+        game_dir,
+        &manifest.name,
+        manifest.version,
+        &staged.files,
+    )?;
+    let manifest_staged = transaction.stage_bytes("updated/manifest.yaml", &backfilled)?;
+    transaction.replace_file(
+        &format!("{CORE_REL}/manifest.yaml"),
+        &manifest_staged,
+        backfilled_sha256,
+    )?;
+    let ogre_bytes = if active {
+        Some(OGRE_INIT_CFG_CONTENT.to_vec())
+    } else {
+        preserved_ogre
+    };
+    if let Some(ogre_bytes) = ogre_bytes {
+        let ogre_staged = transaction.stage_bytes("updated/ogre_init.cfg", &ogre_bytes)?;
+        transaction.replace_file(
+            OGRE_INIT_CFG_REL,
+            &ogre_staged,
+            Sha256Hex::from_bytes(sha256_bytes(&ogre_bytes)),
+        )?;
+    }
+
+    // The runtime log directory lives outside the core directory and survives
+    // the update (spec §9.6 step 11).
+    let logs_dir_rel = format!("{LOGS_REL}/{}", manifest.name);
+    ensure_directory_if_present(game_dir, &logs_dir_rel)?;
+    transaction.create_dir(&logs_dir_rel)?;
+
+    install_game_files(&mut transaction, game_dir, &manifest.name, &staged.files)?;
+    transaction.commit()?;
+
+    if let Some((_, tags)) = &exe_out {
+        if let Err(cause) = verify_core_exe(&exe_path, new_original, tags, section_fingerprint) {
+            return Err(transaction.rollback_after_commit(cause));
+        }
+    }
+    let expected_status = if active {
+        CoreStatus::Active
+    } else {
+        CoreStatus::Disabled
+    };
+    let status = match read_installed_view(game_dir) {
+        Ok(updated) => updated.core.as_ref().and_then(|core| {
+            let installed = core.manifest.as_ref()?;
+            (core.status == expected_status && installed.version == manifest.version)
+                .then_some(core.status)
+        }),
+        Err(cause) => return Err(transaction.rollback_after_commit(cause.into())),
+    };
+    let Some(status) = status else {
+        return Err(
+            transaction.rollback_after_commit(InstallerError::VerificationFailed {
+                path: format!("{CORE_REL}/manifest.yaml"),
+                expected: format!(
+                    "installed RExtCore {} with status {expected_status:?}",
+                    manifest.version
+                ),
+                actual: "installed state does not match the committed update".to_string(),
+            }),
+        );
+    };
+
+    let exe_sha256 = match &exe_out {
+        Some((exe_final, _)) => Sha256Hex::from_bytes(sha256_bytes(exe_final)),
+        None => Sha256Hex::from_bytes(sha256_bytes(&exe_bytes)),
+    };
+    Ok(CoreUpdateReport {
+        from_version: core.version,
+        to_version: manifest.version,
+        status,
+        exe_changed: active,
+        exe_sha256,
+        section_fingerprint,
+        txid: transaction.txid().to_string(),
+        backup_dir: transaction.backup_dir(),
+    })
+}
+
 /// Enable RExtCore: bring the game EXE back to the patched state (spec §9.5).
 ///
 /// The patch input is the pristine backup while the EXE is currently patched
@@ -2771,10 +3116,10 @@ fn verify_core_exe(
 
 /// Reject an install that is not a same-core reinstall (spec §9.4 premise).
 ///
-/// RExtCore update (spec §9.6) is not implemented in this checkpoint: a core
-/// package for a different game baseline is rejected instead of half-applied.
-/// A core directory whose manifest cannot be read is treated as a repair
-/// reinstall of the same core.
+/// A core package for another game baseline or another core version is a core
+/// update (spec §9.6) and belongs to [`update_rext_core`]; it is rejected here
+/// instead of being half-applied as a reinstall. A core directory whose
+/// manifest cannot be read is treated as a repair reinstall of the same core.
 ///
 /// Returns the parsed installed core manifest when present and readable —
 /// the install flow uses its backfilled `patchedSectionFingerprint` when the
@@ -2802,6 +3147,37 @@ fn check_reinstall_only(
         });
     }
     Ok(Some(installed))
+}
+
+/// Names of the enabled sub-plugins that `core` does not satisfy, in
+/// `plugins.yaml` order (spec §9.6 steps 4–6).
+///
+/// The game baseline is identical before and after a same-baseline update, so
+/// the declared `originalExeSha256` of a plugin cannot newly mismatch; only
+/// the core compatibility rule (§7.3) can block.
+fn incompatible_enabled_plugins(
+    view: &InstalledView,
+    core: &Manifest,
+) -> Result<Vec<String>, InstallerError> {
+    let mut incompatible = Vec::new();
+    for name in &view.enabled {
+        let plugin = view
+            .plugin(name)
+            .ok_or_else(|| InstallerError::PluginNotInstalled { name: name.clone() })?;
+        let manifest = require_plugin_manifest(plugin)?;
+        // §9.6 step 4: both the compat rule and the original-game identity
+        // are checked explicitly; within one same-baseline baseline they can
+        // only diverge if a plugin was installed against a foreign core.
+        if manifest.original_info.original_exe_sha256 != core.original_info.original_exe_sha256
+            || !is_core_compatible(
+                core.rextcore_compat_version,
+                manifest.rextcore_compat_version,
+            )
+        {
+            incompatible.push(manifest.name.clone());
+        }
+    }
+    Ok(incompatible)
 }
 
 /// Every enabled sub-plugin must stay compatible with `core` before the EXE
@@ -3153,6 +3529,36 @@ fn require_installed_core(view: &InstalledView) -> Result<&Manifest, InstallerEr
     core.manifest
         .as_ref()
         .ok_or(InstallerError::CoreManifestMissing)
+}
+
+/// Installed core manifest for an update (spec §9.6 step 2).
+///
+/// A broken core stays blocked with [`InstallerError::CoreUnavailable`],
+/// except when the only broken reason is the game EXE itself: the update's
+/// baseline resolution turns an unrecognised executable into the specific
+/// cross-baseline / unknown-EXE error, which is exactly the actionable case
+/// after a game update.
+fn require_update_core(view: &InstalledView) -> Result<&Manifest, InstallerError> {
+    let Some(core) = view.core.as_ref() else {
+        return Err(InstallerError::CoreNotInstalled);
+    };
+    let manifest = core
+        .manifest
+        .as_ref()
+        .ok_or(InstallerError::CoreManifestMissing)?;
+    let exe_only = core.broken_reasons.iter().all(|reason| {
+        matches!(
+            reason,
+            BrokenReason::GameExeUnknown { .. } | BrokenReason::GameExeMissing { .. }
+        )
+    });
+    if !exe_only {
+        return Err(InstallerError::CoreUnavailable {
+            status: core.status,
+            reasons: core.broken_reasons.clone(),
+        });
+    }
+    Ok(manifest)
 }
 
 fn require_plugin_manifest(plugin: &InstalledPlugin) -> Result<&Manifest, InstallerError> {
@@ -6122,6 +6528,7 @@ mod tests {
     // -----------------------------------------------------------------------
 
     const CORE_DLL: &[u8] = b"MZ\x90\x00 synthetic RExtCore payload";
+    const CORE_DLL_V2: &[u8] = b"MZ\x90\x00 synthetic RExtCore payload v2";
     const CORE_CONFIG: &[u8] = b"# RExtCore config\nkey: default\n";
     const GAME_VERSION_LABEL: &str = "1.98.1";
     /// Safe-to-patch area inside the fixture `.text` (raw 0x200..0x400).
@@ -6273,11 +6680,18 @@ mod tests {
         name: String,
         entry_dll: String,
         version: String,
+        compat: String,
         original_sha: String,
         /// Raw body under `patchInfo.replacements`.
         replacements_yaml: String,
         /// Declared `patchedSectionFingerprint` of the `rwr_game.exe` entry.
         prefill_fingerprint: String,
+        /// `originalInfo.rwr_game.exe.gameVersionLabel`.
+        game_version_label: String,
+        /// Core payload DLL bytes.
+        dll: Vec<u8>,
+        /// Core native configuration bytes.
+        config: Vec<u8>,
     }
 
     impl CoreManifestSpec {
@@ -6287,9 +6701,13 @@ mod tests {
                 name: "RExtCore".to_string(),
                 entry_dll: "RExtCore.dll".to_string(),
                 version: "1.2.2".to_string(),
+                compat: "1.0.0".to_string(),
                 original_sha: original_sha.to_string(),
                 replacements_yaml,
                 prefill_fingerprint: "null".to_string(),
+                game_version_label: GAME_VERSION_LABEL.to_string(),
+                dll: CORE_DLL.to_vec(),
+                config: CORE_CONFIG.to_vec(),
             }
         }
     }
@@ -6301,21 +6719,25 @@ mod tests {
             name,
             entry_dll,
             version,
+            compat,
             original_sha,
             replacements_yaml,
             prefill_fingerprint,
+            game_version_label,
+            dll,
+            config,
         } = spec;
         let manifest = format!(
             "schemaVersion: 1\n\
              kind: core\n\
              name: {name}\n\
              version: {version}\n\
-             rextcoreCompatVersion: 1.0.0\n\
+             rextcoreCompatVersion: {compat}\n\
              entryDll: {entry_dll}\n\
              originalInfo:\n\
              \x20 rwr_game.exe:\n\
              \x20   originalExeSha256: {original_sha}\n\
-             \x20   gameVersionLabel: {GAME_VERSION_LABEL}\n\
+             \x20   gameVersionLabel: {game_version_label}\n\
              patchInfo:\n\
              \x20 patchProtocol: 1\n\
              \x20 replacements:\n\
@@ -6330,8 +6752,8 @@ mod tests {
              \x20 - path: payload/config/rextcore_config.yaml\n\
              \x20   target: RExtPlugins/Configs/{name}/rextcore_config.yaml\n\
              \x20   sha256: {}\n",
-            sha_hex(CORE_DLL),
-            sha_hex(CORE_CONFIG),
+            sha_hex(dll),
+            sha_hex(config),
         );
         let manifest = manifest.replace(
             "patchedSectionFingerprint: null",
@@ -6342,10 +6764,10 @@ mod tests {
             &path,
             &[
                 ("manifest.yaml".to_string(), manifest.into_bytes()),
-                (format!("payload/plugin/{entry_dll}"), CORE_DLL.to_vec()),
+                (format!("payload/plugin/{entry_dll}"), dll.clone()),
                 (
                     "payload/config/rextcore_config.yaml".to_string(),
-                    CORE_CONFIG.to_vec(),
+                    config.clone(),
                 ),
             ],
         );
@@ -7549,6 +7971,530 @@ mod tests {
         let error = install_rext_core(&game, &update).expect_err("version update");
         assert_eq!(error.code(), "installer.unsupported_feature");
         assert_eq!(error.spec_ref(), "§9.8");
+    }
+
+    // -----------------------------------------------------------------
+    // RExtCore update (spec §9.6)
+    // -----------------------------------------------------------------
+
+    /// Same-baseline core update package with a new version and patch table.
+    fn core_update_package(
+        sandbox: &Path,
+        label: &str,
+        version: &str,
+        original_sha: &str,
+        writes: &[(u64, Vec<u8>)],
+    ) -> PathBuf {
+        core_package_ex(
+            sandbox,
+            label,
+            &CoreManifestSpec {
+                version: version.to_string(),
+                ..CoreManifestSpec::core(original_sha, replacement_yaml("rwr_game.exe", writes))
+            },
+        )
+    }
+
+    /// Assert an update is rejected with `code` before any managed write.
+    fn assert_update_rejected_without_writes(
+        game: &Path,
+        package: &Path,
+        code: &str,
+        spec_ref: &str,
+    ) -> InstallerError {
+        let before = snapshot_payload_tree(game);
+        let error = update_rext_core(game, package).expect_err("update must be rejected");
+        assert_eq!(error.code(), code);
+        assert_eq!(error.spec_ref(), spec_ref);
+        assert_eq!(
+            snapshot_payload_tree(game),
+            before,
+            "{code} changed the game tree"
+        );
+        error
+    }
+
+    // TC-CU-001 / TC-CU-012 / TC-CU-013 / TC-CU-014 / TC-CU-015
+    #[test]
+    fn rext_core_update_active_repatchs_exe_and_replaces_core() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        let install =
+            install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        for name in ["Alpha", "Beta"] {
+            install_fixture_plugin(&game, name, "1.0.0", &[]);
+            // Align the fixture plugin's declared baseline with the core's
+            // dynamic original digest (real installs always share it).
+            let manifest = installed_plugin_manifest(name, "1.0.0", &[]).replace(
+                &format!("originalExeSha256: {SHA_EXE}"),
+                &format!("originalExeSha256: {original_sha}"),
+            );
+            write(
+                &game
+                    .join(format!("RExtPlugins/SubPlugins/{name}"))
+                    .join("manifest.yaml"),
+                manifest.as_bytes(),
+            );
+        }
+        let order = vec!["Beta".to_string(), "Alpha".to_string()];
+        write_plugins_yaml(&game.join(PLUGINS_YAML_REL), &order).expect("plugins.yaml");
+        let order_yaml_bytes =
+            fs::read(game.join(PLUGINS_YAML_REL)).expect("plugins.yaml bytes before update");
+        let user_config = b"# user config\nkey: user\n";
+        write(
+            &config_dir(&game, "RExtCore").join("rextcore_config.yaml"),
+            user_config,
+        );
+        write(&game.join("RExtPlugins/Logs/RExtCore/old.log"), b"old log");
+        write(
+            &game.join(CORE_REL).join("user_note.txt"),
+            b"keep me in backup",
+        );
+        // A stale loader file must be rewritten for the active state.
+        write(&game.join(OGRE_INIT_CFG_REL), b"stale loader\n");
+
+        let writes = patch_writes_b();
+        let package = core_package_ex(
+            dir.path(),
+            "b",
+            &CoreManifestSpec {
+                version: "1.2.3".to_string(),
+                dll: CORE_DLL_V2.to_vec(),
+                ..CoreManifestSpec::core(&original_sha, replacement_yaml("rwr_game.exe", &writes))
+            },
+        );
+        let report = update_rext_core(&game, &package).expect("update core");
+
+        assert_eq!(report.from_version, install.version);
+        assert_eq!(report.to_version, StrictVersion::new(1, 2, 3));
+        assert_eq!(report.status, CoreStatus::Active);
+        assert!(report.exe_changed);
+
+        // The new patch is applied to the pristine build and the new tags are
+        // written; nothing of the old managed build survives.
+        let exe = fs::read(game.join(GAME_EXE_REL)).expect("updated exe");
+        assert_patched_exe(&exe, &original, &writes);
+        assert_eq!(report.exe_sha256.to_string(), sha_hex(&exe));
+        let tags = PeImage::parse(&exe)
+            .expect("parse updated exe")
+            .read_version_info()
+            .expect("read tags");
+        assert_eq!(tags.original_sha256.as_deref(), Some(original_sha.as_str()));
+        assert_eq!(
+            tags.section_fingerprint,
+            Some(report.section_fingerprint.to_string())
+        );
+        assert_eq!(tags.game_version.as_deref(), Some(GAME_VERSION_LABEL));
+        assert_eq!(
+            report.section_fingerprint.to_string(),
+            reference_fingerprint(&patched_sections(&writes))
+        );
+
+        // New manifest version plus the backfilled patched fingerprint.
+        let manifest = installed_core_manifest(&game);
+        assert_eq!(manifest.version, StrictVersion::new(1, 2, 3));
+        assert_eq!(
+            backfilled_fingerprint(&manifest),
+            Some(report.section_fingerprint.to_string())
+        );
+        assert_file(&game.join(format!("{CORE_REL}/RExtCore.dll")), CORE_DLL_V2);
+
+        // §9.6 steps 10–12: canonical loader, user files and plugins.yaml.
+        assert_file(&game.join(OGRE_INIT_CFG_REL), OGRE_INIT_CFG_CONTENT);
+        assert_file(
+            &config_dir(&game, "RExtCore").join("rextcore_config.yaml"),
+            user_config,
+        );
+        assert_file(&game.join("RExtPlugins/Logs/RExtCore/old.log"), b"old log");
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            order
+        );
+        // The order preservation holds at the byte level, not just after
+        // parsing (TASK acceptance: no normalization drift).
+        assert_eq!(
+            fs::read(game.join(PLUGINS_YAML_REL)).expect("plugins.yaml bytes"),
+            order_yaml_bytes.clone()
+        );
+        assert_eq!(staging_entries(&game), 0);
+        assert!(journal_entries(&game)
+            .iter()
+            .all(|journal| journal.status == JournalStatus::Committed));
+
+        // §9.6 step 7: the whole old core directory — extra user files
+        // included — is backed up below the transaction id.
+        let backup_dir = report.backup_dir.clone().expect("backup dir");
+        let old_manifest = parse_manifest_bytes(
+            &fs::read(backup_dir.join(CORE_REL).join("manifest.yaml")).expect("backup manifest"),
+        )
+        .expect("parse backup manifest");
+        assert_eq!(old_manifest.version, install.version);
+        assert_file(&backup_dir.join(CORE_REL).join("RExtCore.dll"), CORE_DLL);
+        assert_file(
+            &backup_dir.join(CORE_REL).join("user_note.txt"),
+            b"keep me in backup",
+        );
+        // The backup carries the OLD loader content, not the canonical one.
+        assert_file(&backup_dir.join(OGRE_INIT_CFG_REL), b"stale loader\n");
+    }
+
+    // TC-CU-002: the live EXE is only classified, never used as the baseline.
+    #[test]
+    fn rext_core_update_active_ignores_corrupted_live_exe() {
+        // TC-CU-002 / TC-CU-011 (no enabled plugins beyond the fixture one)
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let mut corrupted = fs::read(game.join(GAME_EXE_REL)).expect("managed exe");
+        corrupted[0x2C0] = 0x77;
+        write(&game.join(GAME_EXE_REL), &corrupted);
+
+        let writes = patch_writes_b();
+        let package = core_update_package(dir.path(), "b", "1.2.3", &original_sha, &writes);
+        let report = update_rext_core(&game, &package).expect("update core");
+
+        assert!(report.exe_changed);
+        assert_patched_exe(
+            &fs::read(game.join(GAME_EXE_REL)).expect("updated exe"),
+            &original,
+            &writes,
+        );
+    }
+
+    // TC-CU-003 / TC-CU-015: a disabled core stays disabled and keeps its
+    // loader configuration byte for byte.
+    #[test]
+    fn rext_core_update_disabled_keeps_exe_and_loader_config() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        disable_rext_core(&game).expect("disable");
+        let exe_before = fs::read(game.join(GAME_EXE_REL)).expect("pristine exe");
+        let ogre_before = fs::read(game.join(OGRE_INIT_CFG_REL)).expect("loader config");
+
+        let writes = patch_writes_b();
+        let package = core_package_ex(
+            dir.path(),
+            "b",
+            &CoreManifestSpec {
+                version: "1.2.3".to_string(),
+                dll: CORE_DLL_V2.to_vec(),
+                ..CoreManifestSpec::core(&original_sha, replacement_yaml("rwr_game.exe", &writes))
+            },
+        );
+        let report = update_rext_core(&game, &package).expect("update core");
+
+        assert_eq!(report.status, CoreStatus::Disabled);
+        assert!(!report.exe_changed);
+        assert_eq!(report.exe_sha256.to_string(), sha_hex(&exe_before));
+        assert_file(&game.join(GAME_EXE_REL), &exe_before);
+        assert_file(&game.join(OGRE_INIT_CFG_REL), &ogre_before);
+        assert_file(&game.join(format!("{CORE_REL}/RExtCore.dll")), CORE_DLL_V2);
+
+        // The manifest still carries the patched-build fingerprint, computed
+        // in memory without writing the EXE.
+        let manifest = installed_core_manifest(&game);
+        assert_eq!(manifest.version, StrictVersion::new(1, 2, 3));
+        assert_eq!(
+            backfilled_fingerprint(&manifest),
+            Some(report.section_fingerprint.to_string())
+        );
+        assert_eq!(
+            report.section_fingerprint.to_string(),
+            reference_fingerprint(&patched_sections(&writes))
+        );
+        assert!(game.join(PLUGINS_YAML_REL).is_file());
+    }
+
+    // TC-CU-004: the shipped-tree shape (foreign EXE digest, matching §8.3
+    // fingerprint) is the disabled state; the update does not write the EXE.
+    #[test]
+    fn rext_core_update_fingerprint_basis_pristine_exe_stays_disabled() {
+        let (dir, game, original, original_sha) = game_with_original_exe();
+        let fixture = PeImage::parse(&original).expect("parse fixture exe");
+        let rsrc = fixture
+            .sections()
+            .iter()
+            .find(|section| section.name == EXCLUDED_SECTION)
+            .expect("fixture .rsrc");
+        let mid = rsrc.raw_address as usize + rsrc.raw_size as usize / 2;
+        let writes = vec![(mid as u64, b"RE".to_vec())];
+        let declared = section_fingerprint(&original).expect("fixture fingerprint");
+        let install_spec = CoreManifestSpec {
+            prefill_fingerprint: declared.to_string(),
+            ..CoreManifestSpec::core(SHA_EXE_OTHER, replacement_yaml("rwr_game.exe", &writes))
+        };
+        let package = core_package_ex(dir.path(), "fp1", &install_spec);
+        install_rext_core(&game, &package).expect("fingerprint-basis install");
+        disable_rext_core(&game).expect("disable");
+        let exe_before = fs::read(game.join(GAME_EXE_REL)).expect("shipped exe");
+        assert_eq!(sha_hex(&exe_before), original_sha);
+
+        // The update package declares no fingerprint: the installed backfilled
+        // value is the fallback identity basis.
+        let update = core_package_ex(
+            dir.path(),
+            "fp2",
+            &CoreManifestSpec {
+                version: "1.2.3".to_string(),
+                ..CoreManifestSpec::core(SHA_EXE_OTHER, replacement_yaml("rwr_game.exe", &writes))
+            },
+        );
+        let report = update_rext_core(&game, &update).expect("update core");
+        assert_eq!(report.status, CoreStatus::Disabled);
+        assert!(!report.exe_changed);
+        assert_file(&game.join(GAME_EXE_REL), &exe_before);
+        assert_eq!(
+            backfilled_fingerprint(&installed_core_manifest(&game)).as_deref(),
+            Some(report.section_fingerprint.to_string()).as_deref()
+        );
+    }
+
+    // TC-CU-005
+    #[test]
+    fn rext_core_update_rejects_cross_baseline_package() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let package = core_package_ex(
+            dir.path(),
+            "cross",
+            &CoreManifestSpec {
+                version: "1.2.3".to_string(),
+                ..CoreManifestSpec::core(
+                    SHA_EXE_OTHER,
+                    replacement_yaml("rwr_game.exe", &patch_writes_b()),
+                )
+            },
+        );
+        assert_update_rejected_without_writes(
+            &game,
+            &package,
+            "installer.exe_baseline_changed",
+            "§9.6",
+        );
+        assert_eq!(
+            installed_core_manifest(&game).version,
+            StrictVersion::new(1, 2, 2)
+        );
+    }
+
+    // TC-CU-006
+    #[test]
+    fn rext_core_update_rejects_same_version() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let package = core_update_package(
+            dir.path(),
+            "same",
+            "1.2.2",
+            &original_sha,
+            &patch_writes_b(),
+        );
+        assert_update_rejected_without_writes(
+            &game,
+            &package,
+            "installer.core_update_same_version",
+            "§9.6",
+        );
+    }
+
+    // TC-CU-007: a lower package version is an explicit downgrade.
+    #[test]
+    fn rext_core_update_allows_downgrade_with_new_game_label() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        let install = core_package_ex(
+            dir.path(),
+            "v2",
+            &CoreManifestSpec {
+                version: "2.0.0".to_string(),
+                ..CoreManifestSpec::core(
+                    &original_sha,
+                    replacement_yaml("rwr_game.exe", &patch_writes_a()),
+                )
+            },
+        );
+        install_rext_core(&game, &install).expect("install 2.0.0");
+        let package = core_package_ex(
+            dir.path(),
+            "v1",
+            &CoreManifestSpec {
+                version: "1.2.2".to_string(),
+                game_version_label: "1.98.0".to_string(),
+                ..CoreManifestSpec::core(
+                    &original_sha,
+                    replacement_yaml("rwr_game.exe", &patch_writes_b()),
+                )
+            },
+        );
+        let report = update_rext_core(&game, &package).expect("downgrade");
+
+        assert_eq!(report.from_version, StrictVersion::new(2, 0, 0));
+        assert_eq!(report.to_version, StrictVersion::new(1, 2, 2));
+        let exe = fs::read(game.join(GAME_EXE_REL)).expect("updated exe");
+        let tags = PeImage::parse(&exe)
+            .expect("parse updated exe")
+            .read_version_info()
+            .expect("read tags");
+        assert_eq!(tags.game_version.as_deref(), Some("1.98.0"));
+    }
+
+    // TC-CU-008 / TC-CU-009: every incompatible enabled sub-plugin is named, and nothing
+    // is written.
+    #[test]
+    fn rext_core_update_blocks_incompatible_enabled_plugins() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        // Alpha must stay compatible with the new core: align its declared
+        // baseline with the core's dynamic original digest.
+        let alpha_manifest = installed_plugin_manifest("Alpha", "1.0.0", &[]).replace(
+            &format!("originalExeSha256: {SHA_EXE}"),
+            &format!("originalExeSha256: {original_sha}"),
+        );
+        write(
+            &plugin_dir(&game, "Alpha").join("manifest.yaml"),
+            alpha_manifest.as_bytes(),
+        );
+        for (name, compat) in [("Needs2", "2.0.0"), ("Needs3", "3.0.0")] {
+            let manifest = installed_plugin_manifest(name, "1.0.0", &[]).replace(
+                "rextcoreCompatVersion: 1.0.0",
+                &format!("rextcoreCompatVersion: {compat}"),
+            );
+            write(
+                &plugin_dir(&game, name).join("manifest.yaml"),
+                manifest.as_bytes(),
+            );
+            write(&plugin_dir(&game, name).join(format!("{name}.dll")), b"MZ");
+        }
+        let order = vec![
+            "Alpha".to_string(),
+            "Needs2".to_string(),
+            "Needs3".to_string(),
+        ];
+        write_plugins_yaml(&game.join(PLUGINS_YAML_REL), &order).expect("plugins.yaml");
+
+        let package =
+            core_update_package(dir.path(), "b", "1.2.3", &original_sha, &patch_writes_b());
+        let error = assert_update_rejected_without_writes(
+            &game,
+            &package,
+            "installer.core_update_incompatible_plugins",
+            "§9.6",
+        );
+        let InstallerError::CoreUpdateIncompatiblePlugins { plugins } = error else {
+            panic!("unexpected error: {error:?}");
+        };
+        assert_eq!(plugins, vec!["Needs2".to_string(), "Needs3".to_string()]);
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            order
+        );
+    }
+
+    // TC-CU-010: an incompatible plugin that is not enabled does not block.
+    #[test]
+    fn rext_core_update_ignores_disabled_incompatible_plugin() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let manifest = installed_plugin_manifest("Needs2", "1.0.0", &[]).replace(
+            "rextcoreCompatVersion: 1.0.0",
+            "rextcoreCompatVersion: 2.0.0",
+        );
+        write(
+            &plugin_dir(&game, "Needs2").join("manifest.yaml"),
+            manifest.as_bytes(),
+        );
+        write(&plugin_dir(&game, "Needs2").join("Needs2.dll"), b"MZ");
+
+        let package =
+            core_update_package(dir.path(), "b", "1.2.3", &original_sha, &patch_writes_b());
+        let report = update_rext_core(&game, &package).expect("update core");
+        assert_eq!(report.to_version, StrictVersion::new(1, 2, 3));
+    }
+
+    // TC-CU-016
+    #[test]
+    fn rext_core_update_rejects_unknown_exe() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let mut foreign = original_exe();
+        foreign[0x280] ^= 0xFF;
+        write(&game.join(GAME_EXE_REL), &foreign);
+
+        let package =
+            core_update_package(dir.path(), "b", "1.2.3", &original_sha, &patch_writes_b());
+        assert_update_rejected_without_writes(&game, &package, "installer.exe_unknown", "§8.5");
+    }
+
+    // TC-CU-017
+    #[test]
+    fn rext_core_update_rejects_missing_pristine_backup() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        fs::remove_file(game.join(ORIGINAL_EXE_BACKUP_REL)).expect("remove backup");
+
+        let package =
+            core_update_package(dir.path(), "b", "1.2.3", &original_sha, &patch_writes_b());
+        assert_update_rejected_without_writes(
+            &game,
+            &package,
+            "installer.original_backup_missing",
+            "§8.5",
+        );
+    }
+
+    // TC-CU-018
+    #[test]
+    fn rext_core_update_requires_installed_core() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        let package =
+            core_update_package(dir.path(), "b", "1.2.3", &original_sha, &patch_writes_b());
+        assert_update_rejected_without_writes(
+            &game,
+            &package,
+            "installer.core_not_installed",
+            "§9.8",
+        );
+    }
+
+    // TC-CU-019
+    #[test]
+    fn rext_core_update_rejects_plugin_package() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let package = package_path(dir.path(), &PackageSpec::plugin("Alpha", "1.0.0"));
+        assert_update_rejected_without_writes(
+            &game,
+            &package,
+            "installer.package_not_core",
+            "§9.4.1",
+        );
+    }
+
+    // TC-CU-S02: the core's own configuration is backfilled from the new
+    // package defaults while every user value wins (§9.13).
+    #[test]
+    fn rext_core_update_backfills_core_config_keys() {
+        let (dir, game, _original, original_sha) = game_with_original_exe();
+        install_core_package(&game, dir.path(), "a", &original_sha, &patch_writes_a());
+        let target = config_dir(&game, "RExtCore").join("rextcore_config.yaml");
+        write(&target, b"# user config\nkey: user\n");
+
+        let package = core_package_ex(
+            dir.path(),
+            "b",
+            &CoreManifestSpec {
+                version: "1.2.3".to_string(),
+                config: b"# v2 defaults\nkey: default\nkey2: new\n".to_vec(),
+                ..CoreManifestSpec::core(
+                    &original_sha,
+                    replacement_yaml("rwr_game.exe", &patch_writes_b()),
+                )
+            },
+        );
+        update_rext_core(&game, &package).expect("update core");
+
+        let text = fs::read_to_string(&target).expect("read merged config");
+        let document = parse_single_yaml_document(&text);
+        assert_eq!(document["key"], Yaml::String("user".to_string()));
+        assert_eq!(document["key2"], Yaml::String("new".to_string()));
     }
 
     // TC-TX-001 mid-evidence at the transaction level: the in-flight journal
