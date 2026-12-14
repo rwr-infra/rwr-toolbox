@@ -33,7 +33,11 @@
         "about_desc": "关于 RWR 工具箱",
         "assets": "资源包",
         "assets_desc": "已归档的模组压缩包",
-        "rext": "REXT 插件"
+        "rext": "REXT 插件",
+        "mods_rwrmi": "RWRMI 模组",
+        "mods_rwrmi_desc": "安装与打包 RWRMI 模组",
+        "mods_rext": "REXT 插件",
+        "mods_rext_desc": "管理 REXT 插件包"
     },
     "dashboard": {
         "gameDirMissingTitle": "未配置游戏安装目录",

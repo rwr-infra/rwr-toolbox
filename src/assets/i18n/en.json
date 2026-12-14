@@ -33,7 +33,11 @@
         "about_desc": "About RWR Toolbox",
         "assets": "Assets",
         "assets_desc": "Archived mod packages",
-        "rext": "REXT Plugins"
+        "rext": "REXT Plugins",
+        "mods_rwrmi": "RWRMI Mods",
+        "mods_rwrmi_desc": "Install and package RWRMI mods",
+        "mods_rext": "REXT Plugins",
+        "mods_rext_desc": "Manage REXT plugin packages"
     },
     "dashboard": {
         "gameDirMissingTitle": "Game install directory not configured",

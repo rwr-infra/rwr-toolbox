@@ -26,13 +26,21 @@
                                 [class.menu-active]="isActive(item.link!)"
                                 class="py-2 px-3 text-sm"
                             >
-                                <i-lucide
-                                    [name]="item.icon"
-                                    class="h-4 w-4"
-                                ></i-lucide>
-                                <span class="truncate">{{
-                                    t(item.label || '')
-                                }}</span>
+                                <!-- The summary itself navigates (parent link,
+                                     e.g. Ctrl+5 target) while the native
+                                     details marker still toggles expansion. -->
+                                <a
+                                    [routerLink]="item.link!"
+                                    class="flex items-center gap-2"
+                                >
+                                    <i-lucide
+                                        [name]="item.icon"
+                                        class="h-4 w-4"
+                                    ></i-lucide>
+                                    <span class="truncate">{{
+                                        t(item.label || '')
+                                    }}</span>
+                                </a>
                             </summary>
                             <ul
                                 class="before:hidden ml-2 border-l border-base-300"
