@@ -40,7 +40,6 @@ export const MAIN_MENU_ITEMS: MenuItem[] = [
     {
         label: 'menu.mods',
         icon: 'package',
-        link: '/mods/install',
         shortcut: 'Ctrl+5',
         description: 'menu.mods_desc',
         children: [

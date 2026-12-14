@@ -18,29 +18,22 @@
             @for (item of menuItems; track item.link ?? item.label ?? $index) {
                 @if (item.divider) {
                     <li class="my-1 border-t border-base-300"></li>
-                } @else if (item.children && item.link) {
-                    <!-- Item with Children (Submenu) -->
+                } @else if (item.children && !item.link) {
+                    <!-- Group title with submenu: the title expands/collapses
+                         only; navigation and the single highlight live on the
+                         children. Any child route keeps the group open. -->
                     <li>
-                        <details [open]="isActive(item.link!)">
+                        <details [open]="hasActiveChild(item)">
                             <summary
-                                [class.menu-active]="isActive(item.link!)"
-                                class="py-2 px-3 text-sm"
+                                class="py-2 px-3 text-sm cursor-pointer"
                             >
-                                <!-- The summary itself navigates (parent link,
-                                     e.g. Ctrl+5 target) while the native
-                                     details marker still toggles expansion. -->
-                                <a
-                                    [routerLink]="item.link!"
-                                    class="flex items-center gap-2"
-                                >
-                                    <i-lucide
-                                        [name]="item.icon"
-                                        class="h-4 w-4"
-                                    ></i-lucide>
-                                    <span class="truncate">{{
-                                        t(item.label || '')
-                                    }}</span>
-                                </a>
+                                <i-lucide
+                                    [name]="item.icon"
+                                    class="h-4 w-4"
+                                ></i-lucide>
+                                <span class="truncate">{{
+                                    t(item.label || '')
+                                }}</span>
                             </summary>
                             <ul
                                 class="before:hidden ml-2 border-l border-base-300"

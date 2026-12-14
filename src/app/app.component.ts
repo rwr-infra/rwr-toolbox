@@ -11,6 +11,7 @@ import { RouterLink, RouterOutlet, Router } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { open } from '@tauri-apps/plugin-dialog';
+import { MenuItem } from './shared/interfaces/menu-item.interface';
 import { MAIN_MENU_ITEMS } from './shared/constants/menu-items';
 import { DirectoryService } from './features/settings/services/directory.service';
 import { ScrollingModeService } from './features/shared/services/scrolling-mode.service';
@@ -59,6 +60,13 @@ export class AppComponent implements OnInit {
         return (
             this.router.isActive(linkStr, false) ||
             this.router.url.startsWith(linkStr + '/')
+        );
+    }
+
+    /** True while any child route of the group is active (keeps it open). */
+    hasActiveChild(item: MenuItem): boolean {
+        return (item.children ?? []).some(
+            (child: MenuItem) => child.link && this.isActive(child.link),
         );
     }
 
@@ -153,7 +161,14 @@ export class AppComponent implements OnInit {
     // Get menu items with shortcuts for display
     getShortcutItems(): { label: string; shortcut: string }[] {
         return this.menuItems
-            .filter((item) => !item.divider && item.link && item.shortcut)
-            .map((item) => ({ label: item.label!, shortcut: item.shortcut! }));
+            .filter((item) => !item.divider && item.shortcut)
+            .map((item) => {
+                // Group titles (no own link) resolve to their first child —
+                // Ctrl+N lands on the first entry of the group.
+                const target =
+                    item.link ?? item.children?.find((c) => c.link)?.link;
+                return { label: target ? (item.label ?? '') : '', shortcut: item.shortcut! };
+            })
+            .filter((entry) => entry.label !== '');
     }
 }
