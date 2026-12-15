@@ -94,11 +94,26 @@ export class AppComponent implements OnInit {
         this.expandedGroups.set(next);
     }
 
+    /**
+     * Child highlight with in-group tab awareness: the RWRMI child stays lit
+     * for every RWRMI tab route (/mods/install, /mods/bundle, /mods/assets),
+     * not only the exact /mods/install path; the REXT child lights only on
+     * /mods/rext.
+     */
+    childActive(child: MenuItem): boolean {
+        const link = child.link;
+        if (!link || typeof link !== 'string') {
+            return false;
+        }
+        if (link === '/mods/install') {
+            return this.isActive('/mods/install') || this.isActive('/mods/bundle') || this.isActive('/mods/assets');
+        }
+        return this.isActive(link);
+    }
+
     /** True while any child route of the group is active (keeps it open). */
     hasActiveChild(item: MenuItem): boolean {
-        return (item.children ?? []).some(
-            (child: MenuItem) => child.link && this.isActive(child.link),
-        );
+        return (item.children ?? []).some((child: MenuItem) => this.childActive(child));
     }
 
     showShortcuts(): void {

@@ -14,6 +14,8 @@ export class ModsLayoutComponent {
     );
 
     constructor() {
+        console.time('mods-layout:ctor');
+        console.timeEnd('mods-layout:ctor');
         const router = inject(Router);
         const subscription = router.events.subscribe((event) => {
             if (event instanceof NavigationEnd) {
