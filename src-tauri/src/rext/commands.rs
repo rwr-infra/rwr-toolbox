@@ -1327,7 +1327,9 @@ fn probe_game_running() -> Result<bool, SerializedError> {
         let mut command = Command::new("tasklist");
         command.args(["/FI", "IMAGENAME eq rwr_game.exe", "/FO", "CSV", "/NH"]);
         // Hide the console window this console tool would otherwise pop up
-        // on every mutating command (user feedback #1).
+        // on every mutating command (user feedback #1). Windows-only API;
+        // other platforms short-circuit before this fn is called.
+        #[cfg(windows)]
         command.creation_flags(CREATE_NO_WINDOW);
         match run_process_with_timeout(&mut command, GAME_CHECK_TIMEOUT) {
             Ok(output) if output.status.success() => {

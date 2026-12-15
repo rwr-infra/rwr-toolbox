@@ -36,7 +36,7 @@ fn candidate_steam_roots() -> Vec<PathBuf> {
     // macOS
     #[cfg(target_os = "macos")]
     {
-        if let Some(home) = home_dir() {
+        if let Some(home) = dirs::home_dir() {
             roots.push(home.join("Library/Application Support/Steam"));
         }
     }
@@ -44,7 +44,7 @@ fn candidate_steam_roots() -> Vec<PathBuf> {
     // Linux
     #[cfg(target_os = "linux")]
     {
-        if let Some(home) = home_dir() {
+        if let Some(home) = dirs::home_dir() {
             roots.push(home.join(".local/share/Steam"));
             roots.push(home.join(".steam/steam"));
         }
