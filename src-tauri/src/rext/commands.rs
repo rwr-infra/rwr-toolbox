@@ -2109,7 +2109,18 @@ pub async fn rext_scan(
     game_dir: String,
     workshop_dir: Option<String>,
 ) -> Result<ScanView, SerializedError> {
-    scan_rext(Path::new(&game_dir), workshop_dir.as_deref().map(Path::new))
+    let workshop = workshop_dir.map(PathBuf::from);
+    tauri::async_runtime::spawn_blocking(move || {
+        scan_rext(Path::new(&game_dir), workshop.as_deref().map(Path::new))
+    })
+    .await
+    .map_err(|error| {
+        SerializedError::new(
+            "installer.thread_join_failed",
+            "§9.2",
+            format!("scan worker failed: {error}"),
+        )
+    })?
 }
 
 /// Resolve the persistent backup directory of one game directory (spec §9.12).
@@ -2391,7 +2402,22 @@ fn preview_data_url(package: &ValidatedPackage) -> Option<String> {
 /// `async` on purpose: one row render triggers full package validation
 /// (hundreds of MB in aggregate across rows); see [`rext_scan`].
 #[tauri::command]
-pub fn rext_package_preview(package_path: String) -> Result<Option<String>, SerializedError> {
+pub async fn rext_package_preview(package_path: String) -> Result<Option<String>, SerializedError> {
+    let preview =
+        tauri::async_runtime::spawn_blocking(move || package_preview_blocking(package_path))
+            .await
+            .map_err(|error| {
+                SerializedError::new(
+                    "installer.thread_join_failed",
+                    "§3.2",
+                    format!("preview worker failed: {error}"),
+                )
+            })??;
+    Ok(preview)
+}
+
+/// Blocking body of [`rext_package_preview`], shared with the tests.
+fn package_preview_blocking(package_path: String) -> Result<Option<String>, PackageError> {
     let path = Path::new(&package_path);
     if declared_preview_size(path).is_some_and(|size| size > PREVIEW_MAX_BYTES) {
         return Ok(None);
@@ -2399,8 +2425,8 @@ pub fn rext_package_preview(package_path: String) -> Result<Option<String>, Seri
 
     match validate_package(path) {
         Ok(package) => {
-            // A zip entry can lie about its uncompressed size; the bytes read
-            // are the last word.
+            // A zip entry can lie about its uncompressed size; the bytes
+            // read are the last word.
             if package
                 .preview
                 .as_ref()
@@ -2411,7 +2437,7 @@ pub fn rext_package_preview(package_path: String) -> Result<Option<String>, Seri
             Ok(preview_data_url(&package))
         }
         Err(PackageError::PreviewMissing { .. }) => Ok(None),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
 }
 
