@@ -8,7 +8,7 @@ TL;DR：
 ## 项目概述
 
 - **项目名称**: RWR Toolbox
-- **版本**: 0.4.0（以 `package.json` / `src-tauri/tauri.conf.json` 为准，两者必须一致）
+- **版本**: 0.5.0（以 `package.json` / `src-tauri/tauri.conf.json` 为准，两者必须一致）
 - **类型**: Tauri + Angular 桌面客户端
 - **目标游戏**: Running With Rifles (RWR)
 
@@ -230,10 +230,11 @@ API 限制说明：
 - [x] Tauri 命令层（游戏运行锁 fail-closed）+ `/mods/rext` UI + 设置 Workshop 目录字段 + i18n
 - [x] EXE 补丁与节区指纹（§8.2/§8.3，golden 对样本实算验证）、VERSIONINFO 四 Tag 写入（§8.4）、EXE 状态识别（§8.5）
 - [x] gameFiles 安装与卸载三分支、RExtCore 安装/禁用/启用/卸载事务（原版备份持久化于事务外）、`.rextpkg` 确定性打包器（§9.14，样本 round-trip 条目级一致）
-- [x] 267 项 Rust 测试 + 样本 golden（指纹/打包 round-trip/发货树生命周期，`REXT_SAMPLE_ZIP` 可选启用）
+- [x] 330 项 Rust 测试 + 样本 golden（指纹/打包 round-trip/发货树生命周期，`REXT_SAMPLE_ZIP` 可选启用）
 - [x] 《RExt插件测试包2.0.0_含SDK_261212.zip》适配：EXE 身份判定改为「声明摘要 或 §8.3 节区指纹匹配」双基准（发货树 EXE 摘要与声明原版不同且无 VERSIONINFO）；core 修复重装回退读取已装清单的回填指纹；扫描对未打补丁的既定构建报 Disabled 而非 Broken；双代样本 golden + 发货树完整生命周期 e2e（`REXT_SAMPLE_ZIP` 指向任一 zip）
 - [x] UI 接线补全：Workshop 列表区分 `kind=core` 并走 `rext_install_core`、核心卡片启用/禁用/卸载（§9.5/§9.7）、已启用插件上/下移按钮（`rext_set_order`，plugins.yaml 顺序 = Hook 注册优先级）、Workshop 目录未配置时从游戏安装目录自动定位 Steam 创意工坊（`appmanifest` installdir 匹配 → `workshop/content/<id>/<item>` 第一层 `.rextpkg`）
-- [ ] 后续（见 `docs/archive/2026-12-07-rext-cp4-cp6.md`）：§9.6 RExtCore 更新流程（对 1.x → 2.0.0 仍结构化拒绝）、§9.15 Steam 更新 broken 检测、gameFiles 跨插件所有权检查、真实 EXE 端到端（需用户授权）
+- [x] 第二轮反馈与收尾：配置缺键深合并回填、事务备份保留上限（设置页可配，original 永不清理）、**RExtCore 同基线更新（§9.6，3 路 Diff + Conformance 审查；跨基线仍以玩家友好错误拒绝）**、玩家友好错误文案（zh/en 全码映射）、依赖感知级联（顺序/卸载/禁用核心/装并启用）、`rext_uninstall` force 参数修复、扫描/预览 async 化与 mtime 预览缓存、侧边栏本地模组二级菜单（RWRMI 模组 / REXT 插件）、控制台窗口隐藏（CREATE_NO_WINDOW）、`manifest` 未知字段宽松解析
+- [ ] 后续：§9.6 步骤 5（同基线无重算对象，已裁定不实现）、跨基线 RExtCore 更新（需 SDK 新基线包与 §9.15 Steam 更新检测）、gameFiles 跨插件所有权检查、真实 EXE 端到端（需用户授权）
 
 关键文件：`src-tauri/src/rext/`（manifest / compat / package / state / scanner / installer / commands / pe / patch / versioninfo / pack）、`src/app/features/rext/`
 归档：`docs/archive/2026-12-06-rext-plugin-backend.md`、`docs/archive/2026-12-06-rext-cp5-ui.md`、`docs/archive/2026-12-07-rext-cp4-cp6.md`

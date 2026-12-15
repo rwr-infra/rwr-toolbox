@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-15
+
+### Added
+
+- **REXT Plugins**: a new "REXT Plugins" page (Local Mods ▸ REXT Plugins in the sidebar) manages REXT add-ons:
+  - Scans installed plugins and `.rextpkg` packages in the Steam Workshop folder. The Workshop folder is detected automatically from the Steam game installation (`appmanifest` → `workshop/content/<id>/<item>`); the Settings override still wins when set.
+  - Install, enable, disable and uninstall sub-plugins with dependency-aware cascades: reordering that would put a plugin before one it depends on warns first but can be forced; uninstalling a plugin that other enabled plugins require offers to remove them together; disabling RExtCore disables its sub-plugins in one action; "Install and enable" also enables the required dependencies.
+  - Load-order arrows move an enabled plugin up or down in `plugins.yaml` — the order is the Hook registration priority.
+  - Package previews (thumbnail and description) for available packages, a status badge per plugin, and an "Open backups folder" action.
+- **RExtCore management**: install, enable, disable, uninstall and **Update from package…**.
+  - Installing writes the EXE patch and VERSIONINFO identity tags and keeps a pristine backup; disabling and uninstalling restore it. Disable/uninstall also comment out an external `Plugin=RExtCore` line in the game-root `ogre_init.cfg`, so the old loader path cannot keep loading the core.
+  - Updating a core package for the same game baseline replaces the core while keeping configuration, logs, `ogre_init.cfg` and plugin order; installing the same version repairs it. A package built for a different game baseline is refused with a plain-language message.
+  - Every install entry point (file dialog, Workshop list, core card) recognises a core package and routes to install or update as appropriate.
+- **Backup retention**: a Settings field caps how many transaction backups are kept (default 20; the pristine EXE backup is never removed).
+- **Config backfill on reinstall**: reinstalling a plugin with kept configuration merges missing default keys from the package into the existing config while preserving your values (files with nothing to add are left byte-for-byte untouched).
+
+### Changed
+
+- **Faster REXT page**: scan, package-kind and preview work runs off the UI thread; previews are cached by package mtime; route chunks preload after startup so page switches no longer wait on chunk loading.
+- **Quieter and faster actions**: the game-process probe no longer flashes a console window, its result is cached briefly, and slow machines get a longer probe budget with a retry instead of failing every action.
+- **Plain-language errors**: REXT errors, scan warnings and broken-plugin reasons now show translated zh/en messages (the technical code stays as a secondary line). For example, a changed `rwr_game.exe` reads "the game executable has been modified — the game may have updated; wait for a RExtCore update" instead of raw fingerprint/VERSIONINFO mismatch details.
+- **Lenient manifests**: unknown manifest fields (for example a future `description`) are ignored instead of rejecting the package; required fields, types and sha256 format remain strict.
+- **Sidebar**: "Local Mods" is now a two-level group (RWRMI Mods / REXT Plugins) with a single highlighted entry that stays expanded while you switch tabs. The RWRMI tab strip (Install / Package / Assets) is hidden on the standalone REXT page.
+
+### Fixed
+
+- Uninstalling a sub-plugin from the page failed because the command required a `force` argument the page never sent; the uninstall dialog now has an explicit "also uninstall plugins that depend on this one" checkbox.
+- Enabling RExtCore on a shipped test tree demanded a pristine backup although the EXE was still pristine; enabling a pristine declared build now patches in place and creates the backup. Same-version core installs are treated as repair instead of erroring.
+- Opening the backups folder opened the Documents folder first (mixed path separators); fixed.
+- The REXT page could show blank state if you left and returned while its first scan was in flight; the scan now cancels on teardown and the loading flag always resets.
+
+### Internal
+
+- New Rust `rext` backend under `src-tauri/src/rext/`: manifest/compat/package/state/scanner/installer/commands, a hand-written PE reader, the §8.2 patch applier, the §8.4 VERSIONINFO writer, the §9.14 deterministic `rext_pack` packager, plus 330+ unit/integration tests and sample-package goldens gated by `REXT_SAMPLE_ZIP`.
+- Tauri commands: mutating commands are async with a fail-closed game-running lock; `rext_scan` / `rext_package_kind` / `rext_package_preview` moved to `spawn_blocking`; the game probe is cached with an injectable clock for tests.
+- Checkpoint archives: `docs/archive/2026-12-06-rext-*.md`, `2026-12-07-rext-*.md`, `2026-12-13-rext-ux.md`, `2026-12-14-rext-feedback2.md`; agent workflow rules in `CLAUDE.md`.
+
 ## [0.4.0] - 2026-08-14
 
 ### Changed

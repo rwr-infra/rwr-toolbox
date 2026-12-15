@@ -1,6 +1,6 @@
 # rwr-toolbox Development Guidelines
 
-Regenerated from `docs/` authoritative sources. Last updated: 2026-08-13
+Regenerated from `docs/` authoritative sources. Last updated: 2026-12-15
 
 ## Source of Truth
 
@@ -16,7 +16,7 @@ Regenerated from `docs/` authoritative sources. Last updated: 2026-08-13
 
 - Product: Desktop toolbox for Running With Rifles players/modders
 - App type: Angular + Tauri desktop application (not web/mobile-first)
-- Current app version: `0.4.0`
+- Current app version: `0.5.0`
 - UI baseline: 800x600 minimum, 3840x2160 maximum supported
 
 ## Active Technologies
@@ -139,6 +139,7 @@ cargo test          # Rust tests
 - Completed: i18n migration, 800x600 layout optimization, servers, settings, dashboard, players, hotkeys
 - Completed: UI refactor to the military design system — custom light/dark themes, shared component layer, type and de-emphasis scales, removal of the daisyUI v4 leftovers
 - Completed: data management (scanning, filtering, detail panels) per `docs/STATUS.md`
+- Completed: REXT plugin management — `/mods/rext` page under Local Mods ▸ REXT Plugins (scan, install/enable/disable/uninstall with dependency-aware cascades, load order, previews, backups folder, Workshop auto-detect), RExtCore lifecycle (install/enable/disable/uninstall/update), backup retention setting, config backfill, localized error copy
 - Deferred: merging the items/weapons virtual-scroll tables into one generic data-table. The two pages still duplicate the CDK double-table header-sync implementation; the merge needs a scroll-performance comparison against real game data, which only runs in the Tauri desktop build
 
 ## UI Self-check
