@@ -1,5 +1,6 @@
 import {
     Component,
+    DestroyRef,
     ElementRef,
     OnInit,
     computed,
@@ -8,6 +9,7 @@ import {
     viewChild,
 } from '@angular/core';
 import { Observable } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
@@ -131,10 +133,17 @@ export class RextComponent implements OnInit {
 
     readonly warnings = computed(() => this.scan()?.warnings ?? []);
 
+    private readonly destroyRef = inject(DestroyRef);
+
     ngOnInit(): void {
         // A missing game directory is handled by clearing the view; the page
-        // then shows the settings guidance instead of an error.
-        this.refresh();
+        // then shows the settings guidance instead of an error. The in-flight
+        // scan is cancelled when the component is torn down, so a quick
+        // leave-and-return does not race the global loading flag.
+        this.rextService
+            .scan()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe();
     }
 
     refresh(): void {
