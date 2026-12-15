@@ -146,6 +146,12 @@ export class RextComponent implements OnInit {
             .subscribe();
     }
 
+    /**
+     * Manual and post-mutation refreshes funnel here. While a scan is already
+     * running (typically the init one) the extra request is dropped by the
+     * service — without this guard a mutation's microtask refresh would be
+     * silently swallowed by the in-flight init scan instead of following it.
+     */
     refresh(): void {
         this.rextService.scan().subscribe();
     }

@@ -722,6 +722,10 @@ pub struct AvailablePackageView {
     pub path: String,
     /// Manifest `entryDll`.
     pub entry_dll: String,
+    /// Package file modification time in milliseconds since the Unix epoch;
+    /// the UI keys its preview cache on it. Best-effort: `0` when the file
+    /// metadata cannot be read.
+    pub modified_ms: u64,
 }
 
 /// One Workshop package rejected by protocol validation (spec §9.2).
@@ -1646,6 +1650,7 @@ fn scan_view(report: &ScanReport) -> ScanView {
                     needs_update: package.needs_update,
                     path: package.path.display().to_string(),
                     entry_dll: package.entry_dll.clone(),
+                    modified_ms: package.modified_ms,
                 });
             }
             // Core packages are installable through the dedicated core
@@ -1661,6 +1666,7 @@ fn scan_view(report: &ScanReport) -> ScanView {
                     needs_update: package.needs_update,
                     path: package.path.display().to_string(),
                     entry_dll: package.entry_dll.clone(),
+                    modified_ms: package.modified_ms,
                 });
             }
             // Neither `plugin` nor `core` (no other kind exists today).
@@ -2092,8 +2098,14 @@ fn update_core_rext(
 /// Read-only command: it deliberately has no game-running check. When
 /// `workshop_dir` is absent or invalid as a scan input, no available packages
 /// are returned.
+///
+/// `async` on purpose: the scan hashes the game EXE, walks `RExtPlugins` and
+/// validates every Workshop `.rextpkg` (full per-file SHA-256), which blocks
+/// for hundreds of milliseconds on real trees. A synchronous command runs on
+/// the main/UI thread and would freeze the webview on every page entry (#4);
+/// this runs the body on the async runtime's blocking pool instead.
 #[tauri::command]
-pub fn rext_scan(
+pub async fn rext_scan(
     game_dir: String,
     workshop_dir: Option<String>,
 ) -> Result<ScanView, SerializedError> {
@@ -2288,10 +2300,20 @@ pub async fn rext_install(
 /// Detect the manifest `kind` of one `.rextpkg` (spec §3) so the file dialog
 /// can route core packages to the dedicated core lifecycle command (§9.4)
 /// instead of failing with `installer.package_not_plugin`.
+///
+/// `async` on purpose: validation reads and hashes the whole payload (tens of
+/// MB for real plugins); see [`rext_scan`] for why that must not run on the
+/// UI thread.
 #[tauri::command]
-pub fn rext_package_kind(package_path: String) -> Result<String, SerializedError> {
-    let package = validate_package(Path::new(&package_path))?;
-    Ok(package.manifest.kind.as_str().to_string())
+pub async fn rext_package_kind(package_path: String) -> Result<String, SerializedError> {
+    package_kind_blocking(package_path)
+}
+
+/// Blocking body of [`rext_package_kind`], shared with the tests.
+fn package_kind_blocking(package_path: String) -> Result<String, SerializedError> {
+    validate_package(Path::new(&package_path))
+        .map(|package| package.manifest.kind.as_str().to_string())
+        .map_err(SerializedError::from)
 }
 
 /// Largest preview image the UI accepts as a thumbnail. A larger manifest
@@ -2366,6 +2388,8 @@ fn preview_data_url(package: &ValidatedPackage) -> Option<String> {
 /// (spec §3.2). Fail-soft: a package without a preview, or one whose declared
 /// preview file is missing, yields `Ok(None)` instead of an error — the row
 /// simply shows no thumbnail.
+/// `async` on purpose: one row render triggers full package validation
+/// (hundreds of MB in aggregate across rows); see [`rext_scan`].
 #[tauri::command]
 pub fn rext_package_preview(package_path: String) -> Result<Option<String>, SerializedError> {
     let path = Path::new(&package_path);
@@ -3631,16 +3655,17 @@ mod tests {
         let core_path = workshop.join("RExtCore-2.0.0.rextpkg");
 
         assert_eq!(
-            rext_package_kind(plugin_path.display().to_string()).expect("plugin kind"),
+            package_kind_blocking(plugin_path.display().to_string()).expect("plugin kind"),
             "plugin"
         );
         assert_eq!(
-            rext_package_kind(core_path.display().to_string()).expect("core kind"),
+            package_kind_blocking(core_path.display().to_string()).expect("core kind"),
             "core"
         );
         let corrupt = workshop.join("corrupt.rextpkg");
         write(&corrupt, b"not a zip archive");
-        let error = rext_package_kind(corrupt.display().to_string()).expect_err("corrupt package");
+        let error =
+            package_kind_blocking(corrupt.display().to_string()).expect_err("corrupt package");
         assert!(
             error.code.starts_with("package."),
             "unexpected code {}",
@@ -3882,7 +3907,8 @@ mod tests {
             &PackageSpec::plugin("Alpha", "1.0.0").with_preview("preview.png", b"PNGDATA"),
         );
 
-        let data_url = rext_package_preview(path.display().to_string())
+        let data_url = package_preview_blocking(path.display().to_string())
+            .map_err(SerializedError::from)
             .expect("preview command")
             .expect("declared preview");
         let encoded = data_url
@@ -3900,7 +3926,9 @@ mod tests {
         let (dir, _game) = game_sandbox();
         let path = package_path(dir.path(), &PackageSpec::plugin("Alpha", "1.0.0"));
 
-        let preview = rext_package_preview(path.display().to_string()).expect("preview command");
+        let preview = package_preview_blocking(path.display().to_string())
+            .map_err(SerializedError::from)
+            .expect("preview command");
 
         assert_eq!(preview, None);
     }
@@ -3916,7 +3944,9 @@ mod tests {
             &PackageSpec::plugin("Alpha", "1.0.0").with_preview("preview.png", &oversized),
         );
 
-        let preview = rext_package_preview(path.display().to_string()).expect("fail-soft preview");
+        let preview = package_preview_blocking(path.display().to_string())
+            .map_err(SerializedError::from)
+            .expect("fail-soft preview");
 
         assert_eq!(preview, None);
     }
@@ -3939,7 +3969,9 @@ mod tests {
         let path = dir.path().join("missing-preview.rextpkg");
         write(&path, &zip_bytes(&entries));
 
-        let preview = rext_package_preview(path.display().to_string()).expect("fail-soft preview");
+        let preview = package_preview_blocking(path.display().to_string())
+            .map_err(SerializedError::from)
+            .expect("fail-soft preview");
 
         assert_eq!(preview, None);
     }
@@ -4521,7 +4553,7 @@ mod tests {
         install_core(&game);
         install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
 
-        let view = rext_scan(game.to_string_lossy().into_owned(), None)
+        let view = scan_rext(Path::new(&game), None)
             .expect("scan must not be blocked by the running lock");
 
         assert_eq!(view.plugins.len(), 1);
@@ -4709,5 +4741,36 @@ mod tests {
         )
         .expect_err("empty path");
         assert_eq!(error.code, "state.game_dir_missing");
+    }
+}
+
+#[cfg(test)]
+mod json_serialization_tests {
+    use super::*;
+
+    /// The scan view crosses serde_json; u128 would fail at runtime
+    /// ("u128 is not supported") despite compiling fine.
+    #[test]
+    fn scan_view_serializes_available_package_modified_ms() {
+        let view = ScanView {
+            core: None,
+            plugins: Vec::new(),
+            enabled: Vec::new(),
+            available: vec![AvailablePackageView {
+                name: "Alpha".to_string(),
+                kind: "plugin".to_string(),
+                version: "1.0.0".to_string(),
+                rextcore_compat_version: "1.0.0".to_string(),
+                compatible: true,
+                needs_update: false,
+                path: "C:/p.rextpkg".to_string(),
+                entry_dll: "Alpha.dll".to_string(),
+                modified_ms: 1_700_000_000_000,
+            }],
+            incompatible: Vec::new(),
+            warnings: Vec::new(),
+        };
+        let json = serde_json::to_string(&view).expect("scan view must serialize");
+        assert!(json.contains("\"modifiedMs\":1700000000000"), "{json}");
     }
 }

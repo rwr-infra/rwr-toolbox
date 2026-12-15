@@ -94,6 +94,10 @@ export class RextService {
     >();
     /** Bumped by a successful scan; late preview responses from before it are dropped. */
     private previewGeneration = 0;
+    /** Scan requests queued while another scan is in flight. */
+    private pendingScanRequests = 0;
+    /** Last-seen package mtime per available package path (cache invalidation). */
+    private readonly previewMtimes = new Map<string, number>();
 
     readonly loadingSig = this.loadingState.asReadonly();
     readonly errorSig = this.errorState.asReadonly();
@@ -149,10 +153,24 @@ export class RextService {
      *
      * An unconfigured game directory is not an error: the page shows setup
      * guidance instead. The scan clears any previous error.
+     *
+     * A request arriving while another scan runs (the init scan plus the
+     * refresh button, or a post-mutation refresh racing a slow scan) is not
+     * dropped: it is queued and executed when the in-flight scan settles, so
+     * a mutation can never have its follow-up scan swallowed by the page's
+     * initial scan.
      */
     scan(): Observable<RextScanView | null> {
         if (this.loadingState()) {
-            return of(null);
+            // Queue behind the in-flight scan: the subscription still emits
+            // (nothing for the caller to await) but when the running scan
+            // settles, a fresh one starts and its result feeds `scanSig`.
+            return new Observable<RextScanView | null>((subscriber) => {
+                this.pendingScanRequests += 1;
+                subscriber.add(() => {
+                    this.pendingScanRequests -= 1;
+                });
+            });
         }
 
         const gameDir = this.getGameDir();
@@ -174,8 +192,27 @@ export class RextService {
             tap((view) => {
                 // A scan may describe rebuilt packages at the same paths.
                 this.previewGeneration += 1;
-                this.previewCache.clear();
-                this.previewRequests.clear();
+                // Invalidate only entries whose file changed on disk: the
+                // backend reports each available package's modification time,
+                // so the usual scan (page re-entry, refresh after an
+                // unrelated mutation) leaves every thumbnail cached instead
+                // of paying one full package validation per row.
+                const seen = new Map<string, number>();
+                for (const pkg of view.available) {
+                    seen.set(pkg.path, pkg.modifiedMs);
+                }
+                for (const [path, mtime] of this.previewMtimes) {
+                    const current = seen.get(path);
+                    // Missing from this scan (workshop changed) or modified.
+                    if (current === undefined || current !== mtime) {
+                        this.previewCache.delete(path);
+                        this.previewRequests.delete(path);
+                        this.previewMtimes.delete(path);
+                    }
+                }
+                for (const [path, mtime] of seen) {
+                    this.previewMtimes.set(path, mtime);
+                }
                 this.scanState.set(view);
             }),
             catchError((error: unknown) => {
@@ -185,6 +222,17 @@ export class RextService {
             }),
             finalize(() => {
                 this.loadingState.set(false);
+                // A queued request (refresh pressed mid-scan, mutation
+                // follow-up) starts now, serially: one scan at a time keeps
+                // `loadingState` monotonic and the backend uncontended.
+                if (this.pendingScanRequests > 0) {
+                    queueMicrotask(() => {
+                        if (this.pendingScanRequests > 0 && !this.loadingState()) {
+                            this.pendingScanRequests = 0;
+                            this.scan().subscribe();
+                        }
+                    });
+                }
             }),
         );
     }

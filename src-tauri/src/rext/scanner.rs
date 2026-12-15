@@ -35,6 +35,12 @@ pub struct AvailablePackage {
     /// An installed item with the same name (case insensitively) has a lower
     /// version (spec §9.2).
     pub needs_update: bool,
+    /// Package file modification time in milliseconds since the Unix epoch.
+    ///
+    /// The UI keys its preview cache on this: a scan that finds the same
+    /// files unchanged re-serves cached thumbnails instead of re-validating
+    /// every package (a full re-read + SHA-256 of the whole payload).
+    pub modified_ms: u64,
 }
 
 /// A `.rextpkg` that failed protocol validation (spec §9.1 / §9.2).
@@ -232,6 +238,7 @@ pub fn scan_workshop_dir(
             Ok(package) => {
                 let needs_update = installed_version(installed, &package.manifest)
                     .is_some_and(|version| package.manifest.version > version);
+                let modified_ms = file_modified_ms(&path);
                 packages.push(WorkshopPackage::Available(AvailablePackage {
                     path,
                     name: package.manifest.name.clone(),
@@ -240,6 +247,7 @@ pub fn scan_workshop_dir(
                     kind: package.manifest.kind,
                     entry_dll: package.manifest.entry_dll.clone(),
                     needs_update,
+                    modified_ms,
                 }));
             }
             Err(error) => packages.push(WorkshopPackage::Incompatible(IncompatiblePackage {
@@ -396,6 +404,21 @@ pub fn scan(game_dir: &Path, workshop_dir: Option<&Path>) -> Result<ScanReport, 
         workshop,
         entries,
     })
+}
+
+/// Modification time of a file in milliseconds since the Unix epoch, or `0`
+/// when the metadata cannot be read (the field is best-effort cache metadata,
+/// not validation input).
+fn file_modified_ms(path: &Path) -> u64 {
+    path.metadata()
+        .and_then(|metadata| metadata.modified())
+        .map(|modified| {
+            modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_millis() as u64)
+                .unwrap_or(0)
+        })
+        .unwrap_or(0)
 }
 
 fn file_name_key(path: &Path) -> String {

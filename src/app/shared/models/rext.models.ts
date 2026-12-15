@@ -83,6 +83,11 @@ export interface RextAvailableView {
     path: string;
     /** Manifest `entryDll`. */
     entryDll: string;
+    /**
+     * Package file modification time (ms since epoch); keys the preview
+     * cache. `0` when the file metadata cannot be read.
+     */
+    modifiedMs: number;
 }
 
 /** Successful RExtCore install report (spec §9.4). */
