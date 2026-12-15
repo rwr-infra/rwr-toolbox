@@ -5,6 +5,7 @@ mod hotkeys;
 mod items;
 mod localization;
 mod ping;
+pub mod rext;
 mod rwrmi;
 mod steam_launch;
 mod utils;
@@ -310,6 +311,22 @@ pub fn run() {
             localization::get_game_translations,
             directories::validate_directory,
             directories::validate_game_install_directory,
+            rext::commands::rext_scan,
+            rext::commands::rext_install,
+            rext::commands::rext_enable,
+            rext::commands::rext_disable,
+            rext::commands::rext_uninstall,
+            rext::commands::rext_install_core,
+            rext::commands::rext_pack,
+            rext::commands::rext_set_order,
+            rext::commands::rext_package_kind,
+            rext::commands::rext_package_preview,
+            rext::commands::rext_open_backups,
+            rext::commands::rext_prune_backups,
+            rext::commands::rext_enable_core,
+            rext::commands::rext_disable_core,
+            rext::commands::rext_uninstall_core,
+            rext::commands::rext_update_core,
             steam_launch::steam_check_rwr_available,
             steam_launch::steam_launch_rwr,
             version_check::get_update_status,

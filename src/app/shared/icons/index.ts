@@ -58,6 +58,8 @@ import {
     Edit2,
     Maximize2,
     ArrowDownToLine,
+    ArrowUp,
+    ArrowDown,
     ImageOff,
     // Feature 007: Image display icons for weapons/items detail panels
     // Note: Using Crosshair for firearms since Gun is not available in lucide-angular
@@ -78,6 +80,9 @@ import {
     Archive,
     // Feature 012: Loading spinner icon for image placeholders
     Loader2,
+    // Feature CP5: REXT plugin management icons
+    Puzzle,
+    Cpu,
 } from 'lucide-angular';
 
 /**
@@ -163,4 +168,10 @@ export const APP_ICONS = {
     Archive,
     // Feature 012: Loading spinner
     Loader2,
+    // Feature CP5: REXT plugin management icons
+    Puzzle,
+    Cpu,
+    // REXT plugin ordering arrows
+    ArrowUp,
+    ArrowDown,
 };

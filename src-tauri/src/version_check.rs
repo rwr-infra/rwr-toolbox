@@ -76,8 +76,7 @@ async fn fetch_latest_release() -> Result<GitHubRelease, String> {
 
     releases
         .into_iter()
-        .filter(|r| !r.prerelease)
-        .next()
+        .find(|r| !r.prerelease)
         .ok_or_else(|| "No stable releases found".to_string())
 }
 

@@ -1,7 +1,8 @@
 <div class="p-2 sm:p-4" *transloco="let t">
-    <div class="tabs tabs-boxed mb-3">
+    @if (!rextActive()) {
+    <div class="tabs tabs-box mb-3">
         <a
-            class="tab"
+            class="tab gap-2"
             routerLink="/mods/install"
             routerLinkActive="tab-active"
             [routerLinkActiveOptions]="{ exact: true }"
@@ -9,7 +10,7 @@
             {{ t('menu.install') }}
         </a>
         <a
-            class="tab"
+            class="tab gap-2"
             routerLink="/mods/bundle"
             routerLinkActive="tab-active"
             [routerLinkActiveOptions]="{ exact: true }"
@@ -17,7 +18,7 @@
             {{ t('menu.bundle') }}
         </a>
         <a
-            class="tab"
+            class="tab gap-2"
             routerLink="/mods/assets"
             routerLinkActive="tab-active"
             [routerLinkActiveOptions]="{ exact: true }"
@@ -25,6 +26,7 @@
             {{ t('menu.assets') }}
         </a>
     </div>
+    }
 
     <router-outlet></router-outlet>
 </div>

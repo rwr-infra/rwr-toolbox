@@ -1,6 +1,6 @@
 # rwr-toolbox Development Guidelines
 
-Regenerated from `docs/` authoritative sources. Last updated: 2026-02-14
+Regenerated from `docs/` authoritative sources. Last updated: 2026-12-15
 
 ## Source of Truth
 
@@ -8,7 +8,7 @@ Regenerated from `docs/` authoritative sources. Last updated: 2026-02-14
 - Required reading order for new contributors/agents:
     1. `docs/STATUS.md`
     2. `docs/UI.md`
-    3. `docs/PLAN.md` (this file is currently titled `PLAN.APPENDIX`)
+    3. `docs/PLAN.md`
     4. `docs/CONSTRUCTION.md`
     5. `docs/AI_BOOTSTRAP_PROMPT.md`
 
@@ -16,14 +16,14 @@ Regenerated from `docs/` authoritative sources. Last updated: 2026-02-14
 
 - Product: Desktop toolbox for Running With Rifles players/modders
 - App type: Angular + Tauri desktop application (not web/mobile-first)
-- Current app version: `0.1.2`
+- Current app version: `0.5.0`
 - UI baseline: 800x600 minimum, 3840x2160 maximum supported
 
 ## Active Technologies
 
 - Frontend: Angular `20.3.15`, TypeScript `5.8.3`, Angular CLI `20.3.13`
 - Desktop/backend: Tauri `2.x`, Rust (edition `2021`)
-- Styling/UI: Tailwind CSS `4.1.18`, DaisyUI `5.5.14`
+- Styling/UI: Tailwind CSS `4.2.4` (CSS-first, no config file), DaisyUI `5.5.19`
 - i18n: Transloco `8.2.0` (runtime i18n only)
 - Icons: Lucide Angular `0.562.0` via centralized registry
 - Data/parsing: `quick-xml` (Rust), `fast-xml-parser` (TypeScript)
@@ -38,8 +38,10 @@ Regenerated from `docs/` authoritative sources. Last updated: 2026-02-14
     - No `@angular/localize` build-time i18n
     - No hardcoded user-facing text in templates/components
 3. Theme adaptability
-    - Support both DaisyUI light/dark themes
-    - Use theme variables for custom colors
+    - Two custom daisyUI themes (military `light` / `dark`) in `src/styles.css` are the only source of colour; `themes: false`
+    - Custom CSS references theme colours through daisyUI **v5** names: `--color-base-100`, `--color-primary`, `--radius-box`
+    - The v4 short names (`--b1`, `--b2`, `--bc`, `--p`, `--rounded-box`) no longer exist and fail silently — never use them
+    - No hardcoded Tailwind palette values (`bg-gray-100`, `text-blue-700`) — they do not track the theme
 4. Signal-based state management
     - Service state uses Angular `signal()`
     - RxJS is for async flows only
@@ -53,17 +55,38 @@ Regenerated from `docs/` authoritative sources. Last updated: 2026-02-14
 7. Tailwind-first styling
     - Prefer Tailwind utilities and DaisyUI semantics
     - Only use custom CSS when utility/component patterns cannot express the requirement
+8. Shared components before hand-rolled markup
+    - `src/app/shared/components/` covers page headers, section titles, empty states, pagination, label/value pairs, stat cards and filter toolbars — use them, do not respell them
+    - Every page has exactly one `<app-page-header>` (its h1)
+9. Type and de-emphasis scale (see `docs/UI.md`)
+    - Minimum font size 12px; arbitrary sizes (`text-[10px]`) are forbidden
+    - `text-xs` is the auxiliary tier only; `text-sm` is body default
+    - De-emphasise with colour alpha (`text-base-content/70`, `/50`), not `opacity-*`
+    - `uppercase` always carries `tracking-wider` / `tracking-wide`
+10. daisyUI v5 class blacklist
+    - `form-control`, `label-text`, `input-bordered`, `select-bordered`, `textarea-bordered`, `card-compact`, `tabs-boxed`, `stats-sm`, `timeline-sm`, bare `active` on menu items
+    - Check any suspect class with `grep -rl "<class>" node_modules/daisyui/` — no hit means no-op
+    - These were removed in v5 and are silent no-ops
 
 ## Project Structure
 
 ```text
 src/
+  styles.css            # daisyUI themes + @theme tokens + the four global component classes
+  index.html            # pre-boot skeleton (mirrors the themes via prefers-color-scheme)
   app/
-    core/
-    shared/
+    core/               # app-shell only, not reused
+      components/ services/ utils/ workers/
+    shared/             # reused across features
+      components/       # 7 presentational components (barrel: index.ts)
+      adapters/ constants/ guards/ icons/ interfaces/ models/ pipes/ services/ utils/
     features/
+      dashboard/ servers/ players/ hotkeys/ settings/ about/
+      data/             # local (tabs) + items + weapons
+      mods/             # mods-layout + install + bundle + assets
+      shared/services/  # cross-feature services only
 src-tauri/
-docs/
+docs/                   # STATUS · UI · PLAN · CONSTRUCTION · AI_BOOTSTRAP_PROMPT
 ```
 
 ## Development Commands
@@ -99,7 +122,7 @@ cargo test          # Rust tests
 
 ## Architecture Constraints
 
-- Service-layer state should expose signals directly to components (no `toSignal()` bridge for primary state)
+- Service-layer state exposes signals directly to components; derived state uses `computed()`. `BehaviorSubject` and `toSignal()` are at zero occurrences — do not reintroduce them. The only `toObservable()` left adapts signals to Angular CDK's Observable API in `shared/adapters/virtual-scroll.adapter.ts`
 - Signal updates must follow immutable update patterns
 - Tauri command calls must include explicit error handling
 - User-facing error messages should be i18n keys, not hardcoded strings
@@ -114,9 +137,25 @@ cargo test          # Rust tests
 ## Feature Status Snapshot
 
 - Completed: i18n migration, 800x600 layout optimization, servers, settings, dashboard, players, hotkeys
-- In progress: data management is partially complete (about 90% per `docs/STATUS.md`)
+- Completed: UI refactor to the military design system — custom light/dark themes, shared component layer, type and de-emphasis scales, removal of the daisyUI v4 leftovers
+- Completed: data management (scanning, filtering, detail panels) per `docs/STATUS.md`
+- Completed: REXT plugin management — `/mods/rext` page under Local Mods ▸ REXT Plugins (scan, install/enable/disable/uninstall with dependency-aware cascades, load order, previews, backups folder, Workshop auto-detect), RExtCore lifecycle (install/enable/disable/uninstall/update), backup retention setting, config backfill, localized error copy
+- Deferred: merging the items/weapons virtual-scroll tables into one generic data-table. The two pages still duplicate the CDK double-table header-sync implementation; the merge needs a scroll-performance comparison against real game data, which only runs in the Tauri desktop build
 
-## Known Documentation Notes
+## UI Self-check
 
-- `docs/PLAN.md` content title uses `PLAN.APPENDIX`; treat this file as the implementation-reference appendix
-- Some historical docs still show `npm` command examples; preferred baseline is `pnpm` per `docs/CONSTRUCTION.md`
+After any UI change, all seven must return no lines (kept in sync with `docs/UI.md`):
+
+```bash
+grep -rEn 'text-\[[0-9.]+(px|rem|em)\]' src/app
+grep -rEn "label-text|input-bordered|select-bordered|textarea-bordered|form-control|card-compact|tabs-boxed|stats-sm|timeline-sm" src/app
+grep -rEn '(bg|text|border|fill|stroke|ring|divide|from|to|via)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(50|950|[1-9]00)' src/app
+grep -rnE '\[class\.active\]|class="([^"]*[[:space:]])?active([[:space:]][^"]*)?"' src/app --include="*.html"
+grep -rn "uppercase" src/app --include="*.html" | grep -v tracking
+grep -rEn "var\(--b[123]\)|var\(--bc\)|var\(--p\)|--rounded-box" src/
+grep -rn "<svg" src/app --include="*.html" --include="*.ts"
+```
+
+## Known Technical Debt
+
+- `features/shared/` and `app/shared/` coexist with overlapping names. `features/shared/` holds only cross-feature services; put new shared code in `app/shared/`.

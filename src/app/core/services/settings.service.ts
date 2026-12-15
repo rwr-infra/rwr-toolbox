@@ -12,12 +12,38 @@ import {
 import { DEFAULT_COLUMN_VISIBILITY } from '../../features/players/player-columns';
 import { DEFAULT_SERVER_COLUMN_VISIBILITY } from '../../features/servers/server-columns';
 
+/** Default number of transaction backup directories kept after a mutation. */
+export const REXT_BACKUP_LIMIT_DEFAULT = 20;
+/** Smallest backup retention limit the settings UI accepts. */
+export const REXT_BACKUP_LIMIT_MIN = 5;
+/** Largest backup retention limit the settings UI accepts. */
+export const REXT_BACKUP_LIMIT_MAX = 500;
+
+/**
+ * Clamp a backup retention limit into the supported range.
+ *
+ * An empty or non-numeric input reaches this as `NaN` and falls back to the
+ * default instead of being persisted; a numeric value outside the range is
+ * clamped so the setting can never disable retention entirely.
+ */
+export function normalizeRextBackupLimit(limit: number): number {
+    if (!Number.isFinite(limit)) {
+        return REXT_BACKUP_LIMIT_DEFAULT;
+    }
+    return Math.min(
+        REXT_BACKUP_LIMIT_MAX,
+        Math.max(REXT_BACKUP_LIMIT_MIN, Math.round(limit)),
+    );
+}
+
 /**
  * Default application settings
  */
 const DEFAULT_SETTINGS: AppSettings = {
     apiEndpoint: 'global',
     gameInstallDirectory: null,
+    rextWorkshopDirectory: null,
+    rextBackupLimit: REXT_BACKUP_LIMIT_DEFAULT,
     steamLaunchBoolParams: {
         skip_nat_server_usage: false,
         debugmode: false,
@@ -186,11 +212,34 @@ export class SettingsService {
             if (typeof stored.modArchiveEnabled !== 'boolean') {
                 stored.modArchiveEnabled = DEFAULT_SETTINGS.modArchiveEnabled;
             }
-            if (!stored.modArchiveDirectory && stored.modArchiveDirectory !== null) {
-                stored.modArchiveDirectory = DEFAULT_SETTINGS.modArchiveDirectory;
+            if (
+                !stored.modArchiveDirectory &&
+                stored.modArchiveDirectory !== null
+            ) {
+                stored.modArchiveDirectory =
+                    DEFAULT_SETTINGS.modArchiveDirectory;
             }
             if (!stored.modArchiveEntries) {
                 stored.modArchiveEntries = DEFAULT_SETTINGS.modArchiveEntries;
+            }
+            // Keep REXT Workshop directory backward compatible if missing.
+            if (
+                !stored.rextWorkshopDirectory &&
+                stored.rextWorkshopDirectory !== null
+            ) {
+                stored.rextWorkshopDirectory =
+                    DEFAULT_SETTINGS.rextWorkshopDirectory;
+            }
+
+            // Keep the REXT transaction backup limit backward compatible:
+            // settings stored before the key existed (or a non-number) fall
+            // back to the default, and out-of-range values are clamped.
+            if (typeof stored.rextBackupLimit !== 'number') {
+                stored.rextBackupLimit = DEFAULT_SETTINGS.rextBackupLimit;
+            } else {
+                stored.rextBackupLimit = normalizeRextBackupLimit(
+                    stored.rextBackupLimit,
+                );
             }
 
             this.settingsState.set({ ...DEFAULT_SETTINGS, ...stored });
@@ -484,6 +533,24 @@ export class SettingsService {
         await this.updateSettings({ gameInstallDirectory: path });
     }
 
+    getRextWorkshopDirectory(): string | null {
+        return this.settingsState().rextWorkshopDirectory;
+    }
+
+    async setRextWorkshopDirectory(path: string | null): Promise<void> {
+        await this.updateSettings({ rextWorkshopDirectory: path });
+    }
+
+    getRextBackupLimit(): number {
+        return this.settingsState().rextBackupLimit;
+    }
+
+    async setRextBackupLimit(limit: number): Promise<void> {
+        await this.updateSettings({
+            rextBackupLimit: normalizeRextBackupLimit(limit),
+        });
+    }
+
     /** Mod archive enabled signal */
     readonly modArchiveEnabledSig = computed(
         () => this.settingsState().modArchiveEnabled,
@@ -507,7 +574,9 @@ export class SettingsService {
         await this.updateSettings({ modArchiveDirectory: path });
     }
 
-    async setModArchiveEntries(entries: import('../../shared/models/mod.models').ModArchiveEntry[]): Promise<void> {
+    async setModArchiveEntries(
+        entries: import('../../shared/models/mod.models').ModArchiveEntry[],
+    ): Promise<void> {
         await this.updateSettings({ modArchiveEntries: entries });
     }
 

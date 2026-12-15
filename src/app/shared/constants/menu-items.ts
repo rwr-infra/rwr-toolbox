@@ -40,9 +40,22 @@ export const MAIN_MENU_ITEMS: MenuItem[] = [
     {
         label: 'menu.mods',
         icon: 'package',
-        link: '/mods',
         shortcut: 'Ctrl+5',
         description: 'menu.mods_desc',
+        children: [
+            {
+                label: 'menu.mods_rwrmi',
+                icon: 'package',
+                link: '/mods/install',
+                description: 'menu.mods_rwrmi_desc',
+            },
+            {
+                label: 'menu.mods_rext',
+                icon: 'puzzle',
+                link: '/mods/rext',
+                description: 'menu.mods_rext_desc',
+            },
+        ],
     },
     {
         divider: true,

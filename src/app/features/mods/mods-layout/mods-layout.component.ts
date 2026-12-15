@@ -1,5 +1,5 @@
-import { Component } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet, NavigationEnd } from '@angular/router';
 import { TranslocoDirective } from '@jsverse/transloco';
 
 @Component({
@@ -7,4 +7,23 @@ import { TranslocoDirective } from '@jsverse/transloco';
     imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslocoDirective],
     templateUrl: './mods-layout.component.html',
 })
-export class ModsLayoutComponent {}
+export class ModsLayoutComponent {
+    /** Whether the active child is the standalone REXT page (no tabs). */
+    protected readonly rextActive = signal(
+        inject(Router).url.startsWith('/mods/rext'),
+    );
+
+    constructor() {
+        console.time('mods-layout:ctor');
+        console.timeEnd('mods-layout:ctor');
+        const router = inject(Router);
+        const subscription = router.events.subscribe((event) => {
+            if (event instanceof NavigationEnd) {
+                this.rextActive.set(
+                    event.urlAfterRedirects.startsWith('/mods/rext'),
+                );
+            }
+        });
+        inject(DestroyRef).onDestroy(() => subscription.unsubscribe());
+    }
+}
