@@ -68,7 +68,7 @@ export class RextComponent implements OnInit {
     readonly loading = this.rextService.loadingSig;
     readonly error = this.rextService.errorSig;
     readonly gameDir = this.rextService.gameDirSig;
-    readonly workshopDir = this.rextService.workshopDirSig;
+    readonly workshopDirs = this.rextService.workshopDirsSig;
 
     /** Transaction backups kept after each successful mutation (TASK #2). */
     readonly backupLimit = computed(

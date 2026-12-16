@@ -65,8 +65,8 @@ export class SettingsComponent implements OnInit {
     );
     readonly gameInstallDirectoryValidationSig =
         this.settingsService.gameInstallDirectoryValidation;
-    readonly rextWorkshopDirectorySig = computed(
-        () => this.settingsService.settings().rextWorkshopDirectory,
+    readonly rextWorkshopDirectoriesSig = computed(
+        () => this.settingsService.settings().rextWorkshopDirectories,
     );
     readonly rextBackupLimitSig = computed(
         () => this.settingsService.settings().rextBackupLimit,
@@ -239,25 +239,41 @@ export class SettingsComponent implements OnInit {
         }
     }
 
-    async onSelectRextWorkshopDirectory(): Promise<void> {
+    /**
+     * Append one or more Workshop directories.
+     *
+     * The picker allows a multi-selection; duplicates and empty entries are
+     * collapsed by the service, so selecting an already-configured directory
+     * leaves the list unchanged.
+     */
+    async onAddRextWorkshopDirectories(): Promise<void> {
         try {
             const selected = await open({
                 directory: true,
-                multiple: false,
+                multiple: true,
                 title: this.translocoService.translate(
                     'settings.rextWorkshop.selectDirectoryTitle',
                 ),
             });
-            if (selected && typeof selected === 'string') {
-                await this.settingsService.setRextWorkshopDirectory(selected);
-            }
+            if (!selected) return;
+            const picked = Array.isArray(selected) ? selected : [selected];
+            await this.settingsService.setRextWorkshopDirectories([
+                ...this.rextWorkshopDirectoriesSig(),
+                ...picked,
+            ]);
         } catch (e) {
             console.error('Failed to select REXT Workshop directory:', e);
         }
     }
 
-    async onClearRextWorkshopDirectory(): Promise<void> {
-        await this.settingsService.setRextWorkshopDirectory(null);
+    async onRemoveRextWorkshopDirectory(path: string): Promise<void> {
+        await this.settingsService.setRextWorkshopDirectories(
+            this.rextWorkshopDirectoriesSig().filter((entry) => entry !== path),
+        );
+    }
+
+    async onClearRextWorkshopDirectories(): Promise<void> {
+        await this.settingsService.setRextWorkshopDirectories([]);
     }
 
     /**

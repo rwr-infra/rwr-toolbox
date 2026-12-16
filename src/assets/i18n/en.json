@@ -212,11 +212,13 @@
             "selectDirectoryTitle": "Select Mod Archive Directory"
         },
         "rextWorkshop": {
-            "title": "REXT Workshop Directory",
-            "hint": "Optional: directory containing .rextpkg plugin packages to list as installable. Leave empty to show installed plugins only.",
-            "selectDirectory": "Select",
-            "clearDirectory": "Clear",
-            "selectDirectoryTitle": "Select REXT Workshop Directory"
+            "title": "REXT Workshop directories",
+            "hint": "Optional: add one or more directories holding .rextpkg packages (for example one Workshop project per sub-plugin). Leave the list empty to auto-detect the Steam Workshop items from the game installation.",
+            "addDirectory": "Add directory",
+            "clearDirectories": "Clear all",
+            "removeDirectory": "Remove this directory",
+            "empty": "No directory configured: Steam Workshop items under the game installation are detected automatically.",
+            "selectDirectoryTitle": "Select REXT Workshop Directories"
         },
         "rextBackupLimit": "REXT backup retention (transactions)",
         "rextBackupLimitHint": "Old transaction backup folders beyond this count are deleted after each operation. backups/original is never removed.",
@@ -702,7 +704,7 @@
             "title": "Available packages",
             "empty": "No installable packages",
             "emptyDesc": "Put .rextpkg plugin packages in the configured Workshop directory and refresh.",
-            "noWorkshop": "REXT Workshop directory is not configured; only installed plugins are shown.",
+            "noWorkshop": "No Workshop directory configured and no Steam Workshop packages were detected.",
             "needsUpdate": "Update available",
             "compatible": "Compatible",
             "incompatible": "Incompatible",

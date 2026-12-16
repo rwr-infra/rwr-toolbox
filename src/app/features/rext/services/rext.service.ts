@@ -143,9 +143,17 @@ export class RextService {
         trimToNull(this.settingsService.settings().gameInstallDirectory),
     );
 
-    /** Optional REXT Workshop directory, trimmed; `null` when unset. */
-    readonly workshopDirSig = computed(() =>
-        trimToNull(this.settingsService.settings().rextWorkshopDirectory),
+    /**
+     * Configured REXT Workshop directories, trimmed; empty when unset.
+     *
+     * An empty list lets the backend derive the Steam Workshop item dirs from
+     * the game installation (spec §9.2).
+     */
+    readonly workshopDirsSig = computed(() =>
+        this.settingsService
+            .settings()
+            .rextWorkshopDirectories.map((path) => path.trim())
+            .filter((path) => path !== ''),
     );
 
     /**
@@ -186,7 +194,7 @@ export class RextService {
         return from(
             invoke<RextScanView>('rext_scan', {
                 gameDir,
-                workshopDir: this.getWorkshopDir(),
+                workshopDirs: this.getWorkshopDirs(),
             }),
         ).pipe(
             tap((view) => {
@@ -424,8 +432,8 @@ export class RextService {
         return trimToNull(this.settingsService.getGameInstallDirectory());
     }
 
-    getWorkshopDir(): string | null {
-        return trimToNull(this.settingsService.getRextWorkshopDirectory());
+    getWorkshopDirs(): string[] {
+        return this.workshopDirsSig();
     }
 
     clearError(): void {

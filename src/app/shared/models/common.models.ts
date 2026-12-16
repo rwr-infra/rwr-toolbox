@@ -42,8 +42,13 @@ export interface AppSettings {
     /** Game installation directory path (base game). */
     gameInstallDirectory: string | null;
 
-    /** Optional Workshop directory the REXT scan reads `.rextpkg` files from. */
-    rextWorkshopDirectory: string | null;
+    /**
+     * Optional Workshop directories the REXT scan reads `.rextpkg` files from.
+     *
+     * An empty list falls back to the Steam Workshop layout detected from the
+     * game installation (spec §9.2).
+     */
+    rextWorkshopDirectories: string[];
 
     /** Transaction backup directories kept by the REXT manager. */
     rextBackupLimit: number;

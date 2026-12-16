@@ -213,10 +213,12 @@
         },
         "rextWorkshop": {
             "title": "REXT Workshop 目录",
-            "hint": "可选：包含 .rextpkg 插件包的目录，用于显示可安装插件。留空则只显示已安装插件。",
-            "selectDirectory": "选择",
-            "clearDirectory": "清除",
-            "selectDirectoryTitle": "选择 REXT Workshop 目录"
+            "hint": "可选：可添加多个包含 .rextpkg 插件包的目录（例如每个子插件各自一个创意工坊项目）。留空则自动从游戏安装目录推导 Steam 创意工坊项目。",
+            "addDirectory": "添加目录",
+            "clearDirectories": "清空",
+            "removeDirectory": "移除该目录",
+            "empty": "未配置目录：将自动检测游戏安装目录下的 Steam 创意工坊项目。",
+            "selectDirectoryTitle": "选择 REXT Workshop 目录（可多选）"
         },
         "rextBackupLimit": "REXT 备份保留数量",
         "rextBackupLimitHint": "超过该数量的旧事务备份目录会在每次操作后删除；backups/original 永不清理。",
@@ -427,7 +429,7 @@
         "refresh": "刷新",
         "installFromFile": "从文件安装",
         "install": "安装",
-        "installAndEnable": "装并启用",
+        "installAndEnable": "安装并启用",
         "loading": "正在读取 REXT 状态...",
         "progress": {
             "gameCheck": "正在检查游戏运行状态…",
@@ -702,7 +704,7 @@
             "title": "可安装插件包",
             "empty": "暂无可安装插件包",
             "emptyDesc": "将 .rextpkg 插件包放入已配置的 Workshop 目录后刷新。",
-            "noWorkshop": "未配置 REXT Workshop 目录，仅显示已安装插件。",
+            "noWorkshop": "未配置 Workshop 目录，且未检测到 Steam 创意工坊项目中的插件包。",
             "needsUpdate": "可更新",
             "corePackage": "核心包",
             "compatible": "兼容",

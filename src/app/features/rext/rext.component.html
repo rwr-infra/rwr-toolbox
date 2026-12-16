@@ -556,7 +556,11 @@
                         }}</span>
                     </app-section-title>
 
-                    @if (!workshopDir()) {
+                    @if (
+                        workshopDirs().length === 0 &&
+                        available().length === 0 &&
+                        incompatible().length === 0
+                    ) {
                         <div
                             class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-box bg-base-200/50 p-3"
                         >
