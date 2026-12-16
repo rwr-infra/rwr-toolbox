@@ -1612,7 +1612,7 @@ pub fn install_and_enable_subplugin(
     package_path: &Path,
 ) -> Result<InstallAndEnableReport, InstallerError> {
     let install = install_subplugin(game_dir, package_path)?;
-    match enable_with_dependencies(game_dir, &install.name) {
+    match enable_subplugin(game_dir, &install.name) {
         Ok(enable) => Ok(InstallAndEnableReport {
             install,
             enable: Some(enable),
@@ -1626,51 +1626,41 @@ pub fn install_and_enable_subplugin(
     }
 }
 
-/// Enable one plugin after enabling its installed dependency chain.
+/// Collect the not-yet-enabled, installed and readable dependency chain of
+/// `manifest` in dependency-first order, ending with the target.
 ///
-/// Dependencies are enabled in post order (a dependency before any dependent).
-/// Dependencies that are already enabled, missing or broken are skipped: a
-/// missing or broken one surfaces as the structured dependency error of the
-/// enable step that needs it, and the target is then not enabled either.
-fn enable_with_dependencies(game_dir: &Path, name: &str) -> Result<EnableReport, InstallerError> {
-    let view = read_installed_view(game_dir)?;
-    let plugin = view
-        .plugin(name)
-        .ok_or_else(|| InstallerError::PluginNotInstalled {
-            name: name.to_string(),
-        })?;
-    let manifest = require_plugin_manifest(plugin)?.clone();
-    let mut chain = Vec::new();
-    let mut visiting = vec![plugin.name.clone()];
-    collect_enable_chain(&view, &manifest, &mut chain, &mut visiting);
-    for dependency in &chain {
-        if view
-            .enabled
-            .iter()
-            .any(|enabled| names_conflict(enabled, dependency))
-        {
-            continue;
-        }
-        enable_subplugin(game_dir, dependency)?;
-    }
-    enable_subplugin(game_dir, &plugin.name)
+/// The whole reachable graph is walked for cycle detection even when a node is
+/// already enabled; only disabled nodes are added to the enable plan. Missing
+/// or broken dependencies are skipped here and surface as structured errors
+/// from [`check_dependencies_installed`] during prevalidation.
+fn build_enable_plan(
+    view: &InstalledView,
+    target: &InstalledPlugin,
+    manifest: &Manifest,
+) -> Result<Vec<String>, InstallerError> {
+    let mut plan = Vec::new();
+    let mut visiting = vec![target.name.clone()];
+    let mut visited = Vec::new();
+    collect_enable_plan(view, manifest, &mut plan, &mut visiting, &mut visited)?;
+    plan.push(target.name.clone());
+    Ok(plan)
 }
 
-/// Collect the not-yet-enabled, installed and readable dependencies of
-/// `manifest` in dependency-first order.
-fn collect_enable_chain(
+fn collect_enable_plan(
     view: &InstalledView,
     manifest: &Manifest,
-    chain: &mut Vec<String>,
+    plan: &mut Vec<String>,
     visiting: &mut Vec<String>,
-) {
+    visited: &mut Vec<String>,
+) -> Result<(), InstallerError> {
     for (dependency, _) in &manifest.dependencies {
-        if chain
+        if let Some(index) = visiting
             .iter()
-            .chain(visiting.iter())
-            .any(|known| names_conflict(known, dependency))
+            .position(|known| names_conflict(known, dependency))
         {
-            continue;
+            return Err(InstallerError::DependencyCycle {
+                plugins: visiting[index..].to_vec(),
+            });
         }
         let Some(dependency_plugin) = view.plugin(dependency) else {
             continue;
@@ -1681,26 +1671,84 @@ fn collect_enable_chain(
         let Some(dependency_manifest) = dependency_plugin.manifest.as_ref() else {
             continue;
         };
-        if view
-            .enabled
+        if visited
             .iter()
-            .any(|enabled| names_conflict(enabled, dependency))
+            .any(|known| names_conflict(known, &dependency_plugin.name))
         {
             continue;
         }
+        let already_enabled = view
+            .enabled
+            .iter()
+            .any(|enabled| names_conflict(enabled, &dependency_plugin.name));
         visiting.push(dependency_plugin.name.clone());
-        collect_enable_chain(view, dependency_manifest, chain, visiting);
+        collect_enable_plan(view, dependency_manifest, plan, visiting, visited)?;
         visiting.pop();
-        chain.push(dependency_plugin.name.clone());
+        visited.push(dependency_plugin.name.clone());
+        if !already_enabled {
+            plan.push(dependency_plugin.name.clone());
+        }
     }
+    Ok(())
 }
 
-/// Enable one installed sub-plugin (spec §9.9).
+/// Enable one installed sub-plugin and its installed dependency chain
+/// (spec §9.9).
+///
+/// Installed, not-yet-enabled dependencies are enabled first, dependency
+/// before dependent, and the requested plugin last. Every plugin in the chain
+/// is prevalidated before `plugins.yaml` is written, so compatibility, EXE
+/// baseline, missing / broken / out-of-range dependencies, conflicts and
+/// dependency cycles fail without enabling any node.
 pub fn enable_subplugin(game_dir: &Path, name: &str) -> Result<EnableReport, InstallerError> {
     validate_name(name).map_err(|reason| InstallerError::InvalidName {
         name: name.to_string(),
         reason,
     })?;
+    let view = read_installed_view(game_dir)?;
+    let core = require_installed_core(&view)?;
+    let plugin = view
+        .plugin(name)
+        .ok_or_else(|| InstallerError::PluginNotInstalled {
+            name: name.to_string(),
+        })?;
+    let manifest = require_plugin_manifest(plugin)?.clone();
+
+    let plan = build_enable_plan(&view, plugin, &manifest)?;
+    for node in &plan {
+        let node_plugin = view
+            .plugin(node)
+            .ok_or_else(|| InstallerError::PluginNotInstalled { name: node.clone() })?;
+        let node_manifest = require_plugin_manifest(node_plugin)?;
+        ensure_core_compatible(
+            core.rextcore_compat_version,
+            node_manifest.rextcore_compat_version,
+            &node_manifest.name,
+        )?;
+        ensure_original_exe_matches(node_manifest, core)?;
+        check_dependencies_installed(node_manifest, &view)?;
+        check_conflicts(node_manifest, &view)?;
+    }
+
+    let mut enabled = view.enabled.clone();
+    let mut changed = false;
+    for node in &plan {
+        let report = enable_single_plugin(game_dir, node)?;
+        enabled = report.enabled;
+        changed |= report.changed;
+    }
+    Ok(EnableReport {
+        name: plugin.name.clone(),
+        status: PluginStatus::Enabled,
+        enabled,
+        changed,
+    })
+}
+
+/// Enable one already-prevalidated plugin without following its dependency
+/// chain. Re-reads the installed view so sequential steps see the previously
+/// written `plugins.yaml` order.
+fn enable_single_plugin(game_dir: &Path, name: &str) -> Result<EnableReport, InstallerError> {
     let view = read_installed_view(game_dir)?;
     let core = require_installed_core(&view)?;
     let plugin = view
@@ -5469,7 +5517,7 @@ mod tests {
     }
 
     #[test]
-    fn rext_installer_enable_blocks_unenabled_dependency() {
+    fn rext_installer_enable_auto_enables_installed_dependency() {
         let (_dir, game) = game_sandbox();
         install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
         install_fixture_plugin(&game, "UTF8Ext", "1.2.2", &[]);
@@ -5480,16 +5528,347 @@ mod tests {
             &[("UTF8Ext".to_string(), ">=1.2.2".to_string())],
         );
 
-        let error = enable_subplugin(&game, "IMExt").expect_err("dependency not enabled");
-        assert_eq!(error.code(), "installer.dependency_not_enabled");
-        assert_eq!(error.spec_ref(), "§9.9");
-        assert_absent(&game.join(PLUGINS_YAML_REL));
-
-        enable_subplugin(&game, "UTF8Ext").expect("enable UTF8Ext");
         let report = enable_subplugin(&game, "IMExt").expect("enable IMExt");
+        assert_eq!(report.name, "IMExt");
+        assert_eq!(report.status, PluginStatus::Enabled);
         assert_eq!(
             report.enabled,
             vec!["UTF8Ext".to_string(), "IMExt".to_string()]
+        );
+        assert!(report.changed);
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            vec!["UTF8Ext".to_string(), "IMExt".to_string()]
+        );
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(
+            view.plugin("UTF8Ext").expect("UTF8Ext").status,
+            PluginStatus::Enabled
+        );
+        assert_eq!(
+            view.plugin("IMExt").expect("IMExt").status,
+            PluginStatus::Enabled
+        );
+
+        let yaml_before = fs::read(game.join(PLUGINS_YAML_REL)).expect("plugins.yaml before");
+        let repeated = enable_subplugin(&game, "IMExt").expect("enable again");
+        assert!(!repeated.changed);
+        assert_eq!(repeated.enabled, report.enabled);
+        assert_eq!(
+            fs::read(game.join(PLUGINS_YAML_REL)).expect("plugins.yaml after"),
+            yaml_before,
+            "idempotent enable must not rewrite plugins.yaml"
+        );
+    }
+
+    #[test]
+    fn rext_installer_enable_auto_enables_transitive_chain() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "A", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "B",
+            "1.0.0",
+            &[("A".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "C",
+            "1.0.0",
+            &[("B".to_string(), ">=1.0.0".to_string())],
+        );
+
+        let report = enable_subplugin(&game, "C").expect("enable C");
+        assert_eq!(report.name, "C");
+        assert_eq!(report.status, PluginStatus::Enabled);
+        assert_eq!(
+            report.enabled,
+            vec!["A".to_string(), "B".to_string(), "C".to_string()]
+        );
+        assert!(report.changed);
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            vec!["A".to_string(), "B".to_string(), "C".to_string()]
+        );
+        let view = read_installed_view(&game).expect("view");
+        for name in ["A", "B", "C"] {
+            assert_eq!(
+                view.plugin(name).expect("plugin").status,
+                PluginStatus::Enabled,
+                "{name} must be enabled"
+            );
+        }
+    }
+
+    #[test]
+    fn rext_installer_enable_auto_enables_partially_enabled_chain() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "A", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "B",
+            "1.0.0",
+            &[("A".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "C",
+            "1.0.0",
+            &[("B".to_string(), ">=1.0.0".to_string())],
+        );
+        enable_subplugin(&game, "A").expect("enable A");
+
+        let report = enable_subplugin(&game, "C").expect("enable C");
+        assert_eq!(report.name, "C");
+        assert_eq!(report.status, PluginStatus::Enabled);
+        assert_eq!(
+            report.enabled,
+            vec!["A".to_string(), "B".to_string(), "C".to_string()]
+        );
+        assert!(report.changed);
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            vec!["A".to_string(), "B".to_string(), "C".to_string()],
+            "already enabled A is kept once, then B and C are added"
+        );
+        let view = read_installed_view(&game).expect("view");
+        for name in ["A", "B", "C"] {
+            assert_eq!(
+                view.plugin(name).expect("plugin").status,
+                PluginStatus::Enabled,
+                "{name} must be enabled"
+            );
+        }
+    }
+
+    #[test]
+    fn rext_installer_enable_missing_dependency_writes_nothing() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(
+            &game,
+            "X",
+            "1.0.0",
+            &[("Y".to_string(), ">=1.0.0".to_string())],
+        );
+
+        let error = enable_subplugin(&game, "X").expect_err("missing dependency");
+        assert_eq!(error.code(), "installer.dependency_missing");
+        assert_eq!(error.spec_ref(), "§9.8");
+        let InstallerError::DependencyMissing { plugin, dependency } = &error else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(plugin, "X");
+        assert_eq!(dependency, "Y");
+        assert_absent(&game.join(PLUGINS_YAML_REL));
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(view.plugin("X").expect("X").status, PluginStatus::Installed);
+        assert!(view.enabled.is_empty());
+    }
+
+    #[test]
+    fn rext_installer_enable_broken_dependency_writes_nothing() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "Y", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "X",
+            "1.0.0",
+            &[("Y".to_string(), ">=1.0.0".to_string())],
+        );
+        fs::remove_file(plugin_dir(&game, "Y").join("Y.dll")).expect("break Y");
+
+        let error = enable_subplugin(&game, "X").expect_err("broken dependency");
+        assert_eq!(error.code(), "installer.dependency_unreadable");
+        assert_eq!(error.spec_ref(), "§9.8");
+        let InstallerError::DependencyUnreadable {
+            plugin, dependency, ..
+        } = &error
+        else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(plugin, "X");
+        assert_eq!(dependency, "Y");
+        assert_absent(&game.join(PLUGINS_YAML_REL));
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(view.plugin("X").expect("X").status, PluginStatus::Installed);
+        assert!(view.enabled.is_empty());
+    }
+
+    #[test]
+    fn rext_installer_enable_unsatisfied_dependency_version_writes_nothing() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "Y", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "X",
+            "1.0.0",
+            &[("Y".to_string(), ">=2.0.0".to_string())],
+        );
+
+        let error = enable_subplugin(&game, "X").expect_err("version unsatisfied");
+        assert_eq!(error.code(), "installer.dependency_version");
+        assert_eq!(error.spec_ref(), "§7.4");
+        let InstallerError::DependencyVersionUnsatisfied {
+            plugin,
+            dependency,
+            required,
+            installed,
+        } = &error
+        else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(plugin, "X");
+        assert_eq!(dependency, "Y");
+        assert_eq!(required, ">=2.0.0");
+        assert_eq!(*installed, StrictVersion::new(1, 0, 0));
+        assert_absent(&game.join(PLUGINS_YAML_REL));
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(view.plugin("X").expect("X").status, PluginStatus::Installed);
+        assert!(view.enabled.is_empty());
+    }
+
+    #[test]
+    fn rext_installer_enable_cycle_writes_nothing() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(
+            &game,
+            "A",
+            "1.0.0",
+            &[("B".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "B",
+            "1.0.0",
+            &[("A".to_string(), ">=1.0.0".to_string())],
+        );
+
+        let error = enable_subplugin(&game, "A").expect_err("dependency cycle");
+        assert_eq!(error.code(), "installer.dependency_cycle");
+        assert_eq!(error.spec_ref(), "§9.9");
+        let InstallerError::DependencyCycle { plugins } = &error else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(plugins, &vec!["A".to_string(), "B".to_string()]);
+        assert_absent(&game.join(PLUGINS_YAML_REL));
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(view.plugin("A").expect("A").status, PluginStatus::Installed);
+        assert!(view.enabled.is_empty());
+    }
+
+    #[test]
+    fn rext_installer_enable_conflict_writes_nothing() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "Other", "2.0.0", &[]);
+        let manifest = PackageSpec::plugin("Target", "1.0.0")
+            .conflict("Other", ">=2.0.0")
+            .manifest_yaml();
+        write(
+            &plugin_dir(&game, "Target").join("manifest.yaml"),
+            manifest.as_bytes(),
+        );
+        write(&plugin_dir(&game, "Target").join("Target.dll"), b"MZ");
+
+        let error = enable_subplugin(&game, "Target").expect_err("conflict");
+        assert_eq!(error.code(), "installer.conflict");
+        assert_eq!(error.spec_ref(), "§7.4");
+        let InstallerError::Conflict {
+            plugin,
+            conflicting,
+            source,
+            ..
+        } = &error
+        else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(plugin, "Target");
+        assert_eq!(conflicting, "Other");
+        assert_eq!(*source, ConflictSource::PackageDeclares);
+        assert_absent(&game.join(PLUGINS_YAML_REL));
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(
+            view.plugin("Target").expect("Target").status,
+            PluginStatus::Installed
+        );
+        assert!(view.enabled.is_empty());
+    }
+
+    #[test]
+    fn rext_installer_enable_conflicting_dependency_writes_nothing() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "A", "1.0.0", &[]);
+        install_fixture_plugin(&game, "Other", "2.0.0", &[]);
+        let manifest = PackageSpec::plugin("B", "1.0.0")
+            .dependency("A", ">=1.0.0")
+            .conflict("Other", ">=2.0.0")
+            .manifest_yaml();
+        write(
+            &plugin_dir(&game, "B").join("manifest.yaml"),
+            manifest.as_bytes(),
+        );
+        write(&plugin_dir(&game, "B").join("B.dll"), b"MZ");
+        install_fixture_plugin(
+            &game,
+            "X",
+            "1.0.0",
+            &[("B".to_string(), ">=1.0.0".to_string())],
+        );
+
+        let error = enable_subplugin(&game, "X").expect_err("dependency conflict");
+        assert_eq!(error.code(), "installer.conflict");
+        let InstallerError::Conflict {
+            plugin,
+            conflicting,
+            ..
+        } = &error
+        else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(plugin, "B");
+        assert_eq!(conflicting, "Other");
+        assert_absent(&game.join(PLUGINS_YAML_REL));
+        let view = read_installed_view(&game).expect("view");
+        for name in ["A", "B", "X"] {
+            assert_eq!(
+                view.plugin(name).expect("plugin").status,
+                PluginStatus::Installed,
+                "{name} must stay disabled"
+            );
+        }
+        assert!(view.enabled.is_empty());
+    }
+
+    #[test]
+    fn rext_installer_enable_cycle_with_enabled_node_writes_nothing() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(
+            &game,
+            "A",
+            "1.0.0",
+            &[("B".to_string(), ">=1.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "B",
+            "1.0.0",
+            &[("A".to_string(), ">=1.0.0".to_string())],
+        );
+        write_plugins_yaml(&game.join(PLUGINS_YAML_REL), &["A".to_string()]).expect("plugins.yaml");
+
+        let error = enable_subplugin(&game, "B").expect_err("dependency cycle");
+        assert_eq!(error.code(), "installer.dependency_cycle");
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            vec!["A".to_string()]
         );
     }
 
