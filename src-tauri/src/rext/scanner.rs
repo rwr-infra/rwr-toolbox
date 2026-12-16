@@ -382,12 +382,83 @@ pub fn scan_derived_workshops(
         let partial = scan_workshop_dir(dir, &installed)?;
         workshop.packages.extend(partial.packages);
     }
+    // Two Workshop items may ship the same plugin (a resubscribed or renamed
+    // item); collapse them the same way the manual multi-directory scan does.
+    workshop.packages = merge_available_packages(workshop.packages);
     let entries = merge_entries(&installed, &workshop);
     Ok(ScanReport {
         installed,
         workshop,
         entries,
     })
+}
+
+/// Scan one game directory across multiple configured Workshop directories
+/// (spec §9.2).
+///
+/// Each directory is scanned independently at its first level. A missing
+/// directory contributes nothing, an existing non-directory path is returned
+/// as a warning instead of aborting the scan, and any other failure aborts
+/// with `Err`. Packages from all directories are merged by plugin identity
+/// with the highest version winning, matching [`merge_entries`] (spec §9.2).
+pub fn scan_workshops_tolerant(
+    game_dir: &Path,
+    workshop_dirs: &[PathBuf],
+) -> Result<(ScanReport, Vec<ScanError>), ScanError> {
+    let installed = scan_game_dir(game_dir)?;
+    let mut packages = Vec::new();
+    let mut warnings = Vec::new();
+    for dir in workshop_dirs {
+        match scan_workshop_dir(dir, &installed) {
+            Ok(partial) => packages.extend(partial.packages),
+            Err(error @ ScanError::WorkshopNotDirectory { .. }) => warnings.push(error),
+            Err(error) => return Err(error),
+        }
+    }
+    let workshop = WorkshopScan {
+        packages: merge_available_packages(packages),
+    };
+    let entries = merge_entries(&installed, &workshop);
+    Ok((
+        ScanReport {
+            installed,
+            workshop,
+            entries,
+        },
+        warnings,
+    ))
+}
+
+/// Keep the highest version available package per kind and name across
+/// Workshop directories; incompatible packages are kept as-is.
+fn merge_available_packages(packages: Vec<WorkshopPackage>) -> Vec<WorkshopPackage> {
+    let mut merged: Vec<WorkshopPackage> = Vec::with_capacity(packages.len());
+    for package in packages {
+        let index = match &package {
+            WorkshopPackage::Available(candidate) => {
+                merged.iter().position(|existing| match existing {
+                    WorkshopPackage::Available(available) => {
+                        available.kind == candidate.kind
+                            && names_conflict(&available.name, &candidate.name)
+                    }
+                    WorkshopPackage::Incompatible(_) => false,
+                })
+            }
+            WorkshopPackage::Incompatible(_) => None,
+        };
+        let Some(index) = index else {
+            merged.push(package);
+            continue;
+        };
+        if let (WorkshopPackage::Available(existing), WorkshopPackage::Available(candidate)) =
+            (&mut merged[index], &package)
+        {
+            if candidate.version > existing.version {
+                *existing = candidate.clone();
+            }
+        }
+    }
+    merged
 }
 
 /// Scan one game directory and an optional Workshop directory into a merged

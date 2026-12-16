@@ -47,7 +47,8 @@ use super::manifest::{
 use super::pack::{pack_plugin, PackError, PackReport};
 use super::package::{validate_package, PackageError, ValidatedPackage};
 use super::scanner::{
-    derive_workshop_dirs, scan, scan_derived_workshops, ScanError, ScanReport, WorkshopPackage,
+    derive_workshop_dirs, scan, scan_derived_workshops, scan_workshops_tolerant, ScanError,
+    ScanReport, WorkshopPackage,
 };
 use super::state::{
     read_installed_view, write_plugins_yaml, BrokenReason, CoreStatus, CoreView, InstalledPlugin,
@@ -1703,38 +1704,43 @@ fn scan_view(report: &ScanReport) -> ScanView {
 
 /// Read-only scan core (spec §9.1 / §9.2). No game-running lock applies.
 ///
-/// An empty `game_dir` is "not configured"; an empty `workshop_dir` means no
-/// Workshop scan. A Workshop path that is not a directory is downgraded to a
-/// warning and an empty available list (TASK decision: invalid Workshop
-/// configuration must not fail the installed view).
-fn scan_rext(game_dir: &Path, workshop_dir: Option<&Path>) -> Result<ScanView, SerializedError> {
+/// An empty `game_dir` is "not configured". Empty Workshop entries are
+/// ignored and duplicate paths are collapsed preserving the first occurrence.
+/// A non-empty manual list scans only those directories (each at its first
+/// level, highest version per plugin identity); a path that is not a
+/// directory is downgraded to a `scanner.workshop_dir_not_directory` warning
+/// and the remaining directories still scan (TASK decision D1/D2/D3: invalid
+/// Workshop configuration must not fail the installed view). An empty list
+/// falls back to the Steam `appmanifest` auto-derivation, which degrades to
+/// the no-workshop scan when no Steam layout is detected.
+fn scan_rext(game_dir: &Path, workshop_dirs: &[PathBuf]) -> Result<ScanView, SerializedError> {
     let game_dir = ensure_game_dir_configured(game_dir, "scanner.game_dir_missing")?;
-    let workshop_dir = workshop_dir.filter(|dir| !dir.as_os_str().is_empty());
-    let scanned = match workshop_dir {
-        Some(dir) => scan(&game_dir, Some(dir)),
+    let mut configured: Vec<PathBuf> = Vec::new();
+    for dir in workshop_dirs {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        if !configured.contains(dir) {
+            configured.push(dir.clone());
+        }
+    }
+    if configured.is_empty() {
         // The Workshop setting is not configured: derive the Steam Workshop
         // item directories from the game installation (spec §9.2). Without a
         // detectable Steam layout this degrades to the no-workshop scan.
-        None => {
-            let derived = derive_workshop_dirs(&game_dir);
-            if derived.is_empty() {
-                scan(&game_dir, None)
-            } else {
-                scan_derived_workshops(&game_dir, &derived)
-            }
-        }
-    };
-    match scanned {
-        Ok(report) => Ok(scan_view(&report)),
-        Err(error @ ScanError::WorkshopNotDirectory { .. }) => {
-            let warning = SerializedError::from(error);
-            let report = scan(&game_dir, None)?;
-            let mut view = scan_view(&report);
-            view.warnings.push(warning);
-            Ok(view)
-        }
-        Err(error) => Err(error.into()),
+        let derived = derive_workshop_dirs(&game_dir);
+        let report = if derived.is_empty() {
+            scan(&game_dir, None)?
+        } else {
+            scan_derived_workshops(&game_dir, &derived)?
+        };
+        return Ok(scan_view(&report));
     }
+    let (report, warnings) = scan_workshops_tolerant(&game_dir, &configured)?;
+    let mut view = scan_view(&report);
+    view.warnings
+        .extend(warnings.into_iter().map(SerializedError::from));
+    Ok(view)
 }
 
 /// Reorder the `enabled` list of `plugins.yaml` (spec §5.2).
@@ -2098,8 +2104,9 @@ fn update_core_rext(
 /// Scan RExt state in one game directory (read only; spec §9.1 / §9.2).
 ///
 /// Read-only command: it deliberately has no game-running check. When
-/// `workshop_dir` is absent or invalid as a scan input, no available packages
-/// are returned.
+/// `workshop_dirs` is absent or empty, Steam Workshop directories are derived
+/// from the game installation; when non-empty, only those directories are
+/// scanned and invalid entries are reported as warnings.
 ///
 /// `async` on purpose: the scan hashes the game EXE, walks `RExtPlugins` and
 /// validates every Workshop `.rextpkg` (full per-file SHA-256), which blocks
@@ -2109,20 +2116,22 @@ fn update_core_rext(
 #[tauri::command]
 pub async fn rext_scan(
     game_dir: String,
-    workshop_dir: Option<String>,
+    workshop_dirs: Option<Vec<String>>,
 ) -> Result<ScanView, SerializedError> {
-    let workshop = workshop_dir.map(PathBuf::from);
-    tauri::async_runtime::spawn_blocking(move || {
-        scan_rext(Path::new(&game_dir), workshop.as_deref().map(Path::new))
-    })
-    .await
-    .map_err(|error| {
-        SerializedError::new(
-            "installer.thread_join_failed",
-            "§9.2",
-            format!("scan worker failed: {error}"),
-        )
-    })?
+    let workshop_dirs: Vec<PathBuf> = workshop_dirs
+        .unwrap_or_default()
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    tauri::async_runtime::spawn_blocking(move || scan_rext(Path::new(&game_dir), &workshop_dirs))
+        .await
+        .map_err(|error| {
+            SerializedError::new(
+                "installer.thread_join_failed",
+                "§9.2",
+                format!("scan worker failed: {error}"),
+            )
+        })?
 }
 
 /// Resolve the persistent backup directory of one game directory (spec §9.12).
@@ -3235,7 +3244,7 @@ mod tests {
             vec!["Alpha".to_string(), "Beta".to_string()]
         );
 
-        let view = scan_rext(&game, None).expect("scan");
+        let view = scan_rext(&game, &[]).expect("scan");
         let alpha = view
             .plugins
             .iter()
@@ -3537,7 +3546,7 @@ mod tests {
         let missing = dir.path().join("missing-game");
         let package = package_path(dir.path(), &PackageSpec::plugin("Alpha", "1.0.0"));
 
-        let error = scan_rext(&missing, None).expect_err("scan must fail");
+        let error = scan_rext(&missing, &[]).expect_err("scan must fail");
         assert_eq!(error.code, "scanner.game_dir_missing");
         assert_eq!(error.spec_ref, "§9.2");
 
@@ -3555,7 +3564,7 @@ mod tests {
         }
 
         let empty = Path::new("");
-        let error = scan_rext(empty, None).expect_err("empty scan path");
+        let error = scan_rext(empty, &[]).expect_err("empty scan path");
         assert_eq!(error.code, "scanner.game_dir_missing");
         assert_eq!(error.spec_ref, "§9.2");
         assert_eq!(error.message, "game directory is not configured");
@@ -3573,11 +3582,11 @@ mod tests {
         assert_eq!(error.code, "state.game_dir_missing");
 
         let whitespace = Path::new("   ");
-        let error = scan_rext(whitespace, None).expect_err("whitespace scan path");
+        let error = scan_rext(whitespace, &[]).expect_err("whitespace scan path");
         assert_eq!(error.code, "scanner.game_dir_missing");
 
         let relative = Path::new("relative/game");
-        let error = scan_rext(relative, None).expect_err("relative scan path");
+        let error = scan_rext(relative, &[]).expect_err("relative scan path");
         assert_eq!(error.code, "rext.game_dir_invalid");
         assert_eq!(error.spec_ref, "§9.2");
         let error =
@@ -3610,7 +3619,7 @@ mod tests {
         );
         write(&workshop.join("Broken.rextpkg"), b"not a zip archive");
 
-        let view = scan_rext(&game, Some(&workshop)).expect("scan");
+        let view = scan_rext(&game, std::slice::from_ref(&workshop)).expect("scan");
 
         let core = view.core.as_ref().expect("core view");
         // The fixture game EXE is a managed modification (spec §8.5).
@@ -3658,12 +3667,12 @@ mod tests {
         let round_trip: ScanView = serde_json::from_value(json).expect("deserialize scan view");
         assert_eq!(round_trip, view);
 
-        let without_workshop = scan_rext(&game, None).expect("scan without workshop");
+        let without_workshop = scan_rext(&game, &[]).expect("scan without workshop");
         assert!(without_workshop.available.is_empty());
         assert!(without_workshop.incompatible.is_empty());
         assert_eq!(without_workshop.enabled, vec!["Alpha".to_string()]);
 
-        let empty_workshop = scan_rext(&game, Some(Path::new("")))
+        let empty_workshop = scan_rext(&game, &[PathBuf::from("")])
             .expect("empty workshop path means not configured");
         assert!(empty_workshop.available.is_empty());
         assert!(empty_workshop.incompatible.is_empty());
@@ -4012,7 +4021,7 @@ mod tests {
         fs::create_dir_all(&workshop).expect("workshop dir");
         write_core_package(&workshop.join("RExtCore-2.0.0.rextpkg"));
 
-        let view = scan_rext(&game, Some(&workshop)).expect("scan");
+        let view = scan_rext(&game, std::slice::from_ref(&workshop)).expect("scan");
         let core_row = view
             .available
             .iter()
@@ -4049,7 +4058,7 @@ mod tests {
         fs::create_dir_all(empty_item.join("payload/plugin")).expect("empty item dir");
         write(&empty_item.join("payload/plugin/x.dll"), b"MZ");
 
-        let view = scan_rext(&game, None).expect("scan derives the workshop");
+        let view = scan_rext(&game, &[]).expect("scan derives the workshop");
         let core_row = view
             .available
             .iter()
@@ -4060,7 +4069,7 @@ mod tests {
         // An unrecognised game layout degrades to the no-workshop scan.
         let (dir2, game2) = game_sandbox();
         install_core(&game2);
-        let outside = scan_rext(&game2, None).expect("scan without steam layout");
+        let outside = scan_rext(&game2, &[]).expect("scan without steam layout");
         assert!(outside.available.is_empty());
         let _ = dir2;
     }
@@ -4309,7 +4318,7 @@ mod tests {
         install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
         fs::remove_file(plugin_dir(&game, "Alpha").join("Alpha.dll")).expect("remove entry dll");
 
-        let view = scan_rext(&game, None).expect("scan");
+        let view = scan_rext(&game, &[]).expect("scan");
         let alpha = view
             .plugins
             .iter()
@@ -4336,7 +4345,8 @@ mod tests {
         let workshop_file = dir.path().join("workshop-file");
         write(&workshop_file, b"not a directory");
 
-        let view = scan_rext(&game, Some(&workshop_file)).expect("scan must not fail");
+        let view =
+            scan_rext(&game, std::slice::from_ref(&workshop_file)).expect("scan must not fail");
 
         assert!(view.available.is_empty());
         assert!(view.incompatible.is_empty());
@@ -4348,6 +4358,185 @@ mod tests {
             .expect("invalid workshop warning");
         assert_eq!(warning.spec_ref, "§9.2");
         assert!(!warning.message.is_empty());
+    }
+
+    #[test]
+    fn rext_scan_merges_packages_across_multiple_workshop_dirs() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        let dir1 = dir.path().join("workshop-a");
+        let dir2 = dir.path().join("workshop-b");
+        fs::create_dir_all(&dir1).expect("workshop dir 1");
+        fs::create_dir_all(&dir2).expect("workshop dir 2");
+        write_package(
+            &dir1.join("Alpha-1.1.0.rextpkg"),
+            &PackageSpec::plugin("Alpha", "1.1.0"),
+        );
+        write_package(
+            &dir2.join("Alpha-1.2.0.rextpkg"),
+            &PackageSpec::plugin("Alpha", "1.2.0"),
+        );
+        write_package(
+            &dir2.join("Beta-1.0.0.rextpkg"),
+            &PackageSpec::plugin("Beta", "1.0.0"),
+        );
+
+        let view = scan_rext(&game, &[dir1.clone(), dir2.clone()]).expect("scan");
+
+        assert_eq!(view.available.len(), 2);
+        let alpha = view
+            .available
+            .iter()
+            .find(|package| package.name == "Alpha")
+            .expect("Alpha available");
+        assert_eq!(alpha.version, "1.2.0");
+        assert!(alpha.needs_update);
+        assert_eq!(Path::new(&alpha.path), dir2.join("Alpha-1.2.0.rextpkg"));
+        let beta = view
+            .available
+            .iter()
+            .find(|package| package.name == "Beta")
+            .expect("Beta available");
+        assert_eq!(beta.version, "1.0.0");
+        assert!(!beta.needs_update);
+        assert_eq!(Path::new(&beta.path), dir2.join("Beta-1.0.0.rextpkg"));
+
+        assert_eq!(view.plugins.len(), 1);
+        let installed_alpha = &view.plugins[0];
+        assert_eq!(installed_alpha.name, "Alpha");
+        assert_eq!(installed_alpha.version.as_deref(), Some("1.0.0"));
+        assert!(view.incompatible.is_empty());
+        assert!(view.warnings.is_empty());
+    }
+
+    #[test]
+    fn rext_scan_derived_workshops_collapse_duplicate_plugin() {
+        let (dir, _game) = game_sandbox();
+        let steamapps = dir.path().join("steamapps");
+        let game = steamapps.join("common").join("game");
+        fs::create_dir_all(&game).expect("fake game dir");
+        install_core(&game);
+        write(
+            &steamapps.join("appmanifest_336640.acf"),
+            b"\"AppState\"\n{\n\t\"installdir\"\t\t\"game\"\n\t\"bytes\"\t\t\"1\"\n}\n",
+        );
+        let content = steamapps.join("workshop").join("content").join("336640");
+        // Two items ship the same plugin (a resubscribed or renamed item):
+        // the derived scan must show one row at the highest version (§9.2).
+        for (item, version) in [("111111", "1.1.0"), ("222222", "1.2.0")] {
+            let item_dir = content.join(item);
+            fs::create_dir_all(&item_dir).expect("workshop item dir");
+            write_package(
+                &item_dir.join(format!("Alpha-{version}.rextpkg")),
+                &PackageSpec::plugin("Alpha", version),
+            );
+        }
+
+        let view = scan_rext(&game, &[]).expect("scan derives the workshop");
+
+        assert_eq!(view.available.len(), 1);
+        assert_eq!(view.available[0].name, "Alpha");
+        assert_eq!(view.available[0].version, "1.2.0");
+        assert_eq!(
+            Path::new(&view.available[0].path),
+            content.join("222222").join("Alpha-1.2.0.rextpkg")
+        );
+    }
+
+    #[test]
+    fn rext_scan_manual_dirs_win_over_steam_derivation() {
+        let (dir, _game) = game_sandbox();
+        let steamapps = dir.path().join("steamapps");
+        let game = steamapps.join("common").join("game");
+        fs::create_dir_all(&game).expect("fake game dir");
+        install_core(&game);
+        write(
+            &steamapps.join("appmanifest_336640.acf"),
+            b"\"AppState\"\n{\n\t\"installdir\"\t\t\"game\"\n\t\"bytes\"\t\t\"1\"\n}\n",
+        );
+        // The derived Steam item carries a package that must stay invisible
+        // while a manual list is configured (TASK decision D1).
+        let derived_item = steamapps
+            .join("workshop")
+            .join("content")
+            .join("336640")
+            .join("111111");
+        fs::create_dir_all(&derived_item).expect("derived item dir");
+        write_package(
+            &derived_item.join("Derived-1.0.0.rextpkg"),
+            &PackageSpec::plugin("Derived", "1.0.0"),
+        );
+        let manual = dir.path().join("manual-workshop");
+        fs::create_dir_all(&manual).expect("manual workshop dir");
+        write_package(
+            &manual.join("Manual-1.0.0.rextpkg"),
+            &PackageSpec::plugin("Manual", "1.0.0"),
+        );
+
+        let view = scan_rext(&game, &[manual]).expect("scan manual list");
+
+        assert_eq!(view.available.len(), 1);
+        assert_eq!(view.available[0].name, "Manual");
+    }
+
+    #[test]
+    fn rext_scan_warns_on_invalid_dir_and_scans_valid_dirs() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        let workshop_file = dir.path().join("workshop-file");
+        write(&workshop_file, b"not a directory");
+        let workshop = dir.path().join("workshop");
+        fs::create_dir_all(&workshop).expect("workshop dir");
+        write_package(
+            &workshop.join("Beta-1.0.0.rextpkg"),
+            &PackageSpec::plugin("Beta", "1.0.0"),
+        );
+
+        let second_file = dir.path().join("workshop-file-2");
+        write(&second_file, b"also not a directory");
+        let view =
+            scan_rext(&game, &[workshop_file, second_file, workshop]).expect("scan must not fail");
+
+        assert_eq!(view.available.len(), 1);
+        assert_eq!(view.available[0].name, "Beta");
+        assert_eq!(view.available[0].version, "1.0.0");
+        assert_eq!(view.plugins.len(), 1);
+        assert_eq!(view.plugins[0].name, "Alpha");
+        assert!(view.incompatible.is_empty());
+        // One warning per invalid entry, each naming its own path (§9.2).
+        let warnings: Vec<_> = view
+            .warnings
+            .iter()
+            .filter(|warning| warning.code == "scanner.workshop_dir_not_directory")
+            .collect();
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings.iter().all(|warning| warning.spec_ref == "§9.2"));
+        assert!(warnings
+            .iter()
+            .any(|warning| warning.message.contains("workshop-file-2")));
+    }
+
+    #[test]
+    fn rext_scan_deduplicates_configured_workshop_dirs() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        let workshop = dir.path().join("workshop");
+        fs::create_dir_all(&workshop).expect("workshop dir");
+        write(&workshop.join("Broken.rextpkg"), b"not a zip archive");
+        write_package(
+            &workshop.join("Alpha-1.0.0.rextpkg"),
+            &PackageSpec::plugin("Alpha", "1.0.0"),
+        );
+
+        let view = scan_rext(&game, &[workshop.clone(), workshop]).expect("scan");
+
+        assert_eq!(view.available.len(), 1);
+        assert_eq!(view.available[0].name, "Alpha");
+        assert_eq!(view.incompatible.len(), 1);
+        assert_eq!(view.incompatible[0].name, "Broken.rextpkg");
+        assert!(view.warnings.is_empty());
     }
 
     #[test]
@@ -4581,8 +4770,8 @@ mod tests {
         install_core(&game);
         install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
 
-        let view = scan_rext(Path::new(&game), None)
-            .expect("scan must not be blocked by the running lock");
+        let view =
+            scan_rext(Path::new(&game), &[]).expect("scan must not be blocked by the running lock");
 
         assert_eq!(view.plugins.len(), 1);
         assert_eq!(view.plugins[0].status, "installed");
@@ -4723,7 +4912,7 @@ mod tests {
         assert!(read_plugins_yaml(&plugins_yaml_path(&game))
             .expect("plugins.yaml")
             .is_empty());
-        let scan = scan_rext(&game, None).expect("scan");
+        let scan = scan_rext(&game, &[]).expect("scan");
         for name in ["Alpha", "Beta"] {
             let plugin = scan
                 .plugins
