@@ -160,27 +160,31 @@ fn library_root_from_game_dir(game_dir: &Path) -> Option<PathBuf> {
     Some(library_root.to_path_buf())
 }
 
-/// Every Steam library root that can hold `game_dir`'s Workshop content: the
-/// library derived from `<lib>/steamapps/common/<Game>`, unioned with the
-/// libraries of every **existing** platform Steam root, sorted and
-/// deduplicated.
+/// Every library that may hold `game_dir`'s Workshop content, sorted and
+/// deduplicated; empty when the path is not a `<lib>/steamapps/common/<Game>`
+/// installation.
 ///
-/// Steam roots that do not exist are skipped rather than returned as
-/// libraries of their own: a stale `PROGRAMFILES` guess must not turn into a
-/// bogus scan target.
+/// The game's own library lists its siblings in
+/// `steamapps/libraryfolders.vdf`, and the platform Steam roots add the
+/// client's default library — together they cover a game installed in any
+/// library of any client on the machine. A path that is not inside a Steam
+/// layout yields nothing, so sandbox and manually copied installs never pick
+/// up Workshop content that does not belong to them.
 pub fn game_library_roots(game_dir: &Path) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = Vec::new();
+    // Only a real `<lib>/steamapps/common/<Game>` installation is considered:
+    // a directory that does not sit in a Steam layout (a manual copy, a
+    // sandbox) must never pick up an unrelated Steam installation's Workshop
+    // content.
+    let Some(game_library) = library_root_from_game_dir(game_dir) else {
+        return Vec::new();
+    };
 
-    if let Some(library_root) = library_root_from_game_dir(game_dir) {
-        roots.push(library_root);
-    }
-
+    let mut roots = library_roots(&game_library);
     for steam_root in steam_roots() {
         if steam_root.exists() {
             roots.extend(library_roots(&steam_root));
         }
     }
-
     roots.sort();
     roots.dedup();
     roots
@@ -462,6 +466,45 @@ mod tests {
             parse_libraryfolders_paths(vdf),
             vec![PathBuf::from(r"D:\Games\SteamLibrary")]
         );
+    }
+
+    #[test]
+    fn game_library_roots_empty_outside_steam_layout() {
+        let tmp = temp_root("no-layout");
+        let game = tmp.join("StandaloneGame");
+        fs::create_dir_all(&game).unwrap();
+
+        // A path outside `<lib>/steamapps/common/<Game>` must not inherit the
+        // Workshop content of whatever Steam client this machine happens to
+        // have installed.
+        assert!(game_library_roots(&game).is_empty());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn game_library_roots_includes_vdf_siblings() {
+        let tmp = temp_root("vdf-siblings");
+        let lib = tmp.join("lib");
+        let sibling = tmp.join("sibling-lib");
+        let steamapps = lib.join("steamapps");
+        let game = steamapps.join("common").join("Game");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir_all(sibling.join("steamapps")).unwrap();
+        fs::write(
+            steamapps.join("libraryfolders.vdf"),
+            format!(
+                "\"libraryfolders\"\n{{\n\t\"1\"\n\t{{\n\t\t\"path\" \"{}\"\n\t}}\n}}\n",
+                sibling.display()
+            ),
+        )
+        .unwrap();
+
+        let roots = game_library_roots(&game);
+        assert!(roots.contains(&lib));
+        assert!(roots.contains(&sibling));
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

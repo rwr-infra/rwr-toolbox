@@ -259,38 +259,57 @@ pub fn scan_workshop_dir(
     Ok(WorkshopScan { packages })
 }
 
-/// Derive the Steam Workshop directories for a game installation (spec §9.2,
-/// auto-detected layout).
+/// Steam Workshop item directories holding REXT packages for a game
+/// installation (spec §9.2, auto-detected layout).
 ///
-/// From `<steamapps>/common/<Game>` the sibling `steamapps` tree is located,
-/// the app whose `appmanifest_<id>.acf` declares `installdir == <Game>` is
-/// matched, and every `workshop/content/<id>/<item>` directory that keeps at
-/// least one `.rextpkg` at its first level is returned. The manual Workshop
+/// The game installation yields its library through `<lib>/steamapps/common/<Game>`;
+/// every Steam library (the game's own plus everything listed in each
+/// `libraryfolders.vdf`) contributes `workshop/content/<app_id>/<item>`, and an
+/// item qualifies only when a `.rextpkg` sits **directly** inside it (§9.2
+/// first-level rule — packages nested in a subdirectory are ignored so a mod's
+/// own files are never mistaken for a package).
+///
+/// The app id comes from the game's `appmanifest_<id>.acf` (`installdir`
+/// match); without one, the well-known RWR id is used. The manual Workshop
 /// setting, when configured, always wins over this derivation.
 pub fn derive_workshop_dirs(game_dir: &Path) -> Vec<PathBuf> {
-    let Some(common) = game_dir.parent() else {
-        return Vec::new();
-    };
-    let Some(steamapps) = common.parent() else {
-        return Vec::new();
-    };
-    if !steamapps
-        .file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("steamapps"))
-    {
-        return Vec::new();
-    }
-    let game_folder = game_dir
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    if game_folder.is_empty() {
-        return Vec::new();
-    }
+    let app_id = game_dir
+        .parent()
+        .and_then(|common| common.parent())
+        .and_then(|steamapps| manifest_app_id(steamapps, game_dir))
+        .unwrap_or_else(|| crate::steam_library::RWR_APP_ID.to_string());
 
-    let mut app_id = None;
+    let libraries = crate::steam_library::game_library_roots(game_dir);
+
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for library in libraries {
+        let content_root = crate::steam_library::workshop_content_dir(&library, &app_id);
+        let Ok(items) = fs::read_dir(&content_root) else {
+            continue;
+        };
+        dirs.extend(
+            items
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+                .map(|entry| entry.path())
+                .filter(|path| first_level_package(path)),
+        );
+    }
+    dirs.sort();
+    dirs.dedup();
+    dirs
+}
+
+/// App id declared by the `appmanifest_<id>.acf` whose `installdir` names
+/// `game_dir`'s own folder.
+///
+/// A library holds many manifests; matching on `installdir` is what ties one
+/// of them to this installation. Manifests are visited in sorted order so the
+/// result is deterministic when several declare the same `installdir`.
+fn manifest_app_id(steamapps: &Path, game_dir: &Path) -> Option<String> {
+    let game_folder = game_dir.file_name()?.to_string_lossy();
     let Ok(manifests) = fs::read_dir(steamapps) else {
-        return Vec::new();
+        return None;
     };
     let mut manifests: Vec<PathBuf> = manifests
         .filter_map(Result::ok)
@@ -311,34 +330,19 @@ pub fn derive_workshop_dirs(game_dir: &Path) -> Vec<PathBuf> {
         let Some(installdir) = acf_value(&content, "installdir") else {
             continue;
         };
-        if installdir.eq_ignore_ascii_case(&game_folder) {
-            let stem = manifest
-                .file_name()
-                .and_then(|name| name.to_str())
-                .and_then(|name| name.strip_prefix("appmanifest_"))
-                .and_then(|name| name.strip_suffix(".acf"));
-            if let Some(id) = stem {
-                app_id = Some(id.to_string());
-                break;
-            }
+        if !installdir.eq_ignore_ascii_case(&game_folder) {
+            continue;
+        }
+        let id = manifest
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix("appmanifest_"))
+            .and_then(|name| name.strip_suffix(".acf"));
+        if let Some(id) = id {
+            return Some(id.to_string());
         }
     }
-    let Some(app_id) = app_id else {
-        return Vec::new();
-    };
-
-    let content_root = steamapps.join("workshop").join("content").join(&app_id);
-    let Ok(items) = fs::read_dir(&content_root) else {
-        return Vec::new();
-    };
-    let mut dirs: Vec<PathBuf> = items
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
-        .map(|entry| entry.path())
-        .filter(|path| first_level_package(path))
-        .collect();
-    dirs.sort();
-    dirs
+    None
 }
 
 /// The value of one top-level quoted key inside a Valve ACF manifest.
