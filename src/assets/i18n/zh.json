@@ -734,6 +734,8 @@
             "noWorkshop": "未配置 Workshop 目录，且未检测到 Steam 创意工坊项目中的插件包。",
             "needsUpdate": "可更新",
             "corePackage": "核心包",
+            "remove": "移除",
+            "removeHint": "从列表移除该创意工坊项目（文件保留，可在设置中恢复）",
             "compatible": "兼容",
             "incompatible": "不兼容"
         },

@@ -722,6 +722,30 @@
                                                     }}
                                                 </button>
                                             }
+                                            @if (pkg.workshopItemId) {
+                                                <button
+                                                    class="btn btn-ghost btn-xs"
+                                                    (click)="
+                                                        onRemoveWorkshopItem(pkg)
+                                                    "
+                                                    [disabled]="loading()"
+                                                    [title]="
+                                                        t(
+                                                            'rext.available.removeHint'
+                                                        )
+                                                    "
+                                                >
+                                                    <i-lucide
+                                                        name="x"
+                                                        class="h-3.5 w-3.5"
+                                                    ></i-lucide>
+                                                    {{
+                                                        t(
+                                                            'rext.available.remove'
+                                                        )
+                                                    }}
+                                                </button>
+                                            }
                                         </div>
                                     </div>
                                 }

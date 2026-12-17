@@ -88,6 +88,12 @@ export interface RextAvailableView {
      * cache. `0` when the file metadata cannot be read.
      */
     modifiedMs: number;
+    /**
+     * Steam Workshop item id the package came from, when the path sits in
+     * `workshop/content/<app_id>/<item>`. `null` for a manually configured
+     * directory, which cannot be removed as a unit.
+     */
+    workshopItemId: string | null;
 }
 
 /** Successful RExtCore install report (spec §9.4). */

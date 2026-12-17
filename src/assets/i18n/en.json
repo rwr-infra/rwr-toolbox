@@ -733,6 +733,8 @@
             "emptyDesc": "Put .rextpkg plugin packages in the configured Workshop directory and refresh.",
             "noWorkshop": "No Workshop directory configured and no Steam Workshop packages were detected.",
             "needsUpdate": "Update available",
+            "remove": "Remove",
+            "removeHint": "Remove this Workshop item from the list (files stay on disk; restore it in Settings)",
             "compatible": "Compatible",
             "incompatible": "Incompatible",
             "corePackage": "Core package"

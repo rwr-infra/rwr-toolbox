@@ -727,6 +727,10 @@ pub struct AvailablePackageView {
     /// the UI keys its preview cache on it. Best-effort: `0` when the file
     /// metadata cannot be read.
     pub modified_ms: u64,
+    /// Steam Workshop item id the package came from, when the path sits in
+    /// `workshop/content/<app_id>/<item>`; `None` for a manually configured
+    /// directory. The UI uses it to offer "remove this item".
+    pub workshop_item_id: Option<String>,
 }
 
 /// One Workshop package rejected by protocol validation (spec §9.2).
@@ -1635,6 +1639,36 @@ fn installed_plugin_view(plugin: &InstalledPlugin, enabled: &[String]) -> Instal
     }
 }
 
+/// Steam Workshop item id owning `package_path`, when the package sits in
+/// `<lib>/steamapps/workshop/content/<app_id>/<item>/...`.
+///
+/// A manually configured Workshop directory has no such shape and yields
+/// `None`, so only real subscribed items can be removed as a unit.
+fn workshop_item_id_of(package_path: &Path) -> Option<String> {
+    // Walk up from the package file: the Workshop item directory is the one
+    // whose grandparent is the `content` folder of a `steamapps` directory.
+    for dir in package_path.ancestors().skip(1) {
+        let Some(app_dir) = dir.parent() else {
+            break;
+        };
+        let Some(content) = app_dir.parent() else {
+            break;
+        };
+        if content
+            .file_name()
+            .is_some_and(|value| value.eq_ignore_ascii_case("content"))
+            && content
+                .parent()
+                .and_then(Path::parent)
+                .and_then(Path::file_name)
+                .is_some_and(|value| value.eq_ignore_ascii_case("steamapps"))
+        {
+            return Some(dir.file_name()?.to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
 fn scan_view(report: &ScanReport) -> ScanView {
     let core_compat = installed_core_compat(&report.installed);
     let mut available = Vec::new();
@@ -1654,6 +1688,7 @@ fn scan_view(report: &ScanReport) -> ScanView {
                     path: package.path.display().to_string(),
                     entry_dll: package.entry_dll.clone(),
                     modified_ms: package.modified_ms,
+                    workshop_item_id: workshop_item_id_of(&package.path),
                 });
             }
             // Core packages are installable through the dedicated core
@@ -1670,6 +1705,7 @@ fn scan_view(report: &ScanReport) -> ScanView {
                     path: package.path.display().to_string(),
                     entry_dll: package.entry_dll.clone(),
                     modified_ms: package.modified_ms,
+                    workshop_item_id: workshop_item_id_of(&package.path),
                 });
             }
             // Neither `plugin` nor `core` (no other kind exists today).
@@ -5026,11 +5062,35 @@ mod json_serialization_tests {
                 path: "C:/p.rextpkg".to_string(),
                 entry_dll: "Alpha.dll".to_string(),
                 modified_ms: 1_700_000_000_000,
+                workshop_item_id: Some("123456".to_string()),
             }],
             incompatible: Vec::new(),
             warnings: Vec::new(),
         };
         let json = serde_json::to_string(&view).expect("scan view must serialize");
         assert!(json.contains("\"modifiedMs\":1700000000000"), "{json}");
+        assert!(json.contains("\"workshopItemId\":\"123456\""), "{json}");
+    }
+
+    #[test]
+    fn workshop_item_id_requires_the_subscribed_layout() {
+        // `<lib>/steamapps/workshop/content/270150/<item>/Pkg.rextpkg`.
+        let subscribed = Path::new("C:/lib/steamapps/workshop/content/270150/987654/Pkg.rextpkg");
+        assert_eq!(
+            workshop_item_id_of(subscribed).as_deref(),
+            Some("987654"),
+            "a subscribed item is removable as a unit"
+        );
+
+        // A package nested one level deeper still belongs to that item.
+        let nested = Path::new("C:/lib/steamapps/workshop/content/270150/987654/sub/Pkg.rextpkg");
+        assert_eq!(workshop_item_id_of(nested).as_deref(), Some("987654"));
+
+        // A manually configured Workshop folder has no item id: removing it as
+        // a unit would hide an unrelated directory.
+        let manual = Path::new("D:/my-plugins/Alpha-1.0.0.rextpkg");
+        assert_eq!(workshop_item_id_of(manual), None);
+        let wrong_layout = Path::new("D:/workshop/other/12345/Alpha-1.0.0.rextpkg");
+        assert_eq!(workshop_item_id_of(wrong_layout), None);
     }
 }

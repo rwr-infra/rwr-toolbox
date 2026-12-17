@@ -249,6 +249,25 @@ export class RextComponent implements OnInit {
         });
     }
 
+    /**
+     * Hides the Workshop item a package came from.
+     *
+     * The item's files stay on disk; it is recorded in
+     * `disabledWorkshopItems` and disappears from both the REXT and RWRMI
+     * lists until restored in Settings. Manually configured directories have
+     * no item id and offer no such action.
+     */
+    onRemoveWorkshopItem(pkg: RextAvailableView): void {
+        const itemId = pkg.workshopItemId;
+        if (!itemId || this.loading()) {
+            return;
+        }
+        this.settingsService
+            .setWorkshopItemEnabled(itemId, false)
+            .then(() => this.rextService.scan())
+            .catch(() => {});
+    }
+
     /** Install one scanned Workshop package, optionally enabling it. */
     onInstallPackage(pkg: RextAvailableView, enable: boolean): void {
         if (!pkg.compatible || this.loading()) {
