@@ -25,6 +25,15 @@
 - **i18n 与 TS 模型文件行尾**：`cat >>` 追加会把 LF 文件写成混合行尾（`mod.models.ts` 曾 112 CRLF / 130 LF），`git diff` 显示 232 行改动。脚本改 JSON 后需还原 CRLF，TS 文件需还原 LF。
 - **`appmanifest` 匹配必须比对 `installdir`**：只按「目录存在」匹配会在多游戏库下选中错误 app id（中途版本的缺陷，已修）。
 
+## 追加轮（2026-12-17 晚）：可安装单元 + 默认导入
+
+用户反馈「RWRMI 识别按 media 目录太多」与「工坊应默认导入，仅开关、可移除」，据此确立了最终语义：
+
+- **可安装单元是包，不是目录**：`media/` 目录本身不作为判据。RWR 只加载带 `media/packages/<name>/package_config.xml` 的包，因此只有这类目录才算 `Rwrmi`，也只复制这些目录。实测本机 19 个订阅 item 中 18 个含真实包、1 个是 REXT 包、0 个在根层放 zip——「压缩包识别」的前提不成立，真正的噪声来自把裸 `media/` 当作模组。
+- **默认导入 + 可移除**：工坊内容无需配置即出现；用户移除的 item id 记在设置 `disabledWorkshopItems`，同时从 RWRMI 列表与 REXT 推导结果中隐藏，磁盘文件不动；设置页列出已移除项并可恢复。这是「默认导入、仅开关」的落地形式。
+- **样本双代兼容**：261214 测试包给所有 manifest 加了 `description`（仍未解析，宽松校验忽略）并重编译了 payload DLL，因此 golden 断言按样本路径区分 261212 / 261214 两代；`installed/` 回填断言只在样本带已安装树时执行（仅完整 zip 有）。
+- **EXE 相关样本测试以 261212 为准**：261214 目录只含 `.rextpkg`，不含 EXE，指纹/VERSIONINFO/发货树三项测试在该样本下必然失败，属预期。
+
 ## 剩余风险 / 后续
 
 - 工坊 item 根目录散落文件的模组（非 `media/`）不会被安装；若将来要支持，需要按扩展名白名单而非整目录。
@@ -36,5 +45,5 @@
 
 - 后端：`src-tauri/src/steam_library.rs`（库发现 + item 扫描 + ACF）、`src-tauri/src/rwrmi.rs`（`rwrmi_scan_workshop` / `rwrmi_install_workshop_item` / `rwrmi_open_workshop_item`）、`src-tauri/src/rext/scanner.rs`（`derive_workshop_dirs`）
 - 前端：`src/app/features/mods/install/*`、`src/app/features/mods/services/mod.service.ts`、`src/app/shared/models/mod.models.ts`
-- Commit：`904ada7`（CP1）、`551024c`（CP2）、`e61492f`（CP3）、`4d4162d`（后端命令）、`ea5960f`（前端）
+- Commit：`3c7682b`（可安装单元 + 默认导入）、`904ada7`（CP1）、`551024c`（CP2）、`e61492f`（CP3）、`4d4162d`（后端命令）、`ea5960f`（前端）
 - TASK：`docs/tasks/2026-12-17-workshop-scan/TASK.md`
