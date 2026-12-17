@@ -157,6 +157,11 @@ grep -rEn "var\(--b[123]\)|var\(--bc\)|var\(--p\)|--rounded-box" src/
 grep -rn "<svg" src/app --include="*.html" --include="*.ts"
 ```
 
+## Data Integrity Rules
+
+- **Never hide a Workshop item by deleting its files.** `disabledWorkshopItems` (settings) records item ids the user removed; both the RWRMI list and the REXT derivation filter on it, and Settings restores them. A manually configured Workshop directory has no item id (`workshopItemId` is `null`) and must not offer per-item removal — hiding it would take out an unrelated directory.
+- **An RWRMI Workshop item is installable only when `media/packages/<name>/package_config.xml` exists.** A bare `media/` directory is not a package (measured: 0 of 19 subscribed items ship a root `.zip`); classification and the copy both key on that marker, and only real package directories are ever copied into the game directory.
+
 ## Known Technical Debt
 
 - `features/shared/` and `app/shared/` coexist with overlapping names. `features/shared/` holds only cross-feature services; put new shared code in `app/shared/`.
