@@ -4,11 +4,39 @@
 //! the `steamapps/libraryfolders.vdf` `"path"` parser, and Workshop content
 //! directory layout.
 
+use serde::Serialize;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 /// Steam app id of Running With Rifles.
 pub const RWR_APP_ID: &str = "270150";
+
+/// A scanned Workshop item directory for one Steam library.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkshopItem {
+    pub item_id: String,
+    #[serde(serialize_with = "serialize_path")]
+    pub path: PathBuf,
+    pub size_bytes: u64,
+    pub modified_ms: u64,
+    pub kind_hint: WorkshopItemKind,
+}
+
+/// Best-effort classification of a Workshop item's directory layout.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkshopItemKind {
+    Rext,
+    Rwrmi,
+    Other,
+}
+
+fn serialize_path<S: serde::Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&path.to_string_lossy())
+}
 
 /// Candidate Steam installation roots for the current platform, sorted and
 /// deduplicated.
@@ -158,6 +186,223 @@ pub fn game_library_roots(game_dir: &Path) -> Vec<PathBuf> {
     roots
 }
 
+/// Scan every `<lib>/steamapps/workshop/content/<app_id>/<entry>` directory
+/// across `libraries`. Missing or unreadable libraries and content roots are
+/// skipped silently. Items are sorted by `item_id` ascending.
+pub fn scan_workshop_items(libraries: &[PathBuf], app_id: &str) -> Vec<WorkshopItem> {
+    let mut items: Vec<WorkshopItem> = Vec::new();
+
+    for library in libraries {
+        let content_dir = workshop_content_dir(library, app_id);
+        let Ok(entries) = fs::read_dir(&content_dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() || !file_type.is_dir() {
+                continue;
+            }
+            let path = entry.path();
+            let item_id = entry.file_name().to_string_lossy().into_owned();
+            let kind_hint = classify_workshop_item(&path);
+            let mut size_bytes = 0u64;
+            let mut modified_ms = 0u64;
+            collect_size_and_modified(&path, &mut size_bytes, &mut modified_ms);
+            items.push(WorkshopItem {
+                item_id,
+                path,
+                size_bytes,
+                modified_ms,
+                kind_hint,
+            });
+        }
+    }
+
+    items.sort_by(|a, b| a.item_id.cmp(&b.item_id));
+    items
+}
+
+/// Classify one Workshop item by its first level only: a `*.rextpkg` file
+/// directly inside the item wins over a `media/` directory; everything else is
+/// `Other`.
+fn classify_workshop_item(item_dir: &Path) -> WorkshopItemKind {
+    let Ok(entries) = fs::read_dir(item_dir) else {
+        return WorkshopItemKind::Other;
+    };
+    let mut has_media_dir = false;
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_file() {
+            if entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("rextpkg"))
+            {
+                return WorkshopItemKind::Rext;
+            }
+        } else if file_type.is_dir()
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case("media")
+        {
+            has_media_dir = true;
+        }
+    }
+    if has_media_dir {
+        WorkshopItemKind::Rwrmi
+    } else {
+        WorkshopItemKind::Other
+    }
+}
+
+/// Recursively accumulate regular-file sizes and the maximum file mtime (in ms
+/// since the UNIX epoch) under `dir`. Symlinks are skipped and unreadable
+/// entries are ignored.
+fn collect_size_and_modified(dir: &Path, size_bytes: &mut u64, modified_ms: &mut u64) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if file_type.is_dir() {
+            collect_size_and_modified(&path, size_bytes, modified_ms);
+        } else if file_type.is_file() {
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            *size_bytes = size_bytes.saturating_add(metadata.len());
+            if let Some(ms) = metadata
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+            {
+                if ms > *modified_ms {
+                    *modified_ms = ms;
+                }
+            }
+        }
+    }
+}
+
+/// Read per-item `timeupdated` values from
+/// `<library_root>/steamapps/workshop/appworkshop_<app_id>.acf`. Missing or
+/// malformed files yield an empty map.
+pub fn workshop_item_updated_times(library_root: &Path, app_id: &str) -> HashMap<String, u64> {
+    let acf_path = library_root
+        .join("steamapps")
+        .join("workshop")
+        .join(format!("appworkshop_{app_id}.acf"));
+    let Ok(text) = fs::read_to_string(acf_path) else {
+        return HashMap::new();
+    };
+    parse_updated_times(&text)
+}
+
+enum AcfToken {
+    Str(String),
+    Open,
+    Close,
+}
+
+fn tokenize_acf(text: &str) -> Vec<AcfToken> {
+    let mut tokens = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            c if c.is_whitespace() => {}
+            '{' => tokens.push(AcfToken::Open),
+            '}' => tokens.push(AcfToken::Close),
+            '"' => {
+                let mut value = String::new();
+                while let Some(next) = chars.next() {
+                    match next {
+                        '\\' => {
+                            if let Some(escaped) = chars.next() {
+                                value.push(escaped);
+                            }
+                        }
+                        '"' => break,
+                        other => value.push(other),
+                    }
+                }
+                tokens.push(AcfToken::Str(value));
+            }
+            other => {
+                let mut value = String::new();
+                value.push(other);
+                while let Some(&next) = chars.peek() {
+                    if next.is_whitespace() || next == '{' || next == '}' || next == '"' {
+                        break;
+                    }
+                    value.push(next);
+                    chars.next();
+                }
+                tokens.push(AcfToken::Str(value));
+            }
+        }
+    }
+    tokens
+}
+
+fn parse_updated_times(text: &str) -> HashMap<String, u64> {
+    let mut updated = HashMap::new();
+    let tokens = tokenize_acf(text);
+    let mut block_path: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        match &tokens[i] {
+            AcfToken::Str(key) => match tokens.get(i + 1) {
+                Some(AcfToken::Open) => {
+                    block_path.push(key.clone());
+                    i += 2;
+                }
+                Some(AcfToken::Str(value)) => {
+                    if key == "timeupdated" {
+                        if let Some(item_id) = item_id_for(&block_path) {
+                            if let Ok(ts) = value.parse::<u64>() {
+                                updated.insert(item_id.to_string(), ts);
+                            }
+                        }
+                    }
+                    i += 2;
+                }
+                _ => i += 1,
+            },
+            AcfToken::Close => {
+                block_path.pop();
+                i += 1;
+            }
+            AcfToken::Open => i += 1,
+        }
+    }
+    updated
+}
+
+/// Return the item id when `block_path` is an item block directly inside
+/// `WorkshopItemsInstalled`: `[..., "WorkshopItemsInstalled", "<item_id>"]`.
+fn item_id_for(block_path: &[String]) -> Option<&str> {
+    let len = block_path.len();
+    if len < 2 || block_path[len - 2] != "WorkshopItemsInstalled" {
+        return None;
+    }
+    Some(block_path[len - 1].as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +475,100 @@ mod tests {
         assert!(roots.contains(&lib));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn scan_classifies_rext_rwrmi_and_other() {
+        let root = temp_root("scan-kinds");
+        let content = workshop_content_dir(&root, RWR_APP_ID);
+        let rext = content.join("1003");
+        let rwrmi = content.join("1001");
+        let other = content.join("1002");
+        fs::create_dir_all(&rext).unwrap();
+        fs::create_dir_all(rwrmi.join("media").join("packages")).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(rext.join("Mod.REXTPKG"), b"x").unwrap();
+        fs::write(rwrmi.join("media").join("packages").join("mod.rwmod"), b"x").unwrap();
+        fs::write(other.join("screenshot.jpg"), b"x").unwrap();
+
+        let items = scan_workshop_items(std::slice::from_ref(&root), RWR_APP_ID);
+        let ids: Vec<&str> = items.iter().map(|i| i.item_id.as_str()).collect();
+        assert_eq!(ids, vec!["1001", "1002", "1003"]);
+        let by_id = |id: &str| items.iter().find(|i| i.item_id == id).unwrap().kind_hint;
+        assert_eq!(by_id("1001"), WorkshopItemKind::Rwrmi);
+        assert_eq!(by_id("1002"), WorkshopItemKind::Other);
+        assert_eq!(by_id("1003"), WorkshopItemKind::Rext);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scan_skips_missing_library_and_missing_content_root() {
+        let root = temp_root("scan-missing");
+        let real = workshop_content_dir(&root, RWR_APP_ID).join("42");
+        fs::create_dir_all(&real).unwrap();
+        let missing = root.join("does-not-exist");
+        let empty_lib = temp_root("scan-empty-lib");
+
+        let items = scan_workshop_items(&[missing, empty_lib.clone(), root.clone()], RWR_APP_ID);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].item_id, "42");
+        assert_eq!(items[0].path, real);
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&empty_lib);
+    }
+
+    #[test]
+    fn scan_does_not_descend_into_subdirectory_rextpkg() {
+        let root = temp_root("scan-subdir");
+        let item = workshop_content_dir(&root, RWR_APP_ID).join("77");
+        fs::create_dir_all(item.join("sub")).unwrap();
+        fs::write(item.join("sub").join("hidden.rextpkg"), b"x").unwrap();
+
+        let items = scan_workshop_items(std::slice::from_ref(&root), RWR_APP_ID);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind_hint, WorkshopItemKind::Other);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn item_size_and_modified_are_summed() {
+        let root = temp_root("scan-size");
+        let item = workshop_content_dir(&root, RWR_APP_ID).join("5");
+        fs::create_dir_all(item.join("media").join("nested")).unwrap();
+        fs::write(item.join("a.txt"), vec![0u8; 13]).unwrap();
+        fs::write(
+            item.join("media").join("nested").join("b.bin"),
+            vec![0u8; 29],
+        )
+        .unwrap();
+
+        let items = scan_workshop_items(std::slice::from_ref(&root), RWR_APP_ID);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].size_bytes, 42);
+        assert!(items[0].modified_ms > 0);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn updated_times_parses_acf() {
+        let root = temp_root("acf");
+        let workshop = root.join("steamapps").join("workshop");
+        fs::create_dir_all(&workshop).unwrap();
+        let acf = "\"AppWorkshop\"\n{\n\t\"appid\"\t\t\"270150\"\n\t\"WorkshopItemsInstalled\"\n\t{\n\t\t\"1001\"\n\t\t{\n\t\t\t\"size\"\t\t\"1234\"\n\t\t\t\"timeupdated\"\t\t\"1700000001\"\n\t\t}\n\t\t\"1002\"\n\t\t{\n\t\t\t\"timeupdated\"\t\t\"1700000002\"\n\t\t}\n\t}\n}\n";
+        fs::write(workshop.join("appworkshop_270150.acf"), acf).unwrap();
+
+        let times = workshop_item_updated_times(&root, RWR_APP_ID);
+        assert_eq!(times.len(), 2);
+        assert_eq!(times.get("1001"), Some(&1700000001));
+        assert_eq!(times.get("1002"), Some(&1700000002));
+
+        assert!(workshop_item_updated_times(&root.join("no-such-lib"), RWR_APP_ID).is_empty());
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
