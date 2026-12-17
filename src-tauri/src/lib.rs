@@ -8,6 +8,7 @@ mod ping;
 pub mod rext;
 mod rwrmi;
 mod steam_launch;
+pub mod steam_library;
 mod utils;
 mod version_check;
 mod weapons;

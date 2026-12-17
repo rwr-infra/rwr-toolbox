@@ -131,16 +131,24 @@
                                     >v{{ core.version }}</span
                                 >
                             }
+                            <!-- Solid error red for a disabled core: the soft
+                                 amber tint was too faint to read as a state at
+                                 a glance (1.8:1 in light). Solid `error` with
+                                 `error-content` clears AA in both themes. -->
                             <span
-                                class="badge badge-xs badge-soft gap-1"
+                                class="badge badge-xs gap-1"
+                                [class.badge-soft]="core.status !== 'disabled'"
+                                [class.text-error-content]="
+                                    core.status === 'disabled'
+                                "
+                                [class.badge-error]="
+                                    core.status === 'disabled' ||
+                                    core.status === 'broken'
+                                "
                                 [class.badge-success]="
                                     core.status === 'active' ||
                                     core.status === 'installed'
                                 "
-                                [class.badge-warning]="
-                                    core.status === 'disabled'
-                                "
-                                [class.badge-error]="core.status === 'broken'"
                             >
                                 <i-lucide
                                     [name]="coreStatusIcon(core.status)"
