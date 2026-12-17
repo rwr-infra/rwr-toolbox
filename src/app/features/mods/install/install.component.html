@@ -32,6 +32,114 @@
         </div>
     }
 
+    <!-- Subscribed Steam Workshop items -->
+    @if (isGamePathConfigured) {
+        <div class="card border border-base-300 bg-base-100">
+            <div class="card-body p-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <app-section-title
+                        labelKey="mods.workshop.title"
+                        icon="package"
+                    >
+                        <span trailing class="badge badge-sm badge-neutral">{{
+                            workshop().length
+                        }}</span>
+                    </app-section-title>
+                    <button
+                        class="btn btn-ghost btn-xs"
+                        (click)="scanWorkshop()"
+                        [disabled]="workshopLoading()"
+                    >
+                        <i-lucide name="refresh-cw" class="h-3.5 w-3.5"></i-lucide>
+                        {{ t('mods.workshop.refresh') }}
+                    </button>
+                </div>
+                <p class="mt-1 text-xs text-base-content/70">
+                    {{ t('mods.workshop.hint') }}
+                </p>
+
+                @if (workshopErrorKey(workshopError()); as knownError) {
+                    <p class="mt-3 text-sm text-error">{{ t(knownError) }}</p>
+                } @else if (workshopError()) {
+                    <p class="mt-3 font-mono text-sm break-all text-error">
+                        {{ workshopError() }}
+                    </p>
+                }
+
+                @if (workshopScanned && !workshopLoading() && workshop().length === 0) {
+                    <p class="mt-3 text-sm text-base-content/50">
+                        {{ t('mods.workshop.empty') }}
+                    </p>
+                } @else if (workshop().length > 0) {
+                    <ul class="mt-3 divide-y divide-base-300/60">
+                        @for (item of workshop(); track item.itemId) {
+                            <li class="flex flex-wrap items-center gap-3 py-2">
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="truncate text-sm font-medium">{{
+                                            item.title
+                                        }}</span>
+                                        <span
+                                            class="badge badge-xs badge-soft badge-neutral"
+                                            >{{ item.itemId }}</span
+                                        >
+                                        @if (item.kind === 'rext') {
+                                            <span
+                                                class="badge badge-xs badge-soft badge-info"
+                                                >{{
+                                                    t('mods.workshop.rextItem')
+                                                }}</span
+                                            >
+                                        }
+                                        @if (!item.hasMedia) {
+                                            <span
+                                                class="badge badge-xs badge-soft badge-warning"
+                                                >{{
+                                                    t('mods.workshop.noMedia')
+                                                }}</span
+                                            >
+                                        }
+                                    </div>
+                                    <p class="mt-1 text-xs text-base-content/70">
+                                        {{ t('mods.workshop.meta', {
+                                            packages: item.packageCount,
+                                            size: formatSize(item.sizeBytes),
+                                        }) }}
+                                    </p>
+                                </div>
+                                <div class="flex shrink-0 items-center gap-1">
+                                    <button
+                                        class="btn btn-ghost btn-xs"
+                                        (click)="openWorkshopItem(item)"
+                                    >
+                                        <i-lucide
+                                            name="folder-open"
+                                            class="h-3.5 w-3.5"
+                                        ></i-lucide>
+                                        {{ t('mods.workshop.open') }}
+                                    </button>
+                                    <button
+                                        class="btn btn-primary btn-xs"
+                                        (click)="installWorkshopItem(item)"
+                                        [disabled]="
+                                            workshopLoading() || !item.hasMedia
+                                        "
+                                    >
+                                        <i-lucide
+                                            name="download"
+                                            class="h-3.5 w-3.5"
+                                        ></i-lucide>
+                                        {{ t('mods.workshop.install') }}
+                                    </button>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </div>
+    }
+
     <!-- Step 1: Select Mod File -->
     @if (activeStep === 0) {
         <div class="card bg-base-200 shadow-sm">

@@ -421,6 +421,26 @@
             "confirmDeleteDesc": "Are you sure you want to delete \"{{ name }}\"? This action cannot be undone.",
             "confirmReinstallTitle": "Confirm Re-install",
             "confirmReinstallDesc": "Are you sure you want to re-install \"{{ name }}\"? This will overwrite existing files in the game directory."
+        },
+        "workshop": {
+            "title": "Steam Workshop",
+            "hint": "Subscribed RWR Workshop items are detected automatically from the Steam library that holds the game. Installing copies only the mod's media/ folder, so screenshots and documents never reach the game directory.",
+            "refresh": "Rescan",
+            "empty": "No subscribed Workshop content was found.",
+            "open": "Open folder",
+            "install": "Install",
+            "rextItem": "REXT package",
+            "noMedia": "No mod files",
+            "meta": "{{packages}} packages · {{size}}",
+            "errors": {
+                "rwrmi_no_workshop": "The game directory is not inside a Steam library, so Workshop content cannot be located.",
+                "rwrmi_no_media": "This Workshop item has no media/ folder to install.",
+                "rwrmi_no_game_dir": "No game installation directory is configured.",
+                "rwrmi_no_target_dir": "No install target directory is configured.",
+                "rwrmi_target_missing": "The install target directory does not exist.",
+                "rwrmi_item_missing": "The Workshop item directory does not exist.",
+                "rwrmi_unsafe_path": "The Workshop item contains an unsafe path; the install was aborted."
+            }
         }
     },
     "rext": {

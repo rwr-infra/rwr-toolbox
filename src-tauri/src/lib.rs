@@ -286,6 +286,7 @@ pub fn run() {
             rwrmi::install_mod,
             rwrmi::rwrmi_scan_workshop,
             rwrmi::rwrmi_install_workshop_item,
+            rwrmi::rwrmi_open_workshop_item,
             rwrmi::make_backup,
             rwrmi::recover_backup,
             rwrmi::archive_mod,

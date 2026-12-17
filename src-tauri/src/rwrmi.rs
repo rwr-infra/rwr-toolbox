@@ -628,6 +628,18 @@ pub fn rwrmi_install_workshop_item(
         .into_owned())
 }
 
+/// Tauri command: reveal one Workshop item folder in the file manager.
+#[tauri::command]
+pub fn rwrmi_open_workshop_item(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    if !Path::new(&path).is_dir() {
+        return Err("rwrmi.item_missing".to_string());
+    }
+    app.opener()
+        .open_path(path, None::<String>)
+        .map_err(|error| error.to_string())
+}
+
 /// Compute MD5 hash of a file (streaming, low memory usage).
 fn compute_file_md5(path: &std::path::Path) -> Result<String, String> {
     use std::io::Read;

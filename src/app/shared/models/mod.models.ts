@@ -110,3 +110,21 @@ export interface ModArchiveEntry {
     gameVersion?: string;
     authors?: string[];
 }
+
+/**
+ * A subscribed Steam Workshop item shown on the RWRMI install page.
+ *
+ * Mirrors `rwrmi::WorkshopModView`. `media` is the only folder the installer
+ * copies (TASK D6); `hasMedia` is false when the item holds no mod payload.
+ */
+export interface WorkshopModView {
+    itemId: string;
+    path: string;
+    title: string;
+    packageCount: number;
+    sizeBytes: number;
+    modifiedMs: number;
+    updatedAt: number | null;
+    kind: 'rext' | 'rwrmi' | 'other';
+    hasMedia: boolean;
+}
