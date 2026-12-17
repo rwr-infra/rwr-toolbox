@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule } from 'lucide-angular';
 import { TranslocoDirective } from '@jsverse/transloco';
+import { SettingsService } from '../../../core/services/settings.service';
 import { ModService } from '../services/mod.service';
 import {
     ModReadInfo,
@@ -31,6 +32,7 @@ import {
 })
 export class InstallComponent implements OnInit {
     private modService = inject(ModService);
+    private settingsService = inject(SettingsService);
 
     readonly loading = this.modService.loadingSig;
     readonly error = this.modService.errorSig;
@@ -321,6 +323,13 @@ export class InstallComponent implements OnInit {
                 this.lastInstalledItemId = null;
             },
         });
+    }
+
+    /** Hides one Workshop item from the list; the content stays on disk. */
+    removeWorkshopItem(item: WorkshopModView): void {
+        this.settingsService
+            .setWorkshopItemEnabled(item.itemId, false)
+            .then(() => this.scanWorkshop());
     }
 
     openWorkshopItem(item: WorkshopModView): void {

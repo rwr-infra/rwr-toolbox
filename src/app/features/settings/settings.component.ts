@@ -68,6 +68,9 @@ export class SettingsComponent implements OnInit {
     readonly rextWorkshopDirectoriesSig = computed(
         () => this.settingsService.settings().rextWorkshopDirectories,
     );
+    readonly disabledWorkshopItemsSig = computed(
+        () => this.settingsService.settings().disabledWorkshopItems,
+    );
     readonly rextBackupLimitSig = computed(
         () => this.settingsService.settings().rextBackupLimit,
     );
@@ -270,6 +273,11 @@ export class SettingsComponent implements OnInit {
         await this.settingsService.setRextWorkshopDirectories(
             this.rextWorkshopDirectoriesSig().filter((entry) => entry !== path),
         );
+    }
+
+    /** Restores a Workshop item the user removed from the toolbox lists. */
+    async onRestoreWorkshopItem(itemId: string): Promise<void> {
+        await this.settingsService.setWorkshopItemEnabled(itemId, true);
     }
 
     async onClearRextWorkshopDirectories(): Promise<void> {

@@ -1174,6 +1174,47 @@ mod tests {
         Some(parse_manifest_bytes(&bytes).expect("parse installed manifest"))
     }
 
+    /// True for the 2026-12-14 test package (`...仅rextpkg_261214`).
+    ///
+    /// That build adds a localized `description` to every manifest and ships
+    /// freshly compiled payload DLLs, so its payload sha256 values differ from
+    /// the 2026-12-12 build while every other manifest field is identical. The
+    /// description is not parsed (TASK decision), so the era cannot be told
+    /// from the parsed manifest and the sample path names it instead.
+    fn is_261214_sample(source: &Path) -> bool {
+        source
+            .to_string_lossy()
+            .split(['/', '\\'])
+            .any(|segment| segment.contains("261214"))
+    }
+
+    /// Asserts the payload sha256, accepting the 2026-12-12 or the 2026-12-14
+    /// build of `package`.
+    fn assert_payload_sha256(
+        source: &Path,
+        manifest: &Manifest,
+        index: usize,
+        older: &str,
+        newer: &str,
+    ) {
+        let actual = manifest.files.plugin[index].sha256.to_string();
+        let expected = if is_261214_sample(source) {
+            newer
+        } else {
+            older
+        };
+        assert_eq!(
+            actual,
+            expected,
+            "payload[{index}] of {source:?} is not the {} build",
+            if is_261214_sample(source) {
+                "261214"
+            } else {
+                "261212"
+            }
+        );
+    }
+
     fn check_golden(source: &Path, package: &ValidatedPackage, installed: Option<&Manifest>) {
         let manifest = &package.manifest;
         assert_eq!(
@@ -1195,9 +1236,12 @@ mod tests {
                 assert_eq!(manifest.version, StrictVersion::new(2, 0, 0));
                 assert_eq!(manifest.entry_dll, "RExtCore.dll");
                 assert_eq!(manifest.files.plugin.len(), 1);
-                assert_eq!(
-                    manifest.files.plugin[0].sha256.to_string(),
-                    "90798511336b01999e13d05bb73894111b0ec40e4c596fe7f919cfea3a70f361"
+                assert_payload_sha256(
+                    source,
+                    manifest,
+                    0,
+                    "90798511336b01999e13d05bb73894111b0ec40e4c596fe7f919cfea3a70f361",
+                    "cfb3e7351090595f2a1bce63e55983b7e1df2222543f3f65e5d77f6ded04f753",
                 );
                 assert_eq!(manifest.files.config.len(), 1);
                 assert_eq!(
@@ -1215,22 +1259,26 @@ mod tests {
                 assert_eq!(replacement.writes.len(), 3);
                 assert_eq!(replacement.patched_section_fingerprint, None);
                 // The installed manifest backfilled the fingerprint (§8.5).
-                let installed = installed.expect("installed core manifest for 2.0.0");
-                let installed_patch = installed.patch_info.as_ref().expect("installed patch");
-                let installed_replacement = &installed_patch
-                    .replacements
-                    .iter()
-                    .find(|(exe, _)| exe == "rwr_game.exe")
-                    .expect("installed replacement")
-                    .1;
-                assert_eq!(
-                    installed_replacement
-                        .patched_section_fingerprint
-                        .as_ref()
-                        .map(|fingerprint| fingerprint.to_string())
-                        .as_deref(),
-                    Some("22743f71e8412bfca0d817234bff74abcc53398a0af8f3739280337c82934b27")
-                );
+                // Only the full container zip carries the shipped `installed/`
+                // tree; the packages-only sample has nothing to compare, and
+                // the backfill is already pinned by the installer tests.
+                if let Some(installed) = installed {
+                    let installed_patch = installed.patch_info.as_ref().expect("installed patch");
+                    let installed_replacement = &installed_patch
+                        .replacements
+                        .iter()
+                        .find(|(exe, _)| exe == "rwr_game.exe")
+                        .expect("installed replacement")
+                        .1;
+                    assert_eq!(
+                        installed_replacement
+                            .patched_section_fingerprint
+                            .as_ref()
+                            .map(|fingerprint| fingerprint.to_string())
+                            .as_deref(),
+                        Some("22743f71e8412bfca0d817234bff74abcc53398a0af8f3739280337c82934b27")
+                    );
+                }
             }
             "UTF8Ext-2.0.0" => {
                 assert_eq!(manifest.kind, ManifestKind::Plugin);
@@ -1238,9 +1286,12 @@ mod tests {
                 assert_eq!(manifest.version, StrictVersion::new(2, 0, 0));
                 assert_eq!(manifest.entry_dll, "UTF8Ext.dll");
                 assert_eq!(manifest.files.plugin.len(), 1);
-                assert_eq!(
-                    manifest.files.plugin[0].sha256.to_string(),
-                    "952c8e63d1ea163459838fb75673d7dab95396937ac5b585481c3128a3861afb"
+                assert_payload_sha256(
+                    source,
+                    manifest,
+                    0,
+                    "952c8e63d1ea163459838fb75673d7dab95396937ac5b585481c3128a3861afb",
+                    "952093507ac1bfe61e3797adf0b32c1941368583721cc9493659583f3f6e725c",
                 );
                 assert_eq!(manifest.files.config.len(), 1);
                 assert_eq!(
@@ -1255,9 +1306,12 @@ mod tests {
                 assert_eq!(manifest.version, StrictVersion::new(2, 0, 0));
                 assert_eq!(manifest.entry_dll, "IMExt.dll");
                 assert_eq!(manifest.files.plugin.len(), 1);
-                assert_eq!(
-                    manifest.files.plugin[0].sha256.to_string(),
-                    "41e226d66aff85c6cc98dbe7baeadbbcb7e381c1cf59773d9c131e64e8d2544c"
+                assert_payload_sha256(
+                    source,
+                    manifest,
+                    0,
+                    "41e226d66aff85c6cc98dbe7baeadbbcb7e381c1cf59773d9c131e64e8d2544c",
+                    "8895a3758e56269c1e251b315282208d4f8574d06c2550e0451b6f084f552621",
                 );
                 assert_eq!(manifest.files.game_files.len(), 4);
                 assert_eq!(
@@ -1276,9 +1330,12 @@ mod tests {
                 assert_eq!(manifest.version, StrictVersion::new(1, 0, 0));
                 assert_eq!(manifest.entry_dll, "EnhancedUX.dll");
                 assert_eq!(manifest.files.plugin.len(), 2);
-                assert_eq!(
-                    manifest.files.plugin[0].sha256.to_string(),
-                    "16d1f8ffcf8754a217d25894294fbd64afca631feb3e9ab0aecf13e3e124342c"
+                assert_payload_sha256(
+                    source,
+                    manifest,
+                    0,
+                    "16d1f8ffcf8754a217d25894294fbd64afca631feb3e9ab0aecf13e3e124342c",
+                    "627f42db49f840b12213aeb85084db3c58e2568dbea9f1284c78be8c2b98077d",
                 );
                 assert_eq!(
                     manifest.files.plugin[1].sha256.to_string(),

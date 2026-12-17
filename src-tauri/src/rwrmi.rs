@@ -483,7 +483,10 @@ pub fn install_mod(
 
 /// Tauri command: Scan subscribed Steam Workshop items for the RWRMI installer.
 #[tauri::command]
-pub fn rwrmi_scan_workshop(game_dir: String) -> Result<Vec<WorkshopModView>, String> {
+pub fn rwrmi_scan_workshop(
+    game_dir: String,
+    disabled_items: Option<Vec<String>>,
+) -> Result<Vec<WorkshopModView>, String> {
     let libraries = crate::steam_library::game_library_roots(Path::new(&game_dir));
     if libraries.is_empty() {
         return Err("rwrmi.no_workshop".to_string());
@@ -502,9 +505,15 @@ pub fn rwrmi_scan_workshop(game_dir: String) -> Result<Vec<WorkshopModView>, Str
 
     let items =
         crate::steam_library::scan_workshop_items(&libraries, crate::steam_library::RWR_APP_ID);
+    let disabled = disabled_items.unwrap_or_default();
     let mut views = Vec::with_capacity(items.len());
 
     for item in items {
+        // Items the user removed from the toolbox stay untouched on disk but
+        // are no longer listed (settings `disabledWorkshopItems`).
+        if disabled.iter().any(|id| id == &item.item_id) {
+            continue;
+        }
         let media_dir = item.path.join("media");
         let has_media = media_dir.is_dir();
 
@@ -512,14 +521,10 @@ pub fn rwrmi_scan_workshop(game_dir: String) -> Result<Vec<WorkshopModView>, Str
             continue;
         }
 
-        let packages_dir = media_dir.join("packages");
-        let mut packages: Vec<String> = Vec::new();
-        if let Ok(entries) = fs::read_dir(&packages_dir) {
-            for entry in entries.flatten() {
-                packages.push(entry.file_name().to_string_lossy().into_owned());
-            }
-        }
-        packages.sort();
+        // Only directories carrying `package_config.xml` are packages; stray
+        // notes and loose files next to them are not offered (see
+        // `steam_library::rwr_package_names`).
+        let packages = crate::steam_library::rwr_package_names(&media_dir);
         let package_count = packages.len();
         let title = packages
             .into_iter()
@@ -548,38 +553,46 @@ pub fn rwrmi_scan_workshop(game_dir: String) -> Result<Vec<WorkshopModView>, Str
     Ok(views)
 }
 
-/// Every regular file under `media/`, as a path relative to the game
-/// directory (`media/packages/x/foo.rwmod`).
+/// Every regular file of every installable package, as a path relative to the
+/// game directory (`media/packages/x/foo.rwmod`).
 ///
-/// Only `media/` is collected (TASK D6): Workshop items also carry
-/// screenshots, spreadsheets and unrelated folders that must never be copied
-/// into the game directory. Symlinks are skipped and any entry whose relative
-/// path is not a plain sequence of names is rejected, so a crafted item cannot
-/// escape the target directory.
+/// Only directories under `media/packages` that carry `package_config.xml` are
+/// real RWR packages (`steam_library::rwr_package_names`); everything else an
+/// item may carry — screenshots, spreadsheets, a stray `FOV` folder — stays
+/// where it is. Symlinks are skipped and any entry whose relative path is not
+/// a plain sequence of names is rejected, so a crafted item cannot escape the
+/// target directory.
 fn collect_media_files(item_dir: &Path) -> Result<Vec<PathBuf>, String> {
     let media = item_dir.join("media");
     if !media.is_dir() {
         return Err("rwrmi.no_media".to_string());
     }
+    let packages = crate::steam_library::rwr_package_names(&media);
+    if packages.is_empty() {
+        return Err("rwrmi.no_package".to_string());
+    }
 
     let mut files: Vec<PathBuf> = Vec::new();
-    for entry in WalkDir::new(&media).follow_links(false) {
-        let entry = entry.map_err(|error| error.to_string())?;
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let relative = entry
-            .path()
-            .strip_prefix(item_dir)
-            .map_err(|error| error.to_string())?;
-        let mut safe = PathBuf::new();
-        for component in relative.components() {
-            match component {
-                std::path::Component::Normal(name) => safe.push(name),
-                _ => return Err("rwrmi.unsafe_path".to_string()),
+    for package in packages {
+        let package_dir = media.join("packages").join(&package);
+        for entry in WalkDir::new(&package_dir).follow_links(false) {
+            let entry = entry.map_err(|error| error.to_string())?;
+            if !entry.file_type().is_file() {
+                continue;
             }
+            let relative = entry
+                .path()
+                .strip_prefix(item_dir)
+                .map_err(|error| error.to_string())?;
+            let mut safe = PathBuf::new();
+            for component in relative.components() {
+                match component {
+                    std::path::Component::Normal(name) => safe.push(name),
+                    _ => return Err("rwrmi.unsafe_path".to_string()),
+                }
+            }
+            files.push(safe);
         }
-        files.push(safe);
     }
     files.sort();
     Ok(files)
@@ -787,9 +800,11 @@ mod tests {
             .join("content")
             .join(crate::steam_library::RWR_APP_ID)
             .join("1001");
-        fs::create_dir_all(item.join("media").join("packages").join("Alpha")).unwrap();
+        let package = item.join("media").join("packages").join("Alpha");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("package_config.xml"), b"<package/>").unwrap();
 
-        let views = rwrmi_scan_workshop(game.to_string_lossy().into_owned()).unwrap();
+        let views = rwrmi_scan_workshop(game.to_string_lossy().into_owned(), None).unwrap();
         let row = views
             .iter()
             .find(|view| view.item_id == "1001")
@@ -807,16 +822,14 @@ mod tests {
     fn workshop_install_copies_media_only() {
         let root = temp_root("install");
         let item = root.join("item").join("1001");
-        fs::create_dir_all(item.join("media").join("packages").join("Alpha")).unwrap();
-        fs::write(
-            item.join("media")
-                .join("packages")
-                .join("Alpha")
-                .join("a.rwmod"),
-            b"mod",
-        )
-        .unwrap();
+        let package = item.join("media").join("packages").join("Alpha");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("package_config.xml"), b"<package/>").unwrap();
+        fs::write(package.join("a.rwmod"), b"mod").unwrap();
         fs::write(item.join("screenshot.jpg"), b"png").unwrap();
+        // A sibling folder that is not a package must not be copied.
+        fs::create_dir_all(item.join("media").join("notes")).unwrap();
+        fs::write(item.join("media").join("notes").join("n.txt"), b"n").unwrap();
         let target = root.join("game");
         fs::create_dir_all(&target).unwrap();
 
@@ -833,8 +846,35 @@ mod tests {
             .join("Alpha")
             .join("a.rwmod")
             .is_file());
-        // Only media/ is copied (TASK D6).
+        // Only real packages are copied: no item-root files and no loose
+        // folders that sit next to `media/packages`.
         assert!(!target.join("screenshot.jpg").exists());
+        assert!(!target.join("media").join("notes").exists());
+        assert!(target
+            .join("media")
+            .join("packages")
+            .join("Alpha")
+            .join("package_config.xml")
+            .is_file());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workshop_install_rejects_media_without_package() {
+        let root = temp_root("no-package");
+        let item = root.join("item");
+        fs::create_dir_all(item.join("media").join("notes")).unwrap();
+        fs::write(item.join("media").join("notes").join("n.txt"), b"n").unwrap();
+        let target = root.join("game");
+        fs::create_dir_all(&target).unwrap();
+
+        let result = rwrmi_install_workshop_item(
+            item.to_string_lossy().into_owned(),
+            target.to_string_lossy().into_owned(),
+        );
+        assert_eq!(result, Err("rwrmi.no_package".to_string()));
+        assert!(!target.join("media").exists());
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -878,7 +918,7 @@ mod tests {
         let game = root.join("PlainGame");
         fs::create_dir_all(&game).unwrap();
 
-        let result = rwrmi_scan_workshop(game.to_string_lossy().into_owned());
+        let result = rwrmi_scan_workshop(game.to_string_lossy().into_owned(), None);
         assert_eq!(result, Err("rwrmi.no_workshop".to_string()));
 
         let _ = fs::remove_dir_all(&root);

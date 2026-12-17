@@ -220,6 +220,11 @@
             "empty": "No directory configured: Steam Workshop items under the game installation are detected automatically.",
             "selectDirectoryTitle": "Select REXT Workshop Directories"
         },
+        "removedWorkshop": {
+            "title": "Removed Workshop items",
+            "hint": "These items were removed from the lists; their files stay in the Workshop folder. Restoring one brings it back to both the RWRMI and REXT lists.",
+            "restore": "Restore"
+        },
         "rextBackupLimit": "REXT backup retention (transactions)",
         "rextBackupLimitHint": "Old transaction backup folders beyond this count are deleted after each operation. backups/original is never removed.",
         "gameLog": {
@@ -428,6 +433,8 @@
             "refresh": "Rescan",
             "empty": "No subscribed Workshop content was found.",
             "open": "Open folder",
+            "remove": "Remove",
+            "removeHint": "Remove from the list (files stay on disk; restore it in Settings)",
             "install": "Install",
             "rextItem": "REXT package",
             "noMedia": "No mod files",

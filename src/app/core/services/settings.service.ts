@@ -69,6 +69,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     apiEndpoint: 'global',
     gameInstallDirectory: null,
     rextWorkshopDirectories: [],
+    disabledWorkshopItems: [],
     rextBackupLimit: REXT_BACKUP_LIMIT_DEFAULT,
     steamLaunchBoolParams: {
         skip_nat_server_usage: false,
@@ -261,6 +262,20 @@ export class SettingsService {
                     : []),
             ]);
             delete stored.rextWorkshopDirectory;
+
+            // Workshop items are imported by default; the list only records the
+            // ids a user removed, so a missing key or a non-array is an empty
+            // list (every item visible) and junk entries are dropped.
+            stored.disabledWorkshopItems = Array.isArray(
+                stored.disabledWorkshopItems,
+            )
+                ? stored.disabledWorkshopItems
+                      .filter(
+                          (entry: unknown): entry is string =>
+                              typeof entry === 'string' && entry.trim() !== '',
+                      )
+                      .map((entry: string) => entry.trim())
+                : [...DEFAULT_SETTINGS.disabledWorkshopItems];
 
             // Keep the REXT transaction backup limit backward compatible:
             // settings stored before the key existed (or a non-number) fall
@@ -580,6 +595,21 @@ export class SettingsService {
         await this.updateSettings({
             rextWorkshopDirectories: normalizeRextWorkshopDirectories(paths),
         });
+    }
+
+    getDisabledWorkshopItems(): string[] {
+        return this.settingsState().disabledWorkshopItems;
+    }
+
+    /** Hide (`false`) or restore (`true`) one Workshop item id. */
+    async setWorkshopItemEnabled(itemId: string, enabled: boolean): Promise<void> {
+        const current = this.getDisabledWorkshopItems();
+        const next = enabled
+            ? current.filter((id) => id !== itemId)
+            : current.includes(itemId)
+              ? current
+              : [...current, itemId];
+        await this.updateSettings({ disabledWorkshopItems: next });
     }
 
     getRextBackupLimit(): number {

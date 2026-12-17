@@ -195,6 +195,8 @@ export class RextService {
             invoke<RextScanView>('rext_scan', {
                 gameDir,
                 workshopDirs: this.getWorkshopDirs(),
+                disabledItems:
+                    this.settingsService.getDisabledWorkshopItems(),
             }),
         ).pipe(
             tap((view) => {

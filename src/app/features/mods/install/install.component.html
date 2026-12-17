@@ -110,6 +110,17 @@
                                 <div class="flex shrink-0 items-center gap-1">
                                     <button
                                         class="btn btn-ghost btn-xs"
+                                        (click)="removeWorkshopItem(item)"
+                                        [title]="t('mods.workshop.removeHint')"
+                                    >
+                                        <i-lucide
+                                            name="x"
+                                            class="h-3.5 w-3.5"
+                                        ></i-lucide>
+                                        {{ t('mods.workshop.remove') }}
+                                    </button>
+                                    <button
+                                        class="btn btn-ghost btn-xs"
                                         (click)="openWorkshopItem(item)"
                                     >
                                         <i-lucide

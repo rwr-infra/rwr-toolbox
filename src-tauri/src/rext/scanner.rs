@@ -272,7 +272,7 @@ pub fn scan_workshop_dir(
 /// The app id comes from the game's `appmanifest_<id>.acf` (`installdir`
 /// match); without one, the well-known RWR id is used. The manual Workshop
 /// setting, when configured, always wins over this derivation.
-pub fn derive_workshop_dirs(game_dir: &Path) -> Vec<PathBuf> {
+pub fn derive_workshop_dirs(game_dir: &Path, disabled_items: &[String]) -> Vec<PathBuf> {
     let app_id = game_dir
         .parent()
         .and_then(|common| common.parent())
@@ -292,7 +292,17 @@ pub fn derive_workshop_dirs(game_dir: &Path) -> Vec<PathBuf> {
                 .filter_map(Result::ok)
                 .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
                 .map(|entry| entry.path())
-                .filter(|path| first_level_package(path)),
+                .filter(|path| first_level_package(path))
+                .filter(|path| {
+                    // Items the user removed from the toolbox stay untouched on
+                    // disk but are no longer offered (settings
+                    // `disabledWorkshopItems`).
+                    let id = path.file_name().map(|name| name.to_string_lossy());
+                    match id {
+                        Some(id) => !disabled_items.iter().any(|item| item == id.as_ref()),
+                        None => true,
+                    }
+                }),
         );
     }
     dirs.sort();

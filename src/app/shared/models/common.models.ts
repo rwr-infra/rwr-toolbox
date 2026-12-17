@@ -50,6 +50,15 @@ export interface AppSettings {
      */
     rextWorkshopDirectories: string[];
 
+    /**
+     * Workshop item ids the user removed from the toolbox lists.
+     *
+     * Workshop content is imported by default (both the RWRMI list and the
+     * REXT derived packages); an id listed here is hidden from both. The
+     * content itself is untouched, and clearing the entry restores the row.
+     */
+    disabledWorkshopItems: string[];
+
     /** Transaction backup directories kept by the REXT manager. */
     rextBackupLimit: number;
 

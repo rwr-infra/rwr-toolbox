@@ -537,6 +537,32 @@
                 }
             </div>
 
+            <!-- Workshop items removed from the toolbox lists -->
+            @if (disabledWorkshopItemsSig().length > 0) {
+                <div class="mt-3 p-3 bg-base-200/40 rounded-box border border-base-300/40">
+                    <app-section-title
+                        labelKey="settings.removedWorkshop.title"
+                    ></app-section-title>
+                    <p class="text-xs text-base-content/70 mt-1">
+                        {{ t('settings.removedWorkshop.hint') }}
+                    </p>
+                    <ul class="mt-2 space-y-1">
+                        @for (itemId of disabledWorkshopItemsSig(); track itemId) {
+                            <li class="flex items-center justify-between gap-2">
+                                <span class="font-mono text-sm text-base-content/70">{{ itemId }}</span>
+                                <button
+                                    class="btn btn-ghost btn-xs"
+                                    (click)="onRestoreWorkshopItem(itemId)"
+                                >
+                                    <i-lucide name="rotate-ccw" class="h-3.5 w-3.5"></i-lucide>
+                                    {{ t('settings.removedWorkshop.restore') }}
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
+
             <!-- REXT transaction backup retention -->
             <div class="mt-4 flex flex-wrap justify-between items-start gap-4">
                 <div class="min-w-0 flex-1">

@@ -228,14 +228,18 @@ pub fn scan_workshop_items(libraries: &[PathBuf], app_id: &str) -> Vec<WorkshopI
     items
 }
 
-/// Classify one Workshop item by its first level only: a `*.rextpkg` file
-/// directly inside the item wins over a `media/` directory; everything else is
-/// `Other`.
+/// Classify one Workshop item by what can actually be installed from it.
+///
+/// A `*.rextpkg` at the item root wins (`Rext`, spec §9.2 first-level rule).
+/// A `media/` directory alone is not enough: Workshop items routinely carry
+/// screenshots, spreadsheets or a stray folder next to it, and RWR only loads
+/// a package once `media/packages/<name>/package_config.xml` exists. The item
+/// is `Rwrmi` only when at least one package has that marker.
 fn classify_workshop_item(item_dir: &Path) -> WorkshopItemKind {
     let Ok(entries) = fs::read_dir(item_dir) else {
         return WorkshopItemKind::Other;
     };
-    let mut has_media_dir = false;
+    let mut media_dir = None;
     for entry in entries.flatten() {
         let Ok(file_type) = entry.file_type() else {
             continue;
@@ -257,14 +261,45 @@ fn classify_workshop_item(item_dir: &Path) -> WorkshopItemKind {
                 .to_string_lossy()
                 .eq_ignore_ascii_case("media")
         {
-            has_media_dir = true;
+            media_dir = Some(entry.path());
         }
     }
-    if has_media_dir {
-        WorkshopItemKind::Rwrmi
-    } else {
-        WorkshopItemKind::Other
+    match media_dir {
+        Some(media) if has_rwr_package(&media) => WorkshopItemKind::Rwrmi,
+        _ => WorkshopItemKind::Other,
     }
+}
+
+/// True when `media/packages` holds at least one `<name>/package_config.xml`,
+/// the marker RWR itself requires before it loads a package.
+fn has_rwr_package(media_dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(media_dir.join("packages")) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
+            && entry.path().join("package_config.xml").is_file()
+    })
+}
+
+/// Names of the installable RWR packages inside `media/packages`, sorted.
+///
+/// A directory only counts when it carries `package_config.xml`, so notes and
+/// loose files sitting next to real packages are not offered as packages.
+pub fn rwr_package_names(media_dir: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(media_dir.join("packages")) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter(|entry| {
+            entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
+                && entry.path().join("package_config.xml").is_file()
+        })
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
 }
 
 /// Recursively accumulate regular-file sizes and the maximum file mtime (in ms
@@ -528,10 +563,18 @@ mod tests {
         let rwrmi = content.join("1001");
         let other = content.join("1002");
         fs::create_dir_all(&rext).unwrap();
-        fs::create_dir_all(rwrmi.join("media").join("packages")).unwrap();
+        fs::create_dir_all(rwrmi.join("media").join("packages").join("Mod")).unwrap();
         fs::create_dir_all(&other).unwrap();
         fs::write(rext.join("Mod.REXTPKG"), b"x").unwrap();
-        fs::write(rwrmi.join("media").join("packages").join("mod.rwmod"), b"x").unwrap();
+        fs::write(
+            rwrmi
+                .join("media")
+                .join("packages")
+                .join("Mod")
+                .join("package_config.xml"),
+            b"x",
+        )
+        .unwrap();
         fs::write(other.join("screenshot.jpg"), b"x").unwrap();
 
         let items = scan_workshop_items(std::slice::from_ref(&root), RWR_APP_ID);
@@ -560,6 +603,59 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&empty_lib);
+    }
+
+    /// A `media/` directory without `media/packages/<name>/package_config.xml`
+    /// is not installable: Workshop items routinely carry screenshots, loose
+    /// notes or a stray folder, and none of those are RWR packages.
+    #[test]
+    fn scan_treats_media_without_package_marker_as_other() {
+        let root = temp_root("scan-no-package");
+        let content = workshop_content_dir(&root, RWR_APP_ID);
+        let stray_media = content.join("901");
+        fs::create_dir_all(stray_media.join("media").join("notes")).unwrap();
+        fs::write(
+            stray_media.join("media").join("notes").join("readme.txt"),
+            b"x",
+        )
+        .unwrap();
+        // A package directory without the marker is not a package either.
+        let unmarked = content.join("902");
+        fs::create_dir_all(unmarked.join("media").join("packages").join("Half")).unwrap();
+        fs::write(
+            unmarked
+                .join("media")
+                .join("packages")
+                .join("Half")
+                .join("a.xml"),
+            b"x",
+        )
+        .unwrap();
+
+        let items = scan_workshop_items(std::slice::from_ref(&root), RWR_APP_ID);
+        let by_id = |id: &str| items.iter().find(|i| i.item_id == id).unwrap().kind_hint;
+        assert_eq!(by_id("901"), WorkshopItemKind::Other);
+        assert_eq!(by_id("902"), WorkshopItemKind::Other);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rwr_package_names_lists_only_marked_directories() {
+        let root = temp_root("package-names");
+        let media = root.join("media");
+        let marked = media.join("packages").join("Alpha");
+        fs::create_dir_all(&marked).unwrap();
+        fs::write(marked.join("package_config.xml"), b"x").unwrap();
+        let unmarked = media.join("packages").join("Beta");
+        fs::create_dir_all(&unmarked).unwrap();
+        fs::write(unmarked.join("readme.txt"), b"x").unwrap();
+        // A loose file next to the package directories is not a package.
+        fs::write(media.join("packages").join("changelog.txt"), b"x").unwrap();
+
+        assert_eq!(rwr_package_names(&media), vec!["Alpha".to_string()]);
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

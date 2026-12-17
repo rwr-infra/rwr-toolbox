@@ -384,6 +384,8 @@ export class ModService {
         return from(
             invoke<WorkshopModView[]>('rwrmi_scan_workshop', {
                 gameDir: gamePath,
+                disabledItems:
+                    this.settingsService.getDisabledWorkshopItems(),
             }),
         ).pipe(
             tap((items) => this.workshopState.set(items)),
