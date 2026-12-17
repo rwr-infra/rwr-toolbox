@@ -139,6 +139,7 @@ cargo test          # Rust tests
 - Completed: i18n migration, 800x600 layout optimization, servers, settings, dashboard, players, hotkeys
 - Completed: UI refactor to the military design system — custom light/dark themes, shared component layer, type and de-emphasis scales, removal of the daisyUI v4 leftovers
 - Completed: data management (scanning, filtering, detail panels) per `docs/STATUS.md`
+- Completed: Steam Workshop auto-detection — shared `steam_library` module resolves every library of the game's Steam client; the RWRMI install page lists subscribed items and installs one by copying only its `media/`; REXT derives packages from each library's `workshop/content/270150` first level
 - Completed: REXT plugin management — `/mods/rext` page under Local Mods ▸ REXT Plugins (scan, install/enable/disable/uninstall with dependency-aware cascades, load order, previews, backups folder, Workshop multi-directory scan with Steam auto-detect fallback, recursive dependency enable), RExtCore lifecycle (install/enable/disable/uninstall/update), backup retention setting, config backfill, localized error copy
 - Deferred: merging the items/weapons virtual-scroll tables into one generic data-table. The two pages still duplicate the CDK double-table header-sync implementation; the merge needs a scroll-performance comparison against real game data, which only runs in the Tauri desktop build
 

@@ -230,15 +230,16 @@ API 限制说明：
 - [x] Tauri 命令层（游戏运行锁 fail-closed）+ `/mods/rext` UI + 设置 Workshop 目录字段 + i18n
 - [x] EXE 补丁与节区指纹（§8.2/§8.3，golden 对样本实算验证）、VERSIONINFO 四 Tag 写入（§8.4）、EXE 状态识别（§8.5）
 - [x] gameFiles 安装与卸载三分支、RExtCore 安装/禁用/启用/卸载事务（原版备份持久化于事务外）、`.rextpkg` 确定性打包器（§9.14，样本 round-trip 条目级一致）
-- [x] 344 项 Rust 测试 + 样本 golden（指纹/打包 round-trip/发货树生命周期，`REXT_SAMPLE_ZIP` 可选启用）
+- [x] 361 项 Rust 测试 + 样本 golden（指纹/打包 round-trip/发货树生命周期，`REXT_SAMPLE_ZIP` 可选启用）
 - [x] 《RExt插件测试包2.0.0_含SDK_261212.zip》适配：EXE 身份判定改为「声明摘要 或 §8.3 节区指纹匹配」双基准（发货树 EXE 摘要与声明原版不同且无 VERSIONINFO）；core 修复重装回退读取已装清单的回填指纹；扫描对未打补丁的既定构建报 Disabled 而非 Broken；双代样本 golden + 发货树完整生命周期 e2e（`REXT_SAMPLE_ZIP` 指向任一 zip）
 - [x] UI 接线补全：Workshop 列表区分 `kind=core` 并走 `rext_install_core`、核心卡片启用/禁用/卸载（§9.5/§9.7）、已启用插件上/下移按钮（`rext_set_order`，plugins.yaml 顺序 = Hook 注册优先级）、Workshop 目录未配置时从游戏安装目录自动定位 Steam 创意工坊（`appmanifest` installdir 匹配 → `workshop/content/<id>/<item>` 第一层 `.rextpkg`）
 - [x] 第二轮反馈与收尾：配置缺键深合并回填、事务备份保留上限（设置页可配，original 永不清理）、**RExtCore 同基线更新（§9.6，3 路 Diff + Conformance 审查；跨基线仍以玩家友好错误拒绝）**、玩家友好错误文案（zh/en 全码映射）、依赖感知级联（顺序/卸载/禁用核心/装并启用）、`rext_uninstall` force 参数修复、扫描/预览 async 化与 mtime 预览缓存、侧边栏本地模组二级菜单（RWRMI 模组 / REXT 插件）、控制台窗口隐藏（CREATE_NO_WINDOW）、`manifest` 未知字段宽松解析
 - [x] 第三轮交互优化：启用子插件时递归启用已安装依赖链（依赖在前、传递、去重；缺失/损坏/版本/冲突/循环仍结构化报错且不写入）、REXT Workshop 多目录配置（设置页添加/逐项移除/清空，旧单目录设置取并集迁移，空列表回退 Steam 推导；非目录逐条警告不阻断；同插件多版本取最高）、zh 文案“安装并启用”、未配置目录但推导出包时正常展示
+- [x] 创意工坊自动扫描（RWRMI + REXT 共用）：`steam_library` 模块统一 app id / 平台 Steam 根 / `libraryfolders.vdf` 解析 / 库推导；RWRMI 安装页列出已订阅工坊项目并一键安装（只复制 `media/`，覆盖前经缓存 zip 备份，逐组件校验相对路径）；REXT 推导改为遍历多库 `workshop/content/<appid>`（首层 `.rextpkg` 语义不变，app id 优先取 appmanifest installdir 匹配）；RExtCore 禁用态徽章由 soft 琥珀改为实心 error 红（亮/暗 4.87 / 5.71）
 - [ ] 后续：§9.6 步骤 5（同基线无重算对象，已裁定不实现）、跨基线 RExtCore 更新（需 SDK 新基线包与 §9.15 Steam 更新检测）、gameFiles 跨插件所有权检查、真实 EXE 端到端（需用户授权）
 
 关键文件：`src-tauri/src/rext/`（manifest / compat / package / state / scanner / installer / commands / pe / patch / versioninfo / pack）、`src/app/features/rext/`
-归档：`docs/archive/2026-12-06-rext-plugin-backend.md`、`docs/archive/2026-12-06-rext-cp5-ui.md`、`docs/archive/2026-12-07-rext-cp4-cp6.md`、`docs/archive/2026-12-16-rext-ux2.md`
+归档：`docs/archive/2026-12-06-rext-plugin-backend.md`、`docs/archive/2026-12-06-rext-cp5-ui.md`、`docs/archive/2026-12-07-rext-cp4-cp6.md`、`docs/archive/2026-12-16-rext-ux2.md`、`docs/archive/2026-12-17-workshop-scan.md`
 
 ### 已知技术债
 
