@@ -211,6 +211,10 @@
             "clearDirectory": "清除",
             "selectDirectoryTitle": "选择模组归档目录"
         },
+        "workshopScan": {
+            "title": "扫描创意工坊",
+            "hint": "关闭后不再读取创意工坊目录，RWRMI 与 REXT 的插件列表都将为空；已安装的插件和 RExtCore 不受影响。"
+        },
         "rextWorkshop": {
             "title": "REXT Workshop 目录",
             "hint": "可选：可添加多个包含 .rextpkg 插件包的目录（例如每个子插件各自一个创意工坊项目）。留空则自动从游戏安装目录推导 Steam 创意工坊项目。",
@@ -432,12 +436,15 @@
             "hint": "自动检测游戏所在 Steam 库中已订阅的 RWR 创意工坊内容；安装时只复制模组目录 media/，截图和文档不会写入游戏目录。",
             "refresh": "重新扫描",
             "empty": "未检测到已订阅的创意工坊内容。",
+            "scanDisabled": "创意工坊扫描已关闭。",
+            "scanDisabledDesc": "在设置中开启「扫描创意工坊」后，这里会列出已订阅的内容。",
             "open": "打开目录",
             "remove": "移除",
             "removeHint": "从列表移除（不会删除已下载的文件，可在设置中恢复）",
             "install": "安装",
             "rextItem": "REXT 包",
             "noMedia": "无模组文件",
+            "archiveItem": "安装包",
             "meta": "{{packages}} 个模组 · {{size}}",
             "errors": {
                 "rwrmi_no_workshop": "游戏目录不在 Steam 库布局中，无法定位创意工坊内容。",

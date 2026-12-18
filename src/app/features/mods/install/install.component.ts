@@ -13,6 +13,7 @@ import {
 } from '../../../shared/models/mod.models';
 import { MarkdownPipe } from '../../../shared/pipes/markdown.pipe';
 import {
+    EmptyStateComponent,
     PageHeaderComponent,
     SectionTitleComponent,
 } from '../../../shared/components';
@@ -21,6 +22,7 @@ import {
     selector: 'app-install',
     imports: [
         PageHeaderComponent,
+        EmptyStateComponent,
         SectionTitleComponent,
         CommonModule,
         FormsModule,
@@ -44,6 +46,10 @@ export class InstallComponent implements OnInit {
     readonly installedItemId = computed(() => this.lastInstalledItemId);
     private lastInstalledItemId: string | null = null;
     workshopScanned = false;
+    /** Whether the Workshop scan runs at all (settings `workshopScanEnabled`). */
+    readonly workshopScanEnabled = computed(
+        () => this.settingsService.settings().workshopScanEnabled,
+    );
 
     activeStep = 0;
     selectedFilePath: string | null = null;

@@ -68,6 +68,10 @@ export class SettingsComponent implements OnInit {
     readonly rextWorkshopDirectoriesSig = computed(
         () => this.settingsService.settings().rextWorkshopDirectories,
     );
+    readonly workshopScanEnabledSig = computed(
+        () => this.settingsService.settings().workshopScanEnabled,
+    );
+
     readonly disabledWorkshopItemsSig = computed(
         () => this.settingsService.settings().disabledWorkshopItems,
     );
@@ -249,6 +253,14 @@ export class SettingsComponent implements OnInit {
      * collapsed by the service, so selecting an already-configured directory
      * leaves the list unchanged.
      */
+    onToggleWorkshopScan(event: Event): void {
+        const enabled = (event.target as HTMLInputElement).checked;
+        // Each list re-reads the switch on its next scan (page entry or an
+        // explicit refresh), so persisting is enough; no cross-feature event
+        // is needed and none is emitted.
+        void this.settingsService.setWorkshopScanEnabled(enabled);
+    }
+
     async onAddRextWorkshopDirectories(): Promise<void> {
         try {
             const selected = await open({

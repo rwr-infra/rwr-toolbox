@@ -23,6 +23,8 @@ pub struct WorkshopItem {
     pub size_bytes: u64,
     pub modified_ms: u64,
     pub kind_hint: WorkshopItemKind,
+    /// Root-level `*.zip` that is an RWRMI package (`config.json` inside).
+    pub archive: Option<PathBuf>,
 }
 
 /// Best-effort classification of a Workshop item's directory layout.
@@ -194,7 +196,12 @@ pub fn game_library_roots(game_dir: &Path) -> Vec<PathBuf> {
 /// across `libraries`. Missing or unreadable libraries and content roots are
 /// skipped silently. Items are sorted by `item_id` ascending.
 pub fn scan_workshop_items(libraries: &[PathBuf], app_id: &str) -> Vec<WorkshopItem> {
-    let mut items: Vec<WorkshopItem> = Vec::new();
+    // One entry per item id: the same subscription can be present in several
+    // libraries after a library move, and the stale copy is often the empty
+    // one (measured: an item whose `media/packages` holds an empty directory
+    // shadowed the complete copy in the other library). The copy with real
+    // content wins; identical copies keep the first seen.
+    let mut by_id: HashMap<String, WorkshopItem> = HashMap::new();
 
     for library in libraries {
         let content_dir = workshop_content_dir(library, app_id);
@@ -211,21 +218,65 @@ pub fn scan_workshop_items(libraries: &[PathBuf], app_id: &str) -> Vec<WorkshopI
             let path = entry.path();
             let item_id = entry.file_name().to_string_lossy().into_owned();
             let kind_hint = classify_workshop_item(&path);
+            let archive = root_rwr_archive(&path);
             let mut size_bytes = 0u64;
             let mut modified_ms = 0u64;
             collect_size_and_modified(&path, &mut size_bytes, &mut modified_ms);
-            items.push(WorkshopItem {
-                item_id,
+            let candidate = WorkshopItem {
+                item_id: item_id.clone(),
                 path,
                 size_bytes,
                 modified_ms,
                 kind_hint,
-            });
+                archive,
+            };
+            match by_id.get(&item_id) {
+                // `Other` means the copy has nothing installable, so a later
+                // copy that does carry content replaces it.
+                Some(existing)
+                    if existing.kind_hint != WorkshopItemKind::Other
+                        || candidate.kind_hint == WorkshopItemKind::Other =>
+                {
+                    if candidate.size_bytes > existing.size_bytes {
+                        by_id.insert(item_id, candidate);
+                    }
+                }
+                _ => {
+                    by_id.insert(item_id, candidate);
+                }
+            }
         }
     }
 
+    let mut items: Vec<WorkshopItem> = by_id.into_values().collect();
     items.sort_by(|a, b| a.item_id.cmp(&b.item_id));
     items
+}
+
+/// The item's root-level RWRMI archive, when it ships one.
+pub fn root_rwr_archive_pub(item_dir: &Path) -> Option<PathBuf> {
+    root_rwr_archive(item_dir)
+}
+
+fn root_rwr_archive(item_dir: &Path) -> Option<PathBuf> {
+    let entries = fs::read_dir(item_dir).ok()?;
+    let mut archives: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_type()
+                .map(|kind| kind.is_file())
+                .unwrap_or(false)
+        })
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+                && zip_is_rwr_package(path)
+        })
+        .collect();
+    archives.sort();
+    archives.into_iter().next()
 }
 
 /// Classify one Workshop item by what can actually be installed from it.
@@ -255,6 +306,14 @@ fn classify_workshop_item(item_dir: &Path) -> WorkshopItemKind {
             {
                 return WorkshopItemKind::Rext;
             }
+            if entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+                && zip_is_rwr_package(&entry.path())
+            {
+                return WorkshopItemKind::Rwrmi;
+            }
         } else if file_type.is_dir()
             && entry
                 .file_name()
@@ -268,6 +327,33 @@ fn classify_workshop_item(item_dir: &Path) -> WorkshopItemKind {
         Some(media) if has_rwr_package(&media) => WorkshopItemKind::Rwrmi,
         _ => WorkshopItemKind::Other,
     }
+}
+
+/// True when a root-level `*.zip` is an RWRMI mod package.
+///
+/// `bundle_mod` writes `config.json` at the archive root plus a `media/` tree,
+/// and `read_zip` in `rwrmi.rs` refuses an archive without that config, so the
+/// same marker decides here. A zip shipped as extra content (fonts, item
+/// bundles under `media/packages/<name>/`) never reaches this check: only
+/// item-root files are considered.
+fn zip_is_rwr_package(path: &Path) -> bool {
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(std::io::BufReader::new(file)) else {
+        return false;
+    };
+    (0..archive.len()).any(|index| {
+        archive
+            .by_index(index)
+            .map(|entry| {
+                entry
+                    .name()
+                    .trim_start_matches("./")
+                    .eq_ignore_ascii_case("config.json")
+            })
+            .unwrap_or(false)
+    })
 }
 
 /// True when `media/packages` holds at least one `<name>/package_config.xml`,
@@ -656,6 +742,83 @@ mod tests {
         assert_eq!(rwr_package_names(&media), vec!["Alpha".to_string()]);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Minimal zip writer so tests can build an RWRMI archive without a
+    /// dependency on `bundle_mod`.
+    fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
+        use std::io::Write;
+        let mut file = fs::File::create(path).unwrap();
+        {
+            let mut writer = zip::ZipWriter::new(&mut file);
+            for (name, bytes) in entries {
+                writer
+                    .start_file::<_, ()>(*name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(bytes).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+    }
+
+    #[test]
+    fn root_zip_with_config_is_an_rwrmi_item() {
+        let root = temp_root("zip-item");
+        let item = workshop_content_dir(&root, RWR_APP_ID).join("42");
+        fs::create_dir_all(&item).unwrap();
+        write_zip(
+            &item.join("MyMod.zip"),
+            &[("config.json", b"{}"), ("media/packages/A/a.rwmod", b"x")],
+        );
+
+        let items = scan_workshop_items(std::slice::from_ref(&root), RWR_APP_ID);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind_hint, WorkshopItemKind::Rwrmi);
+        assert_eq!(
+            items[0].archive.as_deref(),
+            Some(item.join("MyMod.zip").as_path())
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn root_zip_without_config_is_not_a_package() {
+        let root = temp_root("plain-zip");
+        let item = workshop_content_dir(&root, RWR_APP_ID).join("43");
+        fs::create_dir_all(&item).unwrap();
+        // Fonts / item bundles ship zips too; without `config.json` it is not
+        // an installable mod.
+        write_zip(&item.join("fonts.zip"), &[("font.ttf", b"x")]);
+
+        let items = scan_workshop_items(std::slice::from_ref(&root), RWR_APP_ID);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind_hint, WorkshopItemKind::Other);
+        assert!(items[0].archive.is_none());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn duplicate_items_across_libraries_keep_the_copy_with_content() {
+        let first = temp_root("lib-a");
+        let second = temp_root("lib-b");
+        // An empty stale copy in the first library...
+        let stale = workshop_content_dir(&first, RWR_APP_ID).join("99");
+        fs::create_dir_all(stale.join("media").join("packages").join("Empty")).unwrap();
+        // ...and the complete copy in the second.
+        let complete = workshop_content_dir(&second, RWR_APP_ID).join("99");
+        let package = complete.join("media").join("packages").join("Real");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("package_config.xml"), b"<package/>").unwrap();
+
+        let items = scan_workshop_items(&[first.clone(), second.clone()], RWR_APP_ID);
+        assert_eq!(items.len(), 1, "one row per item id");
+        assert_eq!(items[0].path, complete);
+        assert_eq!(items[0].kind_hint, WorkshopItemKind::Rwrmi);
+
+        let _ = fs::remove_dir_all(&first);
+        let _ = fs::remove_dir_all(&second);
     }
 
     #[test]

@@ -70,6 +70,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     gameInstallDirectory: null,
     rextWorkshopDirectories: [],
     disabledWorkshopItems: [],
+    workshopScanEnabled: true,
     rextBackupLimit: REXT_BACKUP_LIMIT_DEFAULT,
     steamLaunchBoolParams: {
         skip_nat_server_usage: false,
@@ -278,6 +279,10 @@ export class SettingsService {
                 : [...DEFAULT_SETTINGS.disabledWorkshopItems];
 
             // Keep the REXT transaction backup limit backward compatible:
+            if (typeof stored.workshopScanEnabled !== 'boolean') {
+                stored.workshopScanEnabled = DEFAULT_SETTINGS.workshopScanEnabled;
+            }
+
             // settings stored before the key existed (or a non-number) fall
             // back to the default, and out-of-range values are clamped.
             if (typeof stored.rextBackupLimit !== 'number') {
@@ -610,6 +615,14 @@ export class SettingsService {
               ? current
               : [...current, itemId];
         await this.updateSettings({ disabledWorkshopItems: next });
+    }
+
+    getWorkshopScanEnabled(): boolean {
+        return this.settingsState().workshopScanEnabled;
+    }
+
+    async setWorkshopScanEnabled(enabled: boolean): Promise<void> {
+        await this.updateSettings({ workshopScanEnabled: enabled });
     }
 
     getRextBackupLimit(): number {

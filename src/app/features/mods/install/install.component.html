@@ -66,7 +66,14 @@
                     </p>
                 }
 
-                @if (workshopScanned && !workshopLoading() && workshop().length === 0) {
+                @if (!workshopScanEnabled()) {
+                    <app-empty-state
+                        size="sm"
+                        icon="package"
+                        messageKey="mods.workshop.scanDisabled"
+                        descriptionKey="mods.workshop.scanDisabledDesc"
+                    ></app-empty-state>
+                } @else if (workshopScanned && !workshopLoading() && workshop().length === 0) {
                     <p class="mt-3 text-sm text-base-content/50">
                         {{ t('mods.workshop.empty') }}
                     </p>
@@ -91,11 +98,23 @@
                                                 }}</span
                                             >
                                         }
-                                        @if (!item.hasMedia) {
+                                        @if (
+                                            !item.hasMedia && !item.archive
+                                        ) {
                                             <span
                                                 class="badge badge-xs badge-soft badge-warning"
                                                 >{{
                                                     t('mods.workshop.noMedia')
+                                                }}</span
+                                            >
+                                        }
+                                        @if (
+                                            item.archive && !item.hasMedia
+                                        ) {
+                                            <span
+                                                class="badge badge-xs badge-soft badge-success"
+                                                >{{
+                                                    t('mods.workshop.archiveItem')
                                                 }}</span
                                             >
                                         }
@@ -133,7 +152,8 @@
                                         class="btn btn-primary btn-xs"
                                         (click)="installWorkshopItem(item)"
                                         [disabled]="
-                                            workshopLoading() || !item.hasMedia
+                                            workshopLoading() ||
+                                            (!item.hasMedia && !item.archive)
                                         "
                                     >
                                         <i-lucide

@@ -57,6 +57,9 @@ pub struct WorkshopModView {
     pub updated_at: Option<u64>,
     pub kind: String,
     pub has_media: bool,
+    /// Root-level RWRMI archive when the item ships one (`config.json` +
+    /// `media/` zip produced by `bundle_mod`).
+    pub archive: Option<String>,
 }
 
 /// Get output file name from config
@@ -516,8 +519,17 @@ pub fn rwrmi_scan_workshop(
         }
         let media_dir = item.path.join("media");
         let has_media = media_dir.is_dir();
+        let archive = item
+            .archive
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned());
 
+        // A pure REXT item without `media/` is served by the REXT page.
         if item.kind_hint == crate::steam_library::WorkshopItemKind::Rext && !has_media {
+            continue;
+        }
+        // Nothing installable and nothing to show: drop the row entirely.
+        if !has_media && archive.is_none() {
             continue;
         }
 
@@ -525,11 +537,15 @@ pub fn rwrmi_scan_workshop(
         // notes and loose files next to them are not offered (see
         // `steam_library::rwr_package_names`).
         let packages = crate::steam_library::rwr_package_names(&media_dir);
-        let package_count = packages.len();
+        let mut package_count = packages.len();
         let title = packages
             .into_iter()
             .next()
             .unwrap_or_else(|| item.item_id.clone());
+        // A zip-only item is a single package; keep the badge honest.
+        if package_count == 0 && archive.is_some() {
+            package_count = 1;
+        }
 
         let kind = match item.kind_hint {
             crate::steam_library::WorkshopItemKind::Rext => "rext",
@@ -547,6 +563,7 @@ pub fn rwrmi_scan_workshop(
             updated_at: updated_times.get(&item.item_id).copied(),
             kind: kind.to_string(),
             has_media,
+            archive,
         });
     }
 
@@ -614,6 +631,18 @@ pub fn rwrmi_install_workshop_item(
     }
     if !target_path.trim().is_empty() && !Path::new(&target_path).is_dir() {
         return Err("rwrmi.target_missing".to_string());
+    }
+
+    // A zip-only item installs through the same extractor the manual
+    // "install from file" flow uses, so `config.json` and the `media/` tree
+    // land exactly as a hand-picked package would.
+    if let Some(archive) = crate::steam_library::root_rwr_archive_pub(item_dir) {
+        let archive = archive.to_string_lossy().into_owned();
+        extract_zip(&archive, &target_path, None).map_err(|error| error.to_string())?;
+        return Ok(Path::new(&target_path)
+            .join("media")
+            .to_string_lossy()
+            .into_owned());
     }
 
     let files = collect_media_files(item_dir)?;

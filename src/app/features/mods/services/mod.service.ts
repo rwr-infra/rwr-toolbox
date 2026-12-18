@@ -379,6 +379,14 @@ export class ModService {
         if (!gamePath) {
             return throwError(() => 'rwrmi.no_game_dir');
         }
+        // The switch keeps the Workshop off the filesystem entirely: no scan,
+        // no rows, no startup cost (settings `workshopScanEnabled`).
+        if (!this.settingsService.getWorkshopScanEnabled()) {
+            this.workshopState.set([]);
+            this.workshopErrorState.set(null);
+            this.workshopLoadingState.set(false);
+            return of([]);
+        }
         this.workshopLoadingState.set(true);
         this.workshopErrorState.set(null);
         return from(

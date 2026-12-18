@@ -169,6 +169,18 @@ export class RextService {
      * initial scan.
      */
     scan(): Observable<RextScanView | null> {
+        // Workshop scanning switched off: keep the derived package list empty
+        // without touching the filesystem. Installed plugins and the core are
+        // unaffected — this only gates `workshop/content` reads.
+        if (!this.settingsService.getWorkshopScanEnabled()) {
+            this.scanState.set(
+                this.scanState()
+                    ? { ...this.scanState()!, available: [], incompatible: [] }
+                    : null,
+            );
+            return of(this.scanState());
+        }
+
         if (this.loadingState()) {
             // Queue behind the in-flight scan: the subscription still emits
             // (nothing for the caller to await) but when the running scan

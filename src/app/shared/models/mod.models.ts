@@ -127,4 +127,10 @@ export interface WorkshopModView {
     updatedAt: number | null;
     kind: 'rext' | 'rwrmi' | 'other';
     hasMedia: boolean;
+    /**
+     * Root-level RWRMI archive when the item ships one instead of (or next
+     * to) a `media/` tree. Such an item installs through the same zip
+     * extractor as a hand-picked package.
+     */
+    archive: string | null;
 }

@@ -59,6 +59,15 @@ export interface AppSettings {
      */
     disabledWorkshopItems: string[];
 
+    /**
+     * Whether the Workshop scan runs at all.
+     *
+     * Off means neither the RWRMI list nor the REXT available packages are
+     * scanned: nothing is read from `workshop/content`, so startup stays fast
+     * and no stray rows appear. Installed plugins keep working either way.
+     */
+    workshopScanEnabled: boolean;
+
     /** Transaction backup directories kept by the REXT manager. */
     rextBackupLimit: number;
 
