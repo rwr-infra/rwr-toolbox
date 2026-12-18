@@ -70,6 +70,13 @@
                     </p>
                     @if (errorHeadline(err); as headlineKey) {
                         <p class="mt-1 text-sm">{{ t(headlineKey) }}</p>
+                        @if (dependencyContext(err); as context) {
+                            <p
+                                class="mt-0.5 text-sm text-error-content/70"
+                            >
+                                {{ context }}
+                            </p>
+                        }
                     }
                     <p
                         class="mt-1 font-mono text-xs break-all text-error-content/70"

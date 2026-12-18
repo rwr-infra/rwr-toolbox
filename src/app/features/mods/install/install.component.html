@@ -98,26 +98,6 @@
                                                 }}</span
                                             >
                                         }
-                                        @if (
-                                            !item.hasMedia && !item.archive
-                                        ) {
-                                            <span
-                                                class="badge badge-xs badge-soft badge-warning"
-                                                >{{
-                                                    t('mods.workshop.noMedia')
-                                                }}</span
-                                            >
-                                        }
-                                        @if (
-                                            item.archive && !item.hasMedia
-                                        ) {
-                                            <span
-                                                class="badge badge-xs badge-soft badge-success"
-                                                >{{
-                                                    t('mods.workshop.archiveItem')
-                                                }}</span
-                                            >
-                                        }
                                     </div>
                                     <p class="mt-1 text-xs text-base-content/70">
                                         {{ t('mods.workshop.meta', {
@@ -151,10 +131,7 @@
                                     <button
                                         class="btn btn-primary btn-xs"
                                         (click)="installWorkshopItem(item)"
-                                        [disabled]="
-                                            workshopLoading() ||
-                                            (!item.hasMedia && !item.archive)
-                                        "
+                                        [disabled]="workshopLoading()"
                                     >
                                         <i-lucide
                                             name="download"

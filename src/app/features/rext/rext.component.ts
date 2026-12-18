@@ -542,6 +542,49 @@ export class RextComponent implements OnInit {
         });
     }
 
+    /**
+     * The concrete plugin/dependency names behind a dependency error.
+     *
+     * The i18n headline states the situation in the player's language; this
+     * adds which plugin and which dependency, which the generic sentence
+     * cannot express. Empty when the backend sent no names.
+     */
+    protected dependencyContext(error: RextError | null): string | null {
+        const details = error?.details;
+        if (!details) {
+            return null;
+        }
+        const text = (key: string): string | null => {
+            const value = details[key];
+            return typeof value === 'string' && value !== '' ? value : null;
+        };
+        const plugin = text('plugin');
+        const dependency = text('dependency');
+        const required = text('required');
+        const installed = text('installed');
+        const dependent = text('dependent');
+
+        if (plugin && dependency) {
+            if (required && installed) {
+                return this.translocoService.translate(
+                    'rext.errors.detail_version',
+                    { plugin, dependency, required, installed },
+                );
+            }
+            return this.translocoService.translate(
+                'rext.errors.detail_pair',
+                { plugin, dependency },
+            );
+        }
+        if (dependent && plugin && required) {
+            return this.translocoService.translate(
+                'rext.errors.detail_dependent',
+                { dependent, plugin, required },
+            );
+        }
+        return null;
+    }
+
     /** String entries of `details.dependents`, when the backend supplied them. */
     protected dependentNames(error: RextError | null): string[] {
         const dependents = error?.details?.['dependents'];

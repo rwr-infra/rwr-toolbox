@@ -285,12 +285,11 @@ fn root_rwr_archive(item_dir: &Path) -> Option<PathBuf> {
 /// A `media/` directory alone is not enough: Workshop items routinely carry
 /// screenshots, spreadsheets or a stray folder next to it, and RWR only loads
 /// a package once `media/packages/<name>/package_config.xml` exists. The item
-/// is `Rwrmi` only when at least one package has that marker.
+/// is `Rwrmi` only when a root-level zip carries `config.json`.
 fn classify_workshop_item(item_dir: &Path) -> WorkshopItemKind {
     let Ok(entries) = fs::read_dir(item_dir) else {
         return WorkshopItemKind::Other;
     };
-    let mut media_dir = None;
     for entry in entries.flatten() {
         let Ok(file_type) = entry.file_type() else {
             continue;
@@ -314,19 +313,14 @@ fn classify_workshop_item(item_dir: &Path) -> WorkshopItemKind {
             {
                 return WorkshopItemKind::Rwrmi;
             }
-        } else if file_type.is_dir()
-            && entry
-                .file_name()
-                .to_string_lossy()
-                .eq_ignore_ascii_case("media")
-        {
-            media_dir = Some(entry.path());
         }
     }
-    match media_dir {
-        Some(media) if has_rwr_package(&media) => WorkshopItemKind::Rwrmi,
-        _ => WorkshopItemKind::Other,
-    }
+    // An RWRMI item is installable only when it ships a package archive in the
+    // format this toolbox produces (`config.json` + `media/`). A bare
+    // `media/packages` tree is not enough: those items are the authors' unpacked
+    // working copies, and listing them made the page show dozens of rows that
+    // could not be installed as a unit.
+    WorkshopItemKind::Other
 }
 
 /// True when a root-level `*.zip` is an RWRMI mod package.
@@ -353,18 +347,6 @@ fn zip_is_rwr_package(path: &Path) -> bool {
                     .eq_ignore_ascii_case("config.json")
             })
             .unwrap_or(false)
-    })
-}
-
-/// True when `media/packages` holds at least one `<name>/package_config.xml`,
-/// the marker RWR itself requires before it loads a package.
-fn has_rwr_package(media_dir: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(media_dir.join("packages")) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
-        entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
-            && entry.path().join("package_config.xml").is_file()
     })
 }
 
@@ -647,13 +629,15 @@ mod tests {
         let content = workshop_content_dir(&root, RWR_APP_ID);
         let rext = content.join("1003");
         let rwrmi = content.join("1001");
-        let other = content.join("1002");
+        let unpacked = content.join("1002");
+        let other = content.join("1004");
         fs::create_dir_all(&rext).unwrap();
-        fs::create_dir_all(rwrmi.join("media").join("packages").join("Mod")).unwrap();
-        fs::create_dir_all(&other).unwrap();
-        fs::write(rext.join("Mod.REXTPKG"), b"x").unwrap();
+        fs::create_dir_all(&rwrmi).unwrap();
+        // An unpacked `media/packages` tree is somebody's working copy, not an
+        // installable item: it stays `Other` (TASK decision).
+        fs::create_dir_all(unpacked.join("media").join("packages").join("Mod")).unwrap();
         fs::write(
-            rwrmi
+            unpacked
                 .join("media")
                 .join("packages")
                 .join("Mod")
@@ -661,17 +645,56 @@ mod tests {
             b"x",
         )
         .unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(rext.join("Mod.REXTPKG"), b"x").unwrap();
         fs::write(other.join("screenshot.jpg"), b"x").unwrap();
+        // A zip without `config.json` is content, not a package.
+        write_plain_zip(&other.join("fonts.zip"), "media/fonts/x.ttf");
+        write_rwr_zip(&rwrmi.join("Mod-1.0.0.zip"));
 
         let items = scan_workshop_items(std::slice::from_ref(&root), RWR_APP_ID);
         let ids: Vec<&str> = items.iter().map(|i| i.item_id.as_str()).collect();
-        assert_eq!(ids, vec!["1001", "1002", "1003"]);
+        assert_eq!(ids, vec!["1001", "1002", "1003", "1004"]);
         let by_id = |id: &str| items.iter().find(|i| i.item_id == id).unwrap().kind_hint;
-        assert_eq!(by_id("1001"), WorkshopItemKind::Rwrmi);
-        assert_eq!(by_id("1002"), WorkshopItemKind::Other);
+        assert_eq!(
+            by_id("1001"),
+            WorkshopItemKind::Rwrmi,
+            "archive in the item root"
+        );
+        assert_eq!(
+            by_id("1002"),
+            WorkshopItemKind::Other,
+            "unpacked tree is not installable"
+        );
         assert_eq!(by_id("1003"), WorkshopItemKind::Rext);
+        assert_eq!(by_id("1004"), WorkshopItemKind::Other);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Writes a zip holding `<entry>` so classification can inspect it.
+    fn write_plain_zip(path: &Path, entry: &str) {
+        let file = fs::File::create(path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        writer
+            .start_file(entry, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut writer, b"x").unwrap();
+        writer.finish().unwrap();
+    }
+
+    /// Writes an RWRMI package archive (`config.json` + `media/`).
+    fn write_rwr_zip(path: &Path) {
+        let file = fs::File::create(path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("config.json", options).unwrap();
+        std::io::Write::write_all(&mut writer, b"{}").unwrap();
+        writer
+            .start_file("media/packages/Mod/package_config.xml", options)
+            .unwrap();
+        std::io::Write::write_all(&mut writer, b"x").unwrap();
+        writer.finish().unwrap();
     }
 
     #[test]
@@ -803,19 +826,22 @@ mod tests {
     fn duplicate_items_across_libraries_keep_the_copy_with_content() {
         let first = temp_root("lib-a");
         let second = temp_root("lib-b");
-        // An empty stale copy in the first library...
+        // A stale copy left behind by a library move: an unpacked tree only...
         let stale = workshop_content_dir(&first, RWR_APP_ID).join("99");
         fs::create_dir_all(stale.join("media").join("packages").join("Empty")).unwrap();
-        // ...and the complete copy in the second.
+        // ...and the installable copy, which ships the package archive.
         let complete = workshop_content_dir(&second, RWR_APP_ID).join("99");
-        let package = complete.join("media").join("packages").join("Real");
-        fs::create_dir_all(&package).unwrap();
-        fs::write(package.join("package_config.xml"), b"<package/>").unwrap();
+        fs::create_dir_all(&complete).unwrap();
+        write_rwr_zip(&complete.join("Real-1.0.0.zip"));
 
         let items = scan_workshop_items(&[first.clone(), second.clone()], RWR_APP_ID);
         assert_eq!(items.len(), 1, "one row per item id");
         assert_eq!(items[0].path, complete);
         assert_eq!(items[0].kind_hint, WorkshopItemKind::Rwrmi);
+        assert_eq!(
+            items[0].archive.as_deref(),
+            Some(complete.join("Real-1.0.0.zip").as_path())
+        );
 
         let _ = fs::remove_dir_all(&first);
         let _ = fs::remove_dir_all(&second);

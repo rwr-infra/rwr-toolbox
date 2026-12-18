@@ -114,8 +114,9 @@ export interface ModArchiveEntry {
 /**
  * A subscribed Steam Workshop item shown on the RWRMI install page.
  *
- * Mirrors `rwrmi::WorkshopModView`. `media` is the only folder the installer
- * copies (TASK D6); `hasMedia` is false when the item holds no mod payload.
+ * Mirrors `rwrmi::WorkshopModView`. Only items that ship an installable
+ * archive are listed: the installer extracts that zip, so an unpacked
+ * `media/` tree alone never appears here.
  */
 export interface WorkshopModView {
     itemId: string;
@@ -126,11 +127,10 @@ export interface WorkshopModView {
     modifiedMs: number;
     updatedAt: number | null;
     kind: 'rext' | 'rwrmi' | 'other';
-    hasMedia: boolean;
     /**
-     * Root-level RWRMI archive when the item ships one instead of (or next
-     * to) a `media/` tree. Such an item installs through the same zip
-     * extractor as a hand-picked package.
+     * The item's installable archive (`config.json` + `media/` zip produced by
+     * this toolbox's bundler). Always present: an item without one is not
+     * listed at all.
      */
-    archive: string | null;
+    archive: string;
 }

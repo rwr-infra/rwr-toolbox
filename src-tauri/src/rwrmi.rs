@@ -56,10 +56,9 @@ pub struct WorkshopModView {
     pub modified_ms: u64,
     pub updated_at: Option<u64>,
     pub kind: String,
-    pub has_media: bool,
-    /// Root-level RWRMI archive when the item ships one (`config.json` +
-    /// `media/` zip produced by `bundle_mod`).
-    pub archive: Option<String>,
+    /// The item's installable archive (`config.json` + `media/` zip produced
+    /// by `bundle_mod`). Always present in the list.
+    pub archive: String,
 }
 
 /// Get output file name from config
@@ -517,52 +516,30 @@ pub fn rwrmi_scan_workshop(
         if disabled.iter().any(|id| id == &item.item_id) {
             continue;
         }
-        let media_dir = item.path.join("media");
-        let has_media = media_dir.is_dir();
-        let archive = item
+        // RWRMI lists only items that ship one installable archive in this
+        // toolbox's format; a bare `media/` tree is somebody's working copy and
+        // stays out of the installer entirely.
+        let Some(archive) = item
             .archive
             .as_ref()
-            .map(|path| path.to_string_lossy().into_owned());
-
-        // A pure REXT item without `media/` is served by the REXT page.
-        if item.kind_hint == crate::steam_library::WorkshopItemKind::Rext && !has_media {
+            .map(|path| path.to_string_lossy().into_owned())
+        else {
             continue;
-        }
-        // Nothing installable and nothing to show: drop the row entirely.
-        if !has_media && archive.is_none() {
-            continue;
-        }
-
-        // Only directories carrying `package_config.xml` are packages; stray
-        // notes and loose files next to them are not offered (see
-        // `steam_library::rwr_package_names`).
-        let packages = crate::steam_library::rwr_package_names(&media_dir);
-        let mut package_count = packages.len();
-        let title = packages
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| item.item_id.clone());
-        // A zip-only item is a single package; keep the badge honest.
-        if package_count == 0 && archive.is_some() {
-            package_count = 1;
-        }
-
-        let kind = match item.kind_hint {
-            crate::steam_library::WorkshopItemKind::Rext => "rext",
-            crate::steam_library::WorkshopItemKind::Rwrmi => "rwrmi",
-            crate::steam_library::WorkshopItemKind::Other => "other",
         };
+        let title = Path::new(&archive)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| item.item_id.clone());
 
         views.push(WorkshopModView {
             item_id: item.item_id.clone(),
             path: item.path.to_string_lossy().into_owned(),
             title,
-            package_count,
+            package_count: 1,
             size_bytes: item.size_bytes,
             modified_ms: item.modified_ms,
             updated_at: updated_times.get(&item.item_id).copied(),
-            kind: kind.to_string(),
-            has_media,
+            kind: "rwrmi".to_string(),
             archive,
         });
     }
@@ -570,100 +547,26 @@ pub fn rwrmi_scan_workshop(
     Ok(views)
 }
 
-/// Every regular file of every installable package, as a path relative to the
-/// game directory (`media/packages/x/foo.rwmod`).
-///
-/// Only directories under `media/packages` that carry `package_config.xml` are
-/// real RWR packages (`steam_library::rwr_package_names`); everything else an
-/// item may carry — screenshots, spreadsheets, a stray `FOV` folder — stays
-/// where it is. Symlinks are skipped and any entry whose relative path is not
-/// a plain sequence of names is rejected, so a crafted item cannot escape the
-/// target directory.
-fn collect_media_files(item_dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let media = item_dir.join("media");
-    if !media.is_dir() {
-        return Err("rwrmi.no_media".to_string());
-    }
-    let packages = crate::steam_library::rwr_package_names(&media);
-    if packages.is_empty() {
-        return Err("rwrmi.no_package".to_string());
-    }
-
-    let mut files: Vec<PathBuf> = Vec::new();
-    for package in packages {
-        let package_dir = media.join("packages").join(&package);
-        for entry in WalkDir::new(&package_dir).follow_links(false) {
-            let entry = entry.map_err(|error| error.to_string())?;
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            let relative = entry
-                .path()
-                .strip_prefix(item_dir)
-                .map_err(|error| error.to_string())?;
-            let mut safe = PathBuf::new();
-            for component in relative.components() {
-                match component {
-                    std::path::Component::Normal(name) => safe.push(name),
-                    _ => return Err("rwrmi.unsafe_path".to_string()),
-                }
-            }
-            files.push(safe);
-        }
-    }
-    files.sort();
-    Ok(files)
-}
-
-/// Tauri command: copy a Workshop item's `media/` into the game directory.
-///
-/// Files that already exist are backed up first through the same cache zip the
-/// zip installer uses, so a Workshop install is as reversible as a packaged
-/// one.
 #[tauri::command]
 pub fn rwrmi_install_workshop_item(
-    item_path: String,
+    item_dir: String,
     target_path: String,
 ) -> Result<String, String> {
-    let item_dir = Path::new(&item_path);
-    if !item_dir.is_dir() {
-        return Err("rwrmi.no_media".to_string());
+    let item_path = Path::new(&item_dir);
+    if !item_path.is_dir() {
+        return Err("rwrmi.item_missing".to_string());
     }
-    if !target_path.trim().is_empty() && !Path::new(&target_path).is_dir() {
+    if !Path::new(&target_path).is_dir() {
         return Err("rwrmi.target_missing".to_string());
     }
 
-    // A zip-only item installs through the same extractor the manual
-    // "install from file" flow uses, so `config.json` and the `media/` tree
-    // land exactly as a hand-picked package would.
-    if let Some(archive) = crate::steam_library::root_rwr_archive_pub(item_dir) {
-        let archive = archive.to_string_lossy().into_owned();
-        extract_zip(&archive, &target_path, None).map_err(|error| error.to_string())?;
-        return Ok(Path::new(&target_path)
-            .join("media")
-            .to_string_lossy()
-            .into_owned());
-    }
-
-    let files = collect_media_files(item_dir)?;
-
-    let existing: Vec<String> = files
-        .iter()
-        .filter(|relative| Path::new(&target_path).join(relative).is_file())
-        .map(|relative| relative.to_string_lossy().replace('\\', "/"))
-        .collect();
-    if !existing.is_empty() {
-        backup(&item_path, existing, &target_path).map_err(|error| error.to_string())?;
-    }
-
-    for relative in &files {
-        let destination = Path::new(&target_path).join(relative);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        fs::copy(item_dir.join(relative), &destination).map_err(|error| error.to_string())?;
-    }
-
+    // The item must ship one installable archive; an unpacked `media/` tree is
+    // not an installer source any more (see `scan_workshop_items`).
+    let Some(archive) = crate::steam_library::root_rwr_archive_pub(item_path) else {
+        return Err("rwrmi.no_archive".to_string());
+    };
+    let archive = archive.to_string_lossy().into_owned();
+    extract_zip(&archive, &target_path, None).map_err(|error| error.to_string())?;
     Ok(Path::new(&target_path)
         .join("media")
         .to_string_lossy()
@@ -817,48 +720,71 @@ mod tests {
         dir
     }
 
+    /// Writes an RWRMI package archive the way `bundle_mod` produces one:
+    /// `config.json` at the archive root plus a `media/` tree.
+    fn write_archive(path: &Path) {
+        let file = fs::File::create(path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("config.json", options).unwrap();
+        std::io::Write::write_all(&mut writer, b"{\"name\":\"Alpha\"}").unwrap();
+        writer
+            .start_file("media/packages/Alpha/package_config.xml", options)
+            .unwrap();
+        std::io::Write::write_all(&mut writer, b"<package/>").unwrap();
+        writer
+            .start_file("media/packages/Alpha/a.rwmod", options)
+            .unwrap();
+        std::io::Write::write_all(&mut writer, b"mod").unwrap();
+        writer.finish().unwrap();
+    }
+
+    fn workshop_item(lib: &Path, id: &str) -> PathBuf {
+        lib.join("steamapps")
+            .join("workshop")
+            .join("content")
+            .join(crate::steam_library::RWR_APP_ID)
+            .join(id)
+    }
+
     #[test]
-    fn workshop_scan_lists_rwrmi_items() {
+    fn workshop_scan_lists_only_items_with_an_archive() {
         let root = temp_root("scan");
         let lib = root.join("lib");
         let game = lib.join("steamapps").join("common").join("Game");
         fs::create_dir_all(&game).unwrap();
-        let item = lib
-            .join("steamapps")
-            .join("workshop")
-            .join("content")
-            .join(crate::steam_library::RWR_APP_ID)
-            .join("1001");
-        let package = item.join("media").join("packages").join("Alpha");
+
+        // 1001 ships the archive; 1002 only carries an unpacked `media/` tree.
+        let zipped = workshop_item(&lib, "1001");
+        fs::create_dir_all(&zipped).unwrap();
+        write_archive(&zipped.join("Alpha-1.0.0.zip"));
+        let unpacked = workshop_item(&lib, "1002");
+        let package = unpacked.join("media").join("packages").join("Beta");
         fs::create_dir_all(&package).unwrap();
         fs::write(package.join("package_config.xml"), b"<package/>").unwrap();
 
         let views = rwrmi_scan_workshop(game.to_string_lossy().into_owned(), None).unwrap();
-        let row = views
-            .iter()
-            .find(|view| view.item_id == "1001")
-            .expect("workshop item 1001 should be listed");
+
+        assert_eq!(views.len(), 1, "only the archived item is installable");
+        let row = &views[0];
+        assert_eq!(row.item_id, "1001");
         assert_eq!(row.kind, "rwrmi");
         assert_eq!(row.package_count, 1);
-        assert_eq!(row.title, "Alpha");
-        assert!(row.has_media);
-        assert_eq!(row.path, item.to_string_lossy());
+        assert_eq!(row.title, "Alpha-1.0.0");
+        assert_eq!(row.path, zipped.to_string_lossy());
+        assert_eq!(Path::new(&row.archive), zipped.join("Alpha-1.0.0.zip"));
 
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn workshop_install_copies_media_only() {
+    fn workshop_install_extracts_the_archive() {
         let root = temp_root("install");
         let item = root.join("item").join("1001");
-        let package = item.join("media").join("packages").join("Alpha");
-        fs::create_dir_all(&package).unwrap();
-        fs::write(package.join("package_config.xml"), b"<package/>").unwrap();
-        fs::write(package.join("a.rwmod"), b"mod").unwrap();
+        fs::create_dir_all(&item).unwrap();
+        write_archive(&item.join("Alpha-1.0.0.zip"));
+        // Files beside the archive must not be copied.
         fs::write(item.join("screenshot.jpg"), b"png").unwrap();
-        // A sibling folder that is not a package must not be copied.
-        fs::create_dir_all(item.join("media").join("notes")).unwrap();
-        fs::write(item.join("media").join("notes").join("n.txt"), b"n").unwrap();
         let target = root.join("game");
         fs::create_dir_all(&target).unwrap();
 
@@ -869,32 +795,26 @@ mod tests {
         .unwrap();
 
         assert_eq!(media, target.join("media").to_string_lossy());
+        // `config.json` is bundle metadata and never lands in the game dir.
+        assert!(!target.join("config.json").exists());
         assert!(target
             .join("media")
             .join("packages")
             .join("Alpha")
             .join("a.rwmod")
             .is_file());
-        // Only real packages are copied: no item-root files and no loose
-        // folders that sit next to `media/packages`.
         assert!(!target.join("screenshot.jpg").exists());
-        assert!(!target.join("media").join("notes").exists());
-        assert!(target
-            .join("media")
-            .join("packages")
-            .join("Alpha")
-            .join("package_config.xml")
-            .is_file());
 
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn workshop_install_rejects_media_without_package() {
-        let root = temp_root("no-package");
+    fn workshop_install_rejects_item_without_archive() {
+        let root = temp_root("no-archive");
         let item = root.join("item");
-        fs::create_dir_all(item.join("media").join("notes")).unwrap();
-        fs::write(item.join("media").join("notes").join("n.txt"), b"n").unwrap();
+        let package = item.join("media").join("packages").join("Alpha");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("package_config.xml"), b"<package/>").unwrap();
         let target = root.join("game");
         fs::create_dir_all(&target).unwrap();
 
@@ -902,17 +822,28 @@ mod tests {
             item.to_string_lossy().into_owned(),
             target.to_string_lossy().into_owned(),
         );
-        assert_eq!(result, Err("rwrmi.no_package".to_string()));
+        assert_eq!(result, Err("rwrmi.no_archive".to_string()));
         assert!(!target.join("media").exists());
 
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn workshop_install_rejects_item_without_media() {
-        let root = temp_root("no-media");
+    fn workshop_install_rejects_a_zip_without_config() {
+        let root = temp_root("bad-zip");
         let item = root.join("item");
         fs::create_dir_all(&item).unwrap();
+        // A plain zip (fonts, item bundle) is not an RWRMI package.
+        let file = fs::File::create(item.join("fonts.zip")).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        writer
+            .start_file(
+                "media/fonts/x.ttf",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+        std::io::Write::write_all(&mut writer, b"ttf").unwrap();
+        writer.finish().unwrap();
         let target = root.join("game");
         fs::create_dir_all(&target).unwrap();
 
@@ -920,7 +851,7 @@ mod tests {
             item.to_string_lossy().into_owned(),
             target.to_string_lossy().into_owned(),
         );
-        assert_eq!(result, Err("rwrmi.no_media".to_string()));
+        assert_eq!(result, Err("rwrmi.no_archive".to_string()));
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -929,8 +860,8 @@ mod tests {
     fn workshop_install_rejects_missing_target() {
         let root = temp_root("no-target");
         let item = root.join("item");
-        fs::create_dir_all(item.join("media")).unwrap();
-        fs::write(item.join("media").join("x.dat"), b"x").unwrap();
+        fs::create_dir_all(&item).unwrap();
+        write_archive(&item.join("Alpha-1.0.0.zip"));
 
         let result = rwrmi_install_workshop_item(
             item.to_string_lossy().into_owned(),
