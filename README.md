@@ -7,6 +7,18 @@ A high-performance desktop utility designed for **Running With Rifles** players 
 
 ![rwr-toolbox-intro](/assets/intro_en.png)
 
+## Download (for players)
+
+**You do not need to build anything to use RWR Toolbox.** Grab the installer for your platform from the [**latest release**](https://github.com/rwr-infra/rwr-toolbox/releases/latest):
+
+| Platform | File |
+| --- | --- |
+| Windows | `rwr-toolbox_<version>_x64-setup.exe` (installer) — or `rwr-toolbox_windows_x64.exe` if you prefer no install |
+| Linux | `rwr-toolbox_<version>_amd64.AppImage` (no install), or the `.deb` / `.rpm` package |
+| macOS | `rwr-toolbox_<version>_universal.dmg` (universal — Apple Silicon and Intel) |
+
+Every release page lists the assets and the changes in that version. The steps below are only needed if you want to modify the source or build it yourself.
+
 ## Disclaimer
 
 **RWR Toolbox** is a community-driven project and is **not** affiliated with, authorized, maintained, sponsored, or endorsed by **Osumia Games**.
@@ -19,6 +31,8 @@ All **Running With Rifles** related content, assets, and trademarks—including 
 - **Server Browser**: Real-time server listing with favorite tracking and low-latency pinging.
 - **Player Statistics**: Track and search player rankings across multiple game databases.
 - **Mod Management**: Streamlined installation and bundling of local mods with backup support.
+- **REXT Plugins**: Install, enable, disable, update and uninstall RExtCore and its sub-plugins, with dependency-aware ordering, backups and per-package previews.
+- **Steam Workshop**: Subscribed RWR Workshop items are detected across every Steam library — install a mod or a REXT package straight from the list, or turn the scan off entirely.
 - **Hotkey Manager**: Read, create, and share custom keyboard profiles for the game.
 - **Modern UX**: Fully responsive UI (800x600 compliant) with dark mode, search highlighting, and i18n support.
 
@@ -30,7 +44,9 @@ All **Running With Rifles** related content, assets, and trademarks—including 
 - **State Management**: Angular Signals.
 - **Internationalization**: Transloco.
 
-## Getting Started
+## Building from source (for developers)
+
+These instructions are for contributors. If you just want to use the app, see [Download](#download-for-players) above.
 
 ### Prerequisites
 
