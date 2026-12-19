@@ -169,18 +169,6 @@ export class RextService {
      * initial scan.
      */
     scan(): Observable<RextScanView | null> {
-        // Workshop scanning switched off: keep the derived package list empty
-        // without touching the filesystem. Installed plugins and the core are
-        // unaffected — this only gates `workshop/content` reads.
-        if (!this.settingsService.getWorkshopScanEnabled()) {
-            this.scanState.set(
-                this.scanState()
-                    ? { ...this.scanState()!, available: [], incompatible: [] }
-                    : null,
-            );
-            return of(this.scanState());
-        }
-
         if (this.loadingState()) {
             // Queue behind the in-flight scan: the subscription still emits
             // (nothing for the caller to await) but when the running scan
@@ -209,9 +197,22 @@ export class RextService {
                 workshopDirs: this.getWorkshopDirs(),
                 disabledItems:
                     this.settingsService.getDisabledWorkshopItems(),
+                // `false` runs an installed-only scan on the backend: the
+                // core and installed plugins are still refreshed while the
+                // Workshop filesystem stays untouched.
+                scanWorkshop: this.settingsService.getWorkshopScanEnabled(),
             }),
         ).pipe(
             tap((view) => {
+                // A scan started while Workshop scanning was enabled can
+                // finish after the switch was turned off (the page was
+                // revisited or Settings toggled). Never restore packages in
+                // that case: the current setting wins at commit time.
+                const workshopEnabled =
+                    this.settingsService.getWorkshopScanEnabled();
+                const committed: RextScanView = workshopEnabled
+                    ? view
+                    : { ...view, available: [], incompatible: [] };
                 // A scan may describe rebuilt packages at the same paths.
                 this.previewGeneration += 1;
                 // Invalidate only entries whose file changed on disk: the
@@ -220,7 +221,7 @@ export class RextService {
                 // unrelated mutation) leaves every thumbnail cached instead
                 // of paying one full package validation per row.
                 const seen = new Map<string, number>();
-                for (const pkg of view.available) {
+                for (const pkg of committed.available) {
                     seen.set(pkg.path, pkg.modifiedMs);
                 }
                 for (const [path, mtime] of this.previewMtimes) {
@@ -235,7 +236,7 @@ export class RextService {
                 for (const [path, mtime] of seen) {
                     this.previewMtimes.set(path, mtime);
                 }
-                this.scanState.set(view);
+                this.scanState.set(committed);
             }),
             catchError((error: unknown) => {
                 this.scanState.set(null);

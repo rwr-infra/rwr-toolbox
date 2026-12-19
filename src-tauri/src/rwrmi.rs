@@ -275,7 +275,12 @@ fn extract_zip(
             }
         }
 
-        let outpath = Path::new(target_path).join(&file_name);
+        // Reject entries that escape the target directory: `enclosed_name`
+        // returns `None` for absolute paths and `..` traversal (zip slip).
+        let Some(enclosed) = file.enclosed_name() else {
+            continue;
+        };
+        let outpath = Path::new(target_path).join(&enclosed);
 
         if let Some(p) = outpath.parent() {
             if !p.exists() {
@@ -578,6 +583,10 @@ fn extractable_paths(path: &str) -> AnyhowResult<Vec<String>> {
         if file_name == README_FILE || file_name == CONFIG_FILE || file_name == CHANGELOG_FILE {
             continue;
         }
+        // Never hand a path that escapes `target_path` to the backup step.
+        if entry.enclosed_name().is_none() {
+            continue;
+        }
         out.push(name);
     }
     Ok(out)
@@ -871,6 +880,46 @@ mod tests {
             .join("a.rwmod")
             .is_file());
         assert!(!target.join("screenshot.jpg").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workshop_install_skips_archives_entries_that_escape_the_target() {
+        let root = temp_root("zip-slip");
+        let item = root.join("item");
+        fs::create_dir_all(&item).unwrap();
+        let archive = item.join("Alpha-1.0.0.zip");
+        let file = fs::File::create(&archive).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("config.json", options).unwrap();
+        std::io::Write::write_all(&mut writer, b"{\"name\":\"Alpha\"}").unwrap();
+        writer.start_file("../escaped.txt", options).unwrap();
+        std::io::Write::write_all(&mut writer, b"pwned").unwrap();
+        writer
+            .start_file("media/packages/Alpha/a.rwmod", options)
+            .unwrap();
+        std::io::Write::write_all(&mut writer, b"mod").unwrap();
+        writer.finish().unwrap();
+        let target = root.join("game");
+        fs::create_dir_all(&target).unwrap();
+
+        let media = rwrmi_install_workshop_item(
+            item.to_string_lossy().into_owned(),
+            target.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+
+        assert_eq!(media, target.join("media").to_string_lossy());
+        // A `..` entry must not be extracted outside the target directory.
+        assert!(!root.join("escaped.txt").exists());
+        assert!(target
+            .join("media")
+            .join("packages")
+            .join("Alpha")
+            .join("a.rwmod")
+            .is_file());
 
         let _ = fs::remove_dir_all(&root);
     }

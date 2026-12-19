@@ -377,6 +377,7 @@ export class ModService {
     scanWorkshop(): Observable<WorkshopModView[]> {
         const gamePath = this.getGamePath();
         if (!gamePath) {
+            this.workshopState.set([]);
             return throwError(() => 'rwrmi.no_game_dir');
         }
         // The switch keeps the Workshop off the filesystem entirely: no scan,
@@ -398,6 +399,10 @@ export class ModService {
         ).pipe(
             tap((items) => this.workshopState.set(items)),
             catchError((error) => {
+                // A failed scan must not leave the previous game's rows
+                // beside the new error (e.g. `rwrmi.no_workshop` after
+                // switching to a standalone install).
+                this.workshopState.set([]);
                 this.workshopErrorState.set(String(error));
                 return of([] as WorkshopModView[]);
             }),
@@ -414,8 +419,9 @@ export class ModService {
         this.workshopLoadingState.set(true);
         this.workshopErrorState.set(null);
         return from(
+            // Tauri expects the camelCase form of the Rust `item_dir`.
             invoke<string>('rwrmi_install_workshop_item', {
-                itemPath: item.path,
+                itemDir: item.path,
                 targetPath,
             }),
         ).pipe(

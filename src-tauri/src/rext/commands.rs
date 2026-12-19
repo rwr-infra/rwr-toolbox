@@ -1749,12 +1749,31 @@ fn scan_view(report: &ScanReport) -> ScanView {
 /// Workshop configuration must not fail the installed view). An empty list
 /// falls back to the Steam `appmanifest` auto-derivation, which degrades to
 /// the no-workshop scan when no Steam layout is detected.
+#[cfg(test)]
 fn scan_rext(
     game_dir: &Path,
     workshop_dirs: &[PathBuf],
     disabled_items: &[String],
 ) -> Result<ScanView, SerializedError> {
+    scan_rext_with(game_dir, workshop_dirs, disabled_items, true)
+}
+
+/// [`scan_rext`] with an explicit workshop switch.
+///
+/// `scan_workshop == false` returns the installed view only (RExtCore and
+/// installed sub-plugins) and never reads a Workshop directory, while still
+/// requiring a configured game directory.
+fn scan_rext_with(
+    game_dir: &Path,
+    workshop_dirs: &[PathBuf],
+    disabled_items: &[String],
+    scan_workshop: bool,
+) -> Result<ScanView, SerializedError> {
     let game_dir = ensure_game_dir_configured(game_dir, "scanner.game_dir_missing")?;
+    if !scan_workshop {
+        let report = scan(&game_dir, None)?;
+        return Ok(scan_view(&report));
+    }
     let mut configured: Vec<PathBuf> = Vec::new();
     for dir in workshop_dirs {
         if dir.as_os_str().is_empty() {
@@ -1778,6 +1797,13 @@ fn scan_rext(
     }
     let (report, warnings) = scan_workshops_tolerant(&game_dir, &configured)?;
     let mut view = scan_view(&report);
+    // Manually configured scan directories have no Workshop item identity:
+    // recording an item id from the path would offer a Remove action whose
+    // disabled-item list is never consulted for configured sources, so every
+    // available row from a manual directory reports `workshopItemId: null`.
+    for package in &mut view.available {
+        package.workshop_item_id = None;
+    }
     view.warnings
         .extend(warnings.into_iter().map(SerializedError::from));
     Ok(view)
@@ -2158,6 +2184,7 @@ pub async fn rext_scan(
     game_dir: String,
     workshop_dirs: Option<Vec<String>>,
     disabled_items: Option<Vec<String>>,
+    scan_workshop: Option<bool>,
 ) -> Result<ScanView, SerializedError> {
     let workshop_dirs: Vec<PathBuf> = workshop_dirs
         .unwrap_or_default()
@@ -2165,8 +2192,14 @@ pub async fn rext_scan(
         .map(PathBuf::from)
         .collect();
     let disabled_items = disabled_items.unwrap_or_default();
+    let scan_shop = scan_workshop.unwrap_or(true);
     tauri::async_runtime::spawn_blocking(move || {
-        scan_rext(Path::new(&game_dir), &workshop_dirs, &disabled_items)
+        scan_rext_with(
+            Path::new(&game_dir),
+            &workshop_dirs,
+            &disabled_items,
+            scan_shop,
+        )
     })
     .await
     .map_err(|error| {
@@ -4109,6 +4142,7 @@ mod tests {
             .find(|package| package.name == "RExtCore")
             .expect("derived core package");
         assert_eq!(core_row.kind, "core");
+        assert_eq!(core_row.workshop_item_id.as_deref(), Some("111111"));
 
         // An unrecognised game layout degrades to the no-workshop scan.
         let (dir2, game2) = game_sandbox();
@@ -4116,6 +4150,54 @@ mod tests {
         let outside = scan_rext(&game2, &[], &[]).expect("scan without steam layout");
         assert!(outside.available.is_empty());
         let _ = dir2;
+    }
+
+    #[test]
+    fn rext_scan_manual_directory_reports_no_workshop_item_id() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        let item = dir
+            .path()
+            .join("steamapps")
+            .join("workshop")
+            .join("content")
+            .join("336640")
+            .join("123456");
+        fs::create_dir_all(&item).expect("item dir");
+        write_core_package(&item.join("RExtCore-2.0.0.rextpkg"));
+
+        let view = scan_rext(&game, std::slice::from_ref(&item), &[]).expect("scan");
+        let row = view
+            .available
+            .iter()
+            .find(|package| package.name == "RExtCore")
+            .expect("configured core package");
+        assert_eq!(
+            row.workshop_item_id, None,
+            "a manually configured scan directory has no Workshop item identity"
+        );
+    }
+
+    #[test]
+    fn rext_scan_with_workshop_disabled_reads_installed_state_only() {
+        let (dir, game) = game_sandbox();
+        install_core(&game);
+        install_fixture_plugin(&game, "Alpha", "1.0.0", &[]);
+        let workshop = dir.path().join("workshop");
+        fs::create_dir_all(&workshop).expect("workshop dir");
+        write_core_package(&workshop.join("RExtCore-2.0.0.rextpkg"));
+
+        let disabled = scan_rext_with(&game, std::slice::from_ref(&workshop), &[], false)
+            .expect("installed-only scan");
+        assert!(disabled.available.is_empty());
+        assert!(disabled.incompatible.is_empty());
+        assert!(disabled.core.is_some());
+        assert_eq!(disabled.plugins.len(), 1);
+        assert_eq!(disabled.plugins[0].name, "Alpha");
+
+        let enabled = scan_rext(&game, std::slice::from_ref(&workshop), &[])
+            .expect("scan with workshop enabled");
+        assert_eq!(enabled.available.len(), 1);
     }
 
     #[test]

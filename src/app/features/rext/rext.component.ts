@@ -264,7 +264,12 @@ export class RextComponent implements OnInit {
         }
         this.settingsService
             .setWorkshopItemEnabled(itemId, false)
-            .then(() => this.rextService.scan())
+            .then(() => {
+                // `scan()` sets the loading flag synchronously and only its
+                // subscription runs the state update and clears the flag, so
+                // the result must be subscribed (same as `refresh()`).
+                this.rextService.scan().subscribe();
+            })
             .catch(() => {});
     }
 
@@ -571,10 +576,27 @@ export class RextComponent implements OnInit {
                     { plugin, dependency, required, installed },
                 );
             }
-            return this.translocoService.translate(
-                'rext.errors.detail_pair',
-                { plugin, dependency },
-            );
+            switch (error?.code) {
+                case 'installer.dependency_missing':
+                    return this.translocoService.translate(
+                        'rext.errors.detail_pair',
+                        { plugin, dependency },
+                    );
+                case 'installer.dependency_unreadable':
+                    return this.translocoService.translate(
+                        'rext.errors.detail_unreadable',
+                        { plugin, dependency },
+                    );
+                case 'installer.dependency_not_enabled':
+                    return this.translocoService.translate(
+                        'rext.errors.detail_not_enabled',
+                        { plugin, dependency },
+                    );
+                default:
+                    // Unknown code: the headline already explains the
+                    // situation; do not claim the dependency is missing.
+                    return null;
+            }
         }
         if (dependent && plugin && required) {
             return this.translocoService.translate(

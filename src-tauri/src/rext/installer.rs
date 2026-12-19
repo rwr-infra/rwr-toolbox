@@ -1630,26 +1630,37 @@ pub fn install_and_enable_subplugin(
 /// `manifest` in dependency-first order, ending with the target.
 ///
 /// The whole reachable graph is walked for cycle detection even when a node is
-/// already enabled; only disabled nodes are added to the enable plan. Missing
-/// or broken dependencies are skipped here and surface as structured errors
-/// from [`check_dependencies_installed`] during prevalidation.
+/// already enabled; only disabled nodes are added to the enable plan, but
+/// every reachable node (including already-enabled intermediates) is returned
+/// in the validation list so constraints on enabled nodes are checked too.
+/// Missing or broken dependencies are skipped here and surface as structured
+/// errors from [`check_dependencies_installed`] during prevalidation.
 fn build_enable_plan(
     view: &InstalledView,
     target: &InstalledPlugin,
     manifest: &Manifest,
-) -> Result<Vec<String>, InstallerError> {
+) -> Result<(Vec<String>, Vec<String>), InstallerError> {
     let mut plan = Vec::new();
+    let mut validated = vec![target.name.clone()];
     let mut visiting = vec![target.name.clone()];
     let mut visited = Vec::new();
-    collect_enable_plan(view, manifest, &mut plan, &mut visiting, &mut visited)?;
+    collect_enable_plan(
+        view,
+        manifest,
+        &mut plan,
+        &mut validated,
+        &mut visiting,
+        &mut visited,
+    )?;
     plan.push(target.name.clone());
-    Ok(plan)
+    Ok((plan, validated))
 }
 
 fn collect_enable_plan(
     view: &InstalledView,
     manifest: &Manifest,
     plan: &mut Vec<String>,
+    validated: &mut Vec<String>,
     visiting: &mut Vec<String>,
     visited: &mut Vec<String>,
 ) -> Result<(), InstallerError> {
@@ -1682,9 +1693,17 @@ fn collect_enable_plan(
             .iter()
             .any(|enabled| names_conflict(enabled, &dependency_plugin.name));
         visiting.push(dependency_plugin.name.clone());
-        collect_enable_plan(view, dependency_manifest, plan, visiting, visited)?;
+        collect_enable_plan(
+            view,
+            dependency_manifest,
+            plan,
+            validated,
+            visiting,
+            visited,
+        )?;
         visiting.pop();
         visited.push(dependency_plugin.name.clone());
+        validated.push(dependency_plugin.name.clone());
         if !already_enabled {
             plan.push(dependency_plugin.name.clone());
         }
@@ -1714,8 +1733,8 @@ pub fn enable_subplugin(game_dir: &Path, name: &str) -> Result<EnableReport, Ins
         })?;
     let manifest = require_plugin_manifest(plugin)?.clone();
 
-    let plan = build_enable_plan(&view, plugin, &manifest)?;
-    for node in &plan {
+    let (plan, validated) = build_enable_plan(&view, plugin, &manifest)?;
+    for node in &validated {
         let node_plugin = view
             .plugin(node)
             .ok_or_else(|| InstallerError::PluginNotInstalled { name: node.clone() })?;
@@ -5730,6 +5749,60 @@ mod tests {
         let view = read_installed_view(&game).expect("view");
         assert_eq!(view.plugin("X").expect("X").status, PluginStatus::Installed);
         assert!(view.enabled.is_empty());
+    }
+
+    #[test]
+    fn rext_installer_enable_validates_enabled_intermediate_dependency() {
+        let (_dir, game) = game_sandbox();
+        install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
+        install_fixture_plugin(&game, "Base", "1.0.0", &[]);
+        install_fixture_plugin(
+            &game,
+            "Mid",
+            "1.0.0",
+            &[("Base".to_string(), ">=2.0.0".to_string())],
+        );
+        install_fixture_plugin(
+            &game,
+            "Top",
+            "1.0.0",
+            &[("Mid".to_string(), ">=1.0.0".to_string())],
+        );
+        // `Mid` is already enabled, yet its own dependency constraint on the
+        // disabled `Base 1.0.0` is unsatisfied; enabling `Top` must validate
+        // every reachable node before writing anything.
+        write_plugins_yaml(&game.join(PLUGINS_YAML_REL), &["Mid".to_string()])
+            .expect("plugins.yaml");
+
+        let error = enable_subplugin(&game, "Top").expect_err("unsatisfied intermediate");
+        assert_eq!(error.code(), "installer.dependency_version");
+        let InstallerError::DependencyVersionUnsatisfied {
+            plugin,
+            dependency,
+            required,
+            installed,
+        } = &error
+        else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(plugin, "Mid");
+        assert_eq!(dependency, "Base");
+        assert_eq!(required, ">=2.0.0");
+        assert_eq!(*installed, StrictVersion::new(1, 0, 0));
+        assert_eq!(
+            read_plugins_yaml(&game.join(PLUGINS_YAML_REL)).expect("plugins.yaml"),
+            vec!["Mid".to_string()],
+            "nothing is enabled when a reachable node fails validation"
+        );
+        let view = read_installed_view(&game).expect("view");
+        assert_eq!(
+            view.plugin("Top").expect("Top").status,
+            PluginStatus::Installed
+        );
+        assert_eq!(
+            view.plugin("Base").expect("Base").status,
+            PluginStatus::Installed
+        );
     }
 
     #[test]
