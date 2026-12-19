@@ -1,16 +1,13 @@
 # rwr-toolbox Development Guidelines
 
-Regenerated from `docs/` authoritative sources. Last updated: 2026-12-19
+Regenerated from the author's local `docs/` notes. Last updated: 2026-12-19
 
 ## Source of Truth
 
-- Primary authority: `docs/` (Documentation-Driven Development)
-- Required reading order for new contributors/agents:
-    1. `docs/STATUS.md`
-    2. `docs/UI.md`
-    3. `docs/PLAN.md`
-    4. `docs/CONSTRUCTION.md`
-    5. `docs/AI_BOOTSTRAP_PROMPT.md`
+- `docs/` is **local-only** (gitignored, not part of the repository); it is the maintainer's working notes, planning and archives. Do not rely on it existing in a fresh clone.
+- The repository itself carries the authoritative rules in this file and the code.
+- Required reading order for new contributors/agents: this file, `README.md`, then the code.
+
 
 ## Project Snapshot
 
@@ -47,7 +44,7 @@ Regenerated from `docs/` authoritative sources. Last updated: 2026-12-19
     - RxJS is for async flows only
     - Avoid BehaviorSubject as primary state source
 5. Documentation-driven development
-    - Align all implementation decisions with `docs/`
+    - Align implementation decisions with the local `docs/` notes when they exist
 6. Icon management
     - Only `lucide-angular`
     - Register icons in `src/app/shared/icons/index.ts` before use
@@ -58,7 +55,7 @@ Regenerated from `docs/` authoritative sources. Last updated: 2026-12-19
 8. Shared components before hand-rolled markup
     - `src/app/shared/components/` covers page headers, section titles, empty states, pagination, label/value pairs, stat cards and filter toolbars — use them, do not respell them
     - Every page has exactly one `<app-page-header>` (its h1)
-9. Type and de-emphasis scale (see `docs/UI.md`)
+9. Type and de-emphasis scale
     - Minimum font size 12px; arbitrary sizes (`text-[10px]`) are forbidden
     - `text-xs` is the auxiliary tier only; `text-sm` is body default
     - De-emphasise with colour alpha (`text-base-content/70`, `/50`), not `opacity-*`
@@ -86,7 +83,6 @@ src/
       mods/             # mods-layout + install + bundle + assets
       shared/services/  # cross-feature services only
 src-tauri/
-docs/                   # STATUS · UI · PLAN · CONSTRUCTION · AI_BOOTSTRAP_PROMPT
 ```
 
 ## Development Commands
