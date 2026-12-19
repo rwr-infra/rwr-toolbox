@@ -277,7 +277,7 @@ export class SettingsComponent implements OnInit {
                 ...picked,
             ]);
         } catch (e) {
-            console.error('Failed to select REXT Workshop directory:', e);
+            console.error('Failed to select REXT scan directory:', e);
         }
     }
 

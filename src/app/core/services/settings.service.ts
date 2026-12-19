@@ -37,7 +37,7 @@ export function normalizeRextBackupLimit(limit: number): number {
 }
 
 /**
- * Normalize a stored REXT Workshop directory list.
+ * Normalize a stored REXT scan directory list.
  *
  * Non-strings and blanks are dropped, entries are trimmed, and exact
  * duplicates collapse keeping the first occurrence. Matching is exact because
@@ -589,7 +589,7 @@ export class SettingsService {
     }
 
     /**
-     * Replace the REXT Workshop directory list.
+     * Replace the REXT scan directory list.
      *
      * Entries are trimmed and exact duplicates collapse, matching the backend
      * (`commands.rs` dedupes `PathBuf`s, which are case-sensitive): on a

@@ -1,6 +1,6 @@
 # rwr-toolbox Development Guidelines
 
-Regenerated from `docs/` authoritative sources. Last updated: 2026-12-15
+Regenerated from `docs/` authoritative sources. Last updated: 2026-12-19
 
 ## Source of Truth
 
@@ -16,7 +16,7 @@ Regenerated from `docs/` authoritative sources. Last updated: 2026-12-15
 
 - Product: Desktop toolbox for Running With Rifles players/modders
 - App type: Angular + Tauri desktop application (not web/mobile-first)
-- Current app version: `0.5.0`
+- Current app version: `0.6.0`
 - UI baseline: 800x600 minimum, 3840x2160 maximum supported
 
 ## Active Technologies
@@ -139,7 +139,7 @@ cargo test          # Rust tests
 - Completed: i18n migration, 800x600 layout optimization, servers, settings, dashboard, players, hotkeys
 - Completed: UI refactor to the military design system — custom light/dark themes, shared component layer, type and de-emphasis scales, removal of the daisyUI v4 leftovers
 - Completed: data management (scanning, filtering, detail panels) per `docs/STATUS.md`
-- Completed: Steam Workshop auto-detection — shared `steam_library` module resolves every library of the game's Steam client; the RWRMI install page lists subscribed items and installs one by copying only its `media/`; REXT derives packages from each library's `workshop/content/270150` first level
+- Completed: Steam Workshop auto-detection — shared `steam_library` module resolves every library of the game's Steam client; the RWRMI install page lists subscribed items that ship an installable root zip (a `config.json` + `media/` package archive) and installs by extracting it (overwritten files are backed up first); REXT derives packages from each library's `workshop/content/270150` first level
 - Completed: REXT plugin management — `/mods/rext` page under Local Mods ▸ REXT Plugins (scan, install/enable/disable/uninstall with dependency-aware cascades, load order, previews, backups folder, Workshop multi-directory scan with Steam auto-detect fallback, recursive dependency enable), RExtCore lifecycle (install/enable/disable/uninstall/update), backup retention setting, config backfill, localized error copy
 - Deferred: merging the items/weapons virtual-scroll tables into one generic data-table. The two pages still duplicate the CDK double-table header-sync implementation; the merge needs a scroll-performance comparison against real game data, which only runs in the Tauri desktop build
 
@@ -160,7 +160,7 @@ grep -rn "<svg" src/app --include="*.html" --include="*.ts"
 ## Data Integrity Rules
 
 - **Never hide a Workshop item by deleting its files.** `disabledWorkshopItems` (settings) records item ids the user removed; both the RWRMI list and the REXT derivation filter on it, and Settings restores them. A manually configured Workshop directory has no item id (`workshopItemId` is `null`) and must not offer per-item removal — hiding it would take out an unrelated directory.
-- **An RWRMI Workshop item is installable only when `media/packages/<name>/package_config.xml` exists.** A bare `media/` directory is not a package (measured: 0 of 19 subscribed items ship a root `.zip`); classification and the copy both key on that marker, and only real package directories are ever copied into the game directory.
+- **An RWRMI Workshop item is installable only when its item root ships a zip containing `config.json`** (the package archive `bundle_mod` produces). An unpacked `media/` tree is not installable; the archive is extracted by `extract_zip`. Cross-library duplicate item ids keep the copy that has the installable archive (`copy_rank` in `steam_library.rs`).
 
 ## Known Technical Debt
 

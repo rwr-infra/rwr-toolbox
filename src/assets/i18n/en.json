@@ -216,13 +216,13 @@
             "hint": "When off, the Workshop directories are not read: both the RWRMI and the REXT package lists stay empty. Installed plugins and RExtCore are unaffected."
         },
         "rextWorkshop": {
-            "title": "REXT Workshop directories",
-            "hint": "Optional: add one or more directories holding .rextpkg packages (for example one Workshop project per sub-plugin). Leave the list empty to auto-detect the Steam Workshop items from the game installation.",
+            "title": "REXT scan directories",
+            "hint": "Optional: add one or more scan directories holding .rextpkg packages (for example one Workshop project per sub-plugin). Leave the list empty to auto-detect the Steam Workshop items from the game installation.",
             "addDirectory": "Add directory",
             "clearDirectories": "Clear all",
             "removeDirectory": "Remove this directory",
-            "empty": "No directory configured: Steam Workshop items under the game installation are detected automatically.",
-            "selectDirectoryTitle": "Select REXT Workshop Directories"
+            "empty": "No scan directory configured: Steam Workshop items under the game installation are detected automatically.",
+            "selectDirectoryTitle": "Select REXT scan directories"
         },
         "removedWorkshop": {
             "title": "Removed Workshop items",
@@ -739,8 +739,8 @@
         "available": {
             "title": "Available packages",
             "empty": "No installable packages",
-            "emptyDesc": "Put .rextpkg plugin packages in the configured Workshop directory and refresh.",
-            "noWorkshop": "No Workshop directory configured and no Steam Workshop packages were detected.",
+            "emptyDesc": "Put .rextpkg plugin packages in the configured scan directory and refresh.",
+            "noWorkshop": "No scan directory configured and no Steam Workshop packages were detected.",
             "needsUpdate": "Update available",
             "remove": "Remove",
             "removeHint": "Remove this Workshop item from the list (files stay on disk; restore it in Settings)",

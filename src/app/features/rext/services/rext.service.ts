@@ -144,7 +144,7 @@ export class RextService {
     );
 
     /**
-     * Configured REXT Workshop directories, trimmed; empty when unset.
+     * Configured REXT scan directories, trimmed; empty when unset.
      *
      * An empty list lets the backend derive the Steam Workshop item dirs from
      * the game installation (spec §9.2).
