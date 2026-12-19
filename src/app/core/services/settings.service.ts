@@ -250,7 +250,7 @@ export class SettingsService {
             if (!stored.modArchiveEntries) {
                 stored.modArchiveEntries = DEFAULT_SETTINGS.modArchiveEntries;
             }
-            // Migrate the single REXT Workshop directory (pre-multi-directory
+            // Migrate the single REXT scan directory (pre-multi-directory
             // builds) into the list. The legacy key is unioned, not replaced:
             // a user who runs an older build again can leave both keys present,
             // and the directory configured there must survive the round trip.
