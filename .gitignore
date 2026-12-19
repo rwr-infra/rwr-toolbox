@@ -52,6 +52,10 @@ Thumbs.db
 *.log
 .env*
 
+# Local working notes and slide decks stay out of the repository
+/docs
+/slides
+
 # docs for AI
 # /docs-ai
 /.claude
