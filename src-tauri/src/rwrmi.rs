@@ -4,6 +4,7 @@ use std::fs;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 
@@ -183,7 +184,7 @@ fn read_zip(path: &str) -> AnyhowResult<String> {
             continue;
         }
 
-        let outpath_name = outpath.display().to_string();
+        let outpath_name = selection_key(&outpath);
 
         println!(
             "Entry {} is a file with name \"{}\" ({} bytes)",
@@ -259,6 +260,27 @@ fn safe_entry_path(name: &str, enclosed: Option<PathBuf>) -> Option<PathBuf> {
     enclosed
 }
 
+/// Stable slash-joined key for comparing archive entry paths with selection
+/// strings across platforms. This is for comparisons only, never for
+/// filesystem paths: on Unix a literal backslash in a filename must not turn
+/// into a leading slash.
+fn selection_key(path: &Path) -> String {
+    path.components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn is_safe_relative_path(path: &Path) -> bool {
+    !path.is_absolute()
+        && !path.components().any(|part| {
+            matches!(
+                part,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+}
+
 /// Extract zip file to target path.
 /// If `selected_files` is provided, only extracts files whose path is in the list.
 fn extract_zip(
@@ -288,7 +310,7 @@ fn extract_zip(
         let Some(enclosed) = safe_entry_path(&raw_name, file.enclosed_name()) else {
             continue;
         };
-        let file_name = enclosed.to_string_lossy().replace('\\', "/");
+        let file_name = selection_key(&enclosed);
 
         // Check if file is selected (when filtering is enabled).
         if let Some(ref set) = selected_set {
@@ -358,23 +380,24 @@ fn backup_to(
 
     for file in file_path_list {
         let p = Path::new(target_path);
+        let relative = Path::new(&file);
+        if !is_safe_relative_path(relative) {
+            continue;
+        }
         println!("in zip file path: {:?}", file);
-        let source_path = p.join(format!("./{}", file.clone()));
+        let source_path = p.join(relative);
+        println!("full_path: {:?}", source_path);
+        println!("path exists: {:?}", source_path.exists());
 
-        if let Some(_file_name) = source_path.file_name() {
-            println!("full_path: {:?}", source_path);
-            println!("path exists: {:?}", source_path.exists());
-
-            if source_path.exists() {
-                // Copy file to temp Folder
-                let target_path = prefix_path.join(Path::new(&file));
-
-                let parent_folder_path = target_path
-                    .parent()
-                    .ok_or(anyhow!("Can't find parent folder"))?;
-                fs::create_dir_all(parent_folder_path)?;
-                fs::copy(source_path, target_path)?;
-            }
+        if source_path.is_file() {
+            // Copy file to the backup prefix; both source and destination use
+            // the same validated relative path identity.
+            let destination = prefix_path.join(relative);
+            let parent_folder_path = destination
+                .parent()
+                .ok_or(anyhow!("Can't find parent folder"))?;
+            fs::create_dir_all(parent_folder_path)?;
+            fs::copy(source_path, destination)?;
         }
     }
 
@@ -606,15 +629,14 @@ fn extractable_paths(path: &str) -> AnyhowResult<Vec<String>> {
         let Some(enclosed) = safe_entry_path(&raw_name, entry.enclosed_name()) else {
             continue;
         };
-        let path = enclosed.to_string_lossy().replace('\\', "/");
-        let file_name = Path::new(&path)
+        let file_name = enclosed
             .file_name()
             .and_then(|value| value.to_str())
             .unwrap_or("");
         if file_name == README_FILE || file_name == CONFIG_FILE || file_name == CHANGELOG_FILE {
             continue;
         }
-        out.push(path);
+        out.push(selection_key(&enclosed));
     }
     Ok(out)
 }
@@ -626,6 +648,35 @@ pub fn rwrmi_install_workshop_item(
     target_path: String,
 ) -> Result<String, String> {
     install_workshop_item_at(Path::new(&item_dir), &target_path, None)
+}
+
+static NEXT_ARCHIVE_SNAPSHOT: AtomicU64 = AtomicU64::new(0);
+
+/// A private copy of an archive used for both backup enumeration and
+/// extraction, so a concurrent change to the Workshop file cannot make the
+/// backup set differ from what is extracted.
+struct ArchiveSnapshot {
+    path: PathBuf,
+}
+
+impl Drop for ArchiveSnapshot {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn snapshot_archive(archive: &Path) -> AnyhowResult<ArchiveSnapshot> {
+    let mut path = std::env::temp_dir();
+    path.push(format!(
+        "rwr-toolbox-rwrmi-{}-{}.zip",
+        std::process::id(),
+        NEXT_ARCHIVE_SNAPSHOT.fetch_add(1, Ordering::Relaxed)
+    ));
+    if let Err(error) = fs::copy(archive, &path) {
+        let _ = fs::remove_file(&path);
+        return Err(error.into());
+    }
+    Ok(ArchiveSnapshot { path })
 }
 
 /// Back up the files an item's archive would overwrite, then extract it.
@@ -649,7 +700,8 @@ fn install_workshop_item_at(
     let Some(archive) = crate::steam_library::root_rwr_archive_pub(item_path) else {
         return Err("rwrmi.no_archive".to_string());
     };
-    let archive = archive.to_string_lossy().into_owned();
+    let snapshot = snapshot_archive(&archive).map_err(|error| error.to_string())?;
+    let archive = snapshot.path.to_string_lossy().into_owned();
 
     // Back up the files this install would overwrite first, so a bad install
     // stays rollbackable (`recover_backup` restores the backup zip). The old
@@ -657,7 +709,10 @@ fn install_workshop_item_at(
     let existing: Vec<String> = extractable_paths(&archive)
         .map_err(|error| error.to_string())?
         .into_iter()
-        .filter(|relative| Path::new(target_path).join(relative).is_file())
+        .filter(|relative| {
+            let path = Path::new(relative);
+            is_safe_relative_path(path) && Path::new(target_path).join(path).is_file()
+        })
         .collect();
     if !existing.is_empty() {
         let result = match backup_roots {
@@ -992,6 +1047,84 @@ mod tests {
             !backup_file.exists(),
             "nothing was extracted, so no backup is needed"
         );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extract_zip_selection_uses_the_read_zip_path_key() {
+        let root = temp_root("selection");
+        let archive = root.join("Alpha-1.0.0.zip");
+        let file = fs::File::create(&archive).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer
+            .start_file("media/packages/Alpha/a.rwmod", options)
+            .unwrap();
+        std::io::Write::write_all(&mut writer, b"a").unwrap();
+        writer
+            .start_file("media/packages/Alpha/b.rwmod", options)
+            .unwrap();
+        std::io::Write::write_all(&mut writer, b"b").unwrap();
+        writer.finish().unwrap();
+        let target = root.join("game");
+        fs::create_dir_all(&target).unwrap();
+
+        extract_zip(
+            &archive.to_string_lossy(),
+            &target.to_string_lossy(),
+            Some(vec!["media/packages/Alpha/a.rwmod".to_string()]),
+        )
+        .unwrap();
+
+        assert!(target
+            .join("media")
+            .join("packages")
+            .join("Alpha")
+            .join("a.rwmod")
+            .is_file());
+        assert!(!target
+            .join("media")
+            .join("packages")
+            .join("Alpha")
+            .join("b.rwmod")
+            .exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn selection_key_preserves_a_literal_backslash_filename() {
+        // On Unix `\tmp\victim` is one relative filename, not `/tmp/victim`.
+        let path = Path::new("\\tmp\\victim");
+        let key = selection_key(path);
+        assert_eq!(key, "\\tmp\\victim");
+        assert!(is_safe_relative_path(Path::new(&key)));
+    }
+
+    #[test]
+    fn backup_to_rejects_absolute_paths() {
+        let root = temp_root("backup-abs");
+        let target = root.join("game");
+        fs::create_dir_all(&target).unwrap();
+        let external = root.join("victim.txt");
+        fs::write(&external, b"outside").unwrap();
+        let prefix = root.join("cache");
+        let backup_file = root.join("backup.zip");
+
+        backup_to(
+            &prefix,
+            &backup_file,
+            vec![external.to_string_lossy().into_owned()],
+            &target.to_string_lossy(),
+        )
+        .unwrap();
+
+        assert_eq!(fs::read(&external).unwrap(), b"outside");
+        let file = fs::File::open(&backup_file).unwrap();
+        let archive = zip::ZipArchive::new(file).unwrap();
+        assert_eq!(archive.len(), 0, "no entry may escape the backup prefix");
 
         let _ = fs::remove_dir_all(&root);
     }
