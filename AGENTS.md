@@ -1,22 +1,19 @@
 # rwr-toolbox Development Guidelines
 
-Regenerated from `docs/` authoritative sources. Last updated: 2026-12-15
+Regenerated from the author's local `docs/` notes. Last updated: 2026-12-19
 
 ## Source of Truth
 
-- Primary authority: `docs/` (Documentation-Driven Development)
-- Required reading order for new contributors/agents:
-    1. `docs/STATUS.md`
-    2. `docs/UI.md`
-    3. `docs/PLAN.md`
-    4. `docs/CONSTRUCTION.md`
-    5. `docs/AI_BOOTSTRAP_PROMPT.md`
+- `docs/` is **local-only** (gitignored, not part of the repository); it is the maintainer's working notes, planning and archives. Do not rely on it existing in a fresh clone.
+- The repository itself carries the authoritative rules in this file and the code.
+- Required reading order for new contributors/agents: this file, `README.md`, then the code.
+
 
 ## Project Snapshot
 
 - Product: Desktop toolbox for Running With Rifles players/modders
 - App type: Angular + Tauri desktop application (not web/mobile-first)
-- Current app version: `0.5.0`
+- Current app version: `0.6.0`
 - UI baseline: 800x600 minimum, 3840x2160 maximum supported
 
 ## Active Technologies
@@ -47,7 +44,7 @@ Regenerated from `docs/` authoritative sources. Last updated: 2026-12-15
     - RxJS is for async flows only
     - Avoid BehaviorSubject as primary state source
 5. Documentation-driven development
-    - Align all implementation decisions with `docs/`
+    - Align implementation decisions with the local `docs/` notes when they exist
 6. Icon management
     - Only `lucide-angular`
     - Register icons in `src/app/shared/icons/index.ts` before use
@@ -58,7 +55,7 @@ Regenerated from `docs/` authoritative sources. Last updated: 2026-12-15
 8. Shared components before hand-rolled markup
     - `src/app/shared/components/` covers page headers, section titles, empty states, pagination, label/value pairs, stat cards and filter toolbars — use them, do not respell them
     - Every page has exactly one `<app-page-header>` (its h1)
-9. Type and de-emphasis scale (see `docs/UI.md`)
+9. Type and de-emphasis scale
     - Minimum font size 12px; arbitrary sizes (`text-[10px]`) are forbidden
     - `text-xs` is the auxiliary tier only; `text-sm` is body default
     - De-emphasise with colour alpha (`text-base-content/70`, `/50`), not `opacity-*`
@@ -86,7 +83,6 @@ src/
       mods/             # mods-layout + install + bundle + assets
       shared/services/  # cross-feature services only
 src-tauri/
-docs/                   # STATUS · UI · PLAN · CONSTRUCTION · AI_BOOTSTRAP_PROMPT
 ```
 
 ## Development Commands
@@ -139,7 +135,8 @@ cargo test          # Rust tests
 - Completed: i18n migration, 800x600 layout optimization, servers, settings, dashboard, players, hotkeys
 - Completed: UI refactor to the military design system — custom light/dark themes, shared component layer, type and de-emphasis scales, removal of the daisyUI v4 leftovers
 - Completed: data management (scanning, filtering, detail panels) per `docs/STATUS.md`
-- Completed: REXT plugin management — `/mods/rext` page under Local Mods ▸ REXT Plugins (scan, install/enable/disable/uninstall with dependency-aware cascades, load order, previews, backups folder, Workshop auto-detect), RExtCore lifecycle (install/enable/disable/uninstall/update), backup retention setting, config backfill, localized error copy
+- Completed: Steam Workshop auto-detection — shared `steam_library` module resolves every library of the game's Steam client; the RWRMI install page lists subscribed items that ship an installable root zip (a `config.json` + `media/` package archive) and installs by extracting it (overwritten files are backed up first); REXT derives packages from each library's `workshop/content/270150` first level
+- Completed: REXT plugin management — `/mods/rext` page under Local Mods ▸ REXT Plugins (scan, install/enable/disable/uninstall with dependency-aware cascades, load order, previews, backups folder, Workshop multi-directory scan with Steam auto-detect fallback, recursive dependency enable), RExtCore lifecycle (install/enable/disable/uninstall/update), backup retention setting, config backfill, localized error copy
 - Deferred: merging the items/weapons virtual-scroll tables into one generic data-table. The two pages still duplicate the CDK double-table header-sync implementation; the merge needs a scroll-performance comparison against real game data, which only runs in the Tauri desktop build
 
 ## UI Self-check
@@ -155,6 +152,11 @@ grep -rn "uppercase" src/app --include="*.html" | grep -v tracking
 grep -rEn "var\(--b[123]\)|var\(--bc\)|var\(--p\)|--rounded-box" src/
 grep -rn "<svg" src/app --include="*.html" --include="*.ts"
 ```
+
+## Data Integrity Rules
+
+- **Never hide a Workshop item by deleting its files.** `disabledWorkshopItems` (settings) records item ids the user removed; both the RWRMI list and the REXT derivation filter on it, and Settings restores them. A manually configured Workshop directory has no item id (`workshopItemId` is `null`) and must not offer per-item removal — hiding it would take out an unrelated directory.
+- **An RWRMI Workshop item is installable only when its item root ships a zip containing `config.json`** (the package archive `bundle_mod` produces). An unpacked `media/` tree is not installable; the archive is extracted by `extract_zip`. Cross-library duplicate item ids keep the copy that has the installable archive (`copy_rank` in `steam_library.rs`).
 
 ## Known Technical Debt
 

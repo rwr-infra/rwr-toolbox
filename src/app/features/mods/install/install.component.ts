@@ -1,21 +1,29 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, computed, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule } from 'lucide-angular';
 import { TranslocoDirective } from '@jsverse/transloco';
+import { SettingsService } from '../../../core/services/settings.service';
 import { ModService } from '../services/mod.service';
 import {
     ModReadInfo,
     ModInstallOptions,
     ModFileEntry,
+    WorkshopModView,
 } from '../../../shared/models/mod.models';
 import { MarkdownPipe } from '../../../shared/pipes/markdown.pipe';
-import { PageHeaderComponent } from '../../../shared/components';
+import {
+    EmptyStateComponent,
+    PageHeaderComponent,
+    SectionTitleComponent,
+} from '../../../shared/components';
 
 @Component({
     selector: 'app-install',
     imports: [
         PageHeaderComponent,
+        EmptyStateComponent,
+        SectionTitleComponent,
         CommonModule,
         FormsModule,
         LucideAngularModule,
@@ -26,9 +34,22 @@ import { PageHeaderComponent } from '../../../shared/components';
 })
 export class InstallComponent implements OnInit {
     private modService = inject(ModService);
+    private settingsService = inject(SettingsService);
 
     readonly loading = this.modService.loadingSig;
     readonly error = this.modService.errorSig;
+    readonly workshop = this.modService.workshopSig;
+    readonly workshopError = this.modService.workshopErrorSig;
+    readonly workshopLoading = this.modService.workshopLoadingSig;
+
+    /** Workshop item the user just installed, highlighted for a moment. */
+    readonly installedItemId = computed(() => this.lastInstalledItemId);
+    private lastInstalledItemId: string | null = null;
+    workshopScanned = false;
+    /** Whether the Workshop scan runs at all (settings `workshopScanEnabled`). */
+    readonly workshopScanEnabled = computed(
+        () => this.settingsService.settings().workshopScanEnabled,
+    );
 
     activeStep = 0;
     selectedFilePath: string | null = null;
@@ -47,6 +68,8 @@ export class InstallComponent implements OnInit {
     showChangelog = false;
 
     ngOnInit(): void {
+        this.scanWorkshop();
+
         const pendingPath = this.modService.pendingReinstallPathSig();
         if (pendingPath) {
             this.modService.setPendingReinstallPath(null);
@@ -289,5 +312,63 @@ export class InstallComponent implements OnInit {
 
     get isGamePathConfigured(): boolean {
         return !!this.modService.getGamePath();
+    }
+
+    /** Load the subscribed Workshop items of the game's Steam client. */
+    scanWorkshop(): void {
+        this.workshopScanned = true;
+        this.modService.scanWorkshop().subscribe();
+    }
+
+    installWorkshopItem(item: WorkshopModView): void {
+        this.modService.installWorkshopItem(item).subscribe({
+            next: () => {
+                this.lastInstalledItemId = item.itemId;
+            },
+            error: () => {
+                this.lastInstalledItemId = null;
+            },
+        });
+    }
+
+    /** Hides one Workshop item from the list; the content stays on disk. */
+    removeWorkshopItem(item: WorkshopModView): void {
+        this.settingsService
+            .setWorkshopItemEnabled(item.itemId, false)
+            .then(() => this.scanWorkshop());
+    }
+
+    openWorkshopItem(item: WorkshopModView): void {
+        this.modService.openWorkshopItem(item).subscribe({ error: () => {} });
+    }
+
+    /** Human-readable byte size for the Workshop list. */
+    formatSize(bytes: number): string {
+        if (bytes >= 1024 * 1024 * 1024) {
+            return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+        }
+        if (bytes >= 1024 * 1024) {
+            return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+        }
+        if (bytes >= 1024) {
+            return `${(bytes / 1024).toFixed(0)} KB`;
+        }
+        return `${bytes} B`;
+    }
+
+    /** Localised headline for a Workshop backend code. */
+    workshopErrorKey(code: string | null): string | null {
+        if (!code) return null;
+        const known = [
+            'rwrmi.no_workshop',
+            'rwrmi.no_media',
+            'rwrmi.no_game_dir',
+            'rwrmi.no_target_dir',
+            'rwrmi.target_missing',
+            'rwrmi.item_missing',
+            'rwrmi.unsafe_path',
+        ];
+        const key = code.trim();
+        return known.includes(key) ? `mods.workshop.errors.${key.replace(/\./g, '_')}` : null;
     }
 }

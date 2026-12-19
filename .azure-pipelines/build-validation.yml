@@ -51,16 +51,6 @@ jobs:
           path: $(CARGO_HOME)
         displayName: 'Cache Cargo'
 
-      # Cache Rust build outputs (similar to what GitHub Actions often achieves via action-level caching).
-      # This is typically the biggest win for Windows builds.
-      - task: Cache@2
-        inputs:
-          key: 'cargo-target | "$(Agent.OS)" | src-tauri/Cargo.lock'
-          restoreKeys: |
-            cargo-target | "$(Agent.OS)"
-          path: $(Build.SourcesDirectory)/src-tauri/target
-        displayName: 'Cache Cargo target/'
-
       - task: UseNode@1
         inputs:
           version: '24.x'

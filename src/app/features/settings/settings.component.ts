@@ -65,8 +65,15 @@ export class SettingsComponent implements OnInit {
     );
     readonly gameInstallDirectoryValidationSig =
         this.settingsService.gameInstallDirectoryValidation;
-    readonly rextWorkshopDirectorySig = computed(
-        () => this.settingsService.settings().rextWorkshopDirectory,
+    readonly rextWorkshopDirectoriesSig = computed(
+        () => this.settingsService.settings().rextWorkshopDirectories,
+    );
+    readonly workshopScanEnabledSig = computed(
+        () => this.settingsService.settings().workshopScanEnabled,
+    );
+
+    readonly disabledWorkshopItemsSig = computed(
+        () => this.settingsService.settings().disabledWorkshopItems,
     );
     readonly rextBackupLimitSig = computed(
         () => this.settingsService.settings().rextBackupLimit,
@@ -239,25 +246,54 @@ export class SettingsComponent implements OnInit {
         }
     }
 
-    async onSelectRextWorkshopDirectory(): Promise<void> {
+    /**
+     * Append one or more Workshop directories.
+     *
+     * The picker allows a multi-selection; duplicates and empty entries are
+     * collapsed by the service, so selecting an already-configured directory
+     * leaves the list unchanged.
+     */
+    onToggleWorkshopScan(event: Event): void {
+        const enabled = (event.target as HTMLInputElement).checked;
+        // Each list re-reads the switch on its next scan (page entry or an
+        // explicit refresh), so persisting is enough; no cross-feature event
+        // is needed and none is emitted.
+        void this.settingsService.setWorkshopScanEnabled(enabled);
+    }
+
+    async onAddRextWorkshopDirectories(): Promise<void> {
         try {
             const selected = await open({
                 directory: true,
-                multiple: false,
+                multiple: true,
                 title: this.translocoService.translate(
                     'settings.rextWorkshop.selectDirectoryTitle',
                 ),
             });
-            if (selected && typeof selected === 'string') {
-                await this.settingsService.setRextWorkshopDirectory(selected);
-            }
+            if (!selected) return;
+            const picked = Array.isArray(selected) ? selected : [selected];
+            await this.settingsService.setRextWorkshopDirectories([
+                ...this.rextWorkshopDirectoriesSig(),
+                ...picked,
+            ]);
         } catch (e) {
-            console.error('Failed to select REXT Workshop directory:', e);
+            console.error('Failed to select REXT scan directory:', e);
         }
     }
 
-    async onClearRextWorkshopDirectory(): Promise<void> {
-        await this.settingsService.setRextWorkshopDirectory(null);
+    async onRemoveRextWorkshopDirectory(path: string): Promise<void> {
+        await this.settingsService.setRextWorkshopDirectories(
+            this.rextWorkshopDirectoriesSig().filter((entry) => entry !== path),
+        );
+    }
+
+    /** Restores a Workshop item the user removed from the toolbox lists. */
+    async onRestoreWorkshopItem(itemId: string): Promise<void> {
+        await this.settingsService.setWorkshopItemEnabled(itemId, true);
+    }
+
+    async onClearRextWorkshopDirectories(): Promise<void> {
+        await this.settingsService.setRextWorkshopDirectories([]);
     }
 
     /**

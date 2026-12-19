@@ -42,8 +42,31 @@ export interface AppSettings {
     /** Game installation directory path (base game). */
     gameInstallDirectory: string | null;
 
-    /** Optional Workshop directory the REXT scan reads `.rextpkg` files from. */
-    rextWorkshopDirectory: string | null;
+    /**
+     * Optional Workshop directories the REXT scan reads `.rextpkg` files from.
+     *
+     * An empty list falls back to the Steam Workshop layout detected from the
+     * game installation (spec §9.2).
+     */
+    rextWorkshopDirectories: string[];
+
+    /**
+     * Workshop item ids the user removed from the toolbox lists.
+     *
+     * Workshop content is imported by default (both the RWRMI list and the
+     * REXT derived packages); an id listed here is hidden from both. The
+     * content itself is untouched, and clearing the entry restores the row.
+     */
+    disabledWorkshopItems: string[];
+
+    /**
+     * Whether the Workshop scan runs at all.
+     *
+     * Off means neither the RWRMI list nor the REXT available packages are
+     * scanned: nothing is read from `workshop/content`, so startup stays fast
+     * and no stray rows appear. Installed plugins keep working either way.
+     */
+    workshopScanEnabled: boolean;
 
     /** Transaction backup directories kept by the REXT manager. */
     rextBackupLimit: number;

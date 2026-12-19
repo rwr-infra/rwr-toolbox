@@ -70,6 +70,13 @@
                     </p>
                     @if (errorHeadline(err); as headlineKey) {
                         <p class="mt-1 text-sm">{{ t(headlineKey) }}</p>
+                        @if (dependencyContext(err); as context) {
+                            <p
+                                class="mt-0.5 text-sm text-error-content/70"
+                            >
+                                {{ context }}
+                            </p>
+                        }
                     }
                     <p
                         class="mt-1 font-mono text-xs break-all text-error-content/70"
@@ -131,16 +138,24 @@
                                     >v{{ core.version }}</span
                                 >
                             }
+                            <!-- Solid error red for a disabled core: the soft
+                                 amber tint was too faint to read as a state at
+                                 a glance (1.8:1 in light). Solid `error` with
+                                 `error-content` clears AA in both themes. -->
                             <span
-                                class="badge badge-xs badge-soft gap-1"
+                                class="badge badge-xs gap-1"
+                                [class.badge-soft]="core.status !== 'disabled'"
+                                [class.text-error-content]="
+                                    core.status === 'disabled'
+                                "
+                                [class.badge-error]="
+                                    core.status === 'disabled' ||
+                                    core.status === 'broken'
+                                "
                                 [class.badge-success]="
                                     core.status === 'active' ||
                                     core.status === 'installed'
                                 "
-                                [class.badge-warning]="
-                                    core.status === 'disabled'
-                                "
-                                [class.badge-error]="core.status === 'broken'"
                             >
                                 <i-lucide
                                     [name]="coreStatusIcon(core.status)"
@@ -556,7 +571,11 @@
                         }}</span>
                     </app-section-title>
 
-                    @if (!workshopDir()) {
+                    @if (
+                        workshopDirs().length === 0 &&
+                        available().length === 0 &&
+                        incompatible().length === 0
+                    ) {
                         <div
                             class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-box bg-base-200/50 p-3"
                         >
@@ -706,6 +725,30 @@
                                                     {{
                                                         t(
                                                             'rext.installAndEnable'
+                                                        )
+                                                    }}
+                                                </button>
+                                            }
+                                            @if (pkg.workshopItemId) {
+                                                <button
+                                                    class="btn btn-ghost btn-xs"
+                                                    (click)="
+                                                        onRemoveWorkshopItem(pkg)
+                                                    "
+                                                    [disabled]="loading()"
+                                                    [title]="
+                                                        t(
+                                                            'rext.available.removeHint'
+                                                        )
+                                                    "
+                                                >
+                                                    <i-lucide
+                                                        name="x"
+                                                        class="h-3.5 w-3.5"
+                                                    ></i-lucide>
+                                                    {{
+                                                        t(
+                                                            'rext.available.remove'
                                                         )
                                                     }}
                                                 </button>

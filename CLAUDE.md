@@ -1,6 +1,8 @@
 see @AGENTS.md
 
-# Agent workflow rules（agent 工作流长期规则；项目规范见 AGENTS.md / docs/，任务历史见 docs/archive/）
+# Agent workflow rules（agent 工作流长期规则；项目规范见 AGENTS.md）
+
+> `docs/`（计划、归档、UI 规范）是维护者本地笔记，已 gitignore，不在仓库中；任务历史仅本地保留。
 
 - **行尾**：本仓库 LF/CRLF 混杂。任何编辑后先比对 `git diff --stat` 与语义 diff（`git diff --ignore-cr-at-eol`）；发现整文件行尾翻转，先按 HEAD 方向归一化再冻结/提交。
 - **REXT 集成测试**：`REXT_SAMPLE_ZIP=<样本zip> cargo test rext_sample -- --include-ignored`（默认 ignored，无环境变量时自动跳过；单元测试直接 `cargo test rext`）。

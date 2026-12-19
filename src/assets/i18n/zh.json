@@ -211,12 +211,23 @@
             "clearDirectory": "清除",
             "selectDirectoryTitle": "选择模组归档目录"
         },
+        "workshopScan": {
+            "title": "扫描创意工坊",
+            "hint": "关闭后不再读取创意工坊目录，RWRMI 与 REXT 的插件列表都将为空；已安装的插件和 RExtCore 不受影响。"
+        },
         "rextWorkshop": {
-            "title": "REXT Workshop 目录",
-            "hint": "可选：包含 .rextpkg 插件包的目录，用于显示可安装插件。留空则只显示已安装插件。",
-            "selectDirectory": "选择",
-            "clearDirectory": "清除",
-            "selectDirectoryTitle": "选择 REXT Workshop 目录"
+            "title": "REXT 扫描目录",
+            "hint": "可选：可添加多个包含 .rextpkg 插件包的扫描目录（例如每个子插件各自一个创意工坊项目）。留空则自动从游戏安装目录推导 Steam 创意工坊项目。",
+            "addDirectory": "添加目录",
+            "clearDirectories": "清空",
+            "removeDirectory": "移除该目录",
+            "empty": "未配置扫描目录：将自动检测游戏安装目录下的 Steam 创意工坊项目。",
+            "selectDirectoryTitle": "选择 REXT 扫描目录（可多选）"
+        },
+        "removedWorkshop": {
+            "title": "已移除的创意工坊项目",
+            "hint": "这些项目已从列表中移除，文件仍在创意工坊目录中。恢复后它们会重新出现在 RWRMI 与 REXT 列表中。",
+            "restore": "恢复"
         },
         "rextBackupLimit": "REXT 备份保留数量",
         "rextBackupLimitHint": "超过该数量的旧事务备份目录会在每次操作后删除；backups/original 永不清理。",
@@ -419,6 +430,30 @@
             "confirmDeleteDesc": "确定要删除 \"{{ name }}\" 吗？此操作无法撤销。",
             "confirmReinstallTitle": "确认重新安装",
             "confirmReinstallDesc": "确定要重新安装 \"{{ name }}\" 吗？这将覆盖游戏目录中的现有文件。"
+        },
+        "workshop": {
+            "title": "创意工坊",
+            "hint": "自动检测游戏所在 Steam 库中已订阅的 RWR 创意工坊内容；安装时只复制模组目录 media/，截图和文档不会写入游戏目录。",
+            "refresh": "重新扫描",
+            "empty": "未检测到已订阅的创意工坊内容。",
+            "scanDisabled": "创意工坊扫描已关闭。",
+            "scanDisabledDesc": "在设置中开启「扫描创意工坊」后，这里会列出已订阅的内容。",
+            "open": "打开目录",
+            "remove": "移除",
+            "removeHint": "从列表移除（不会删除已下载的文件，可在设置中恢复）",
+            "install": "安装",
+            "rextItem": "REXT 包",
+            "noArchive": "该创意工坊项目没有可安装的模组压缩包。",
+            "meta": "{{packages}} 个模组 · {{size}}",
+            "errors": {
+                "rwrmi_no_workshop": "游戏目录不在 Steam 库布局中，无法定位创意工坊内容。",
+                "rwrmi_no_archive": "该创意工坊项目没有可安装的模组压缩包（需要包含 config.json 的 zip）。",
+                "rwrmi_no_game_dir": "尚未设置游戏安装目录。",
+                "rwrmi_no_target_dir": "尚未设置安装目标目录。",
+                "rwrmi_target_missing": "安装目标目录不存在。",
+                "rwrmi_item_missing": "创意工坊项目目录不存在。",
+                "rwrmi_unsafe_path": "创意工坊项目中含有不安全的路径，已中止安装。"
+            }
         }
     },
     "rext": {
@@ -427,7 +462,7 @@
         "refresh": "刷新",
         "installFromFile": "从文件安装",
         "install": "安装",
-        "installAndEnable": "装并启用",
+        "installAndEnable": "安装并启用",
         "loading": "正在读取 REXT 状态...",
         "progress": {
             "gameCheck": "正在检查游戏运行状态…",
@@ -456,6 +491,11 @@
             "installer_core_update_same_version": "该 RExtCore 版本已经安装。请使用重装或修复，而不是更新。",
             "installer_dependency_cycle": "插件依赖关系存在循环。",
             "installer_dependency_missing": "缺少必需的前置插件。",
+            "detail_pair": "「{{plugin}}」需要「{{dependency}}」，但它还没有安装。",
+            "detail_version": "「{{plugin}}」需要「{{dependency}}」{{required}}，当前安装的是 {{installed}}。",
+            "detail_dependent": "已安装的「{{dependent}}」需要「{{plugin}}」{{required}}。",
+            "detail_unreadable": "「{{plugin}}」无法使用「{{dependency}}」：该依赖不可用（可能已损坏或缺少必需文件）。",
+            "detail_not_enabled": "「{{plugin}}」需要先启用「{{dependency}}」。",
             "installer_dependency_not_enabled": "必需的前置插件未启用。",
             "installer_dependency_unreadable": "无法读取前置插件的清单。",
             "installer_dependency_version": "前置插件不满足版本要求。",
@@ -654,7 +694,7 @@
             "compat": "兼容基线 {{ version }}",
             "notInstalled": "RExtCore 未安装",
             "notInstalledDesc": "在该游戏目录安装 RExtCore 之前，子插件无法运行。",
-            "disabledHint": "启用状态由游戏主程序是否带有 RExtCore 补丁决定（规范 §9.5）——ogre_init.cfg 只有补丁后的主程序才会读取。点击“启用”可为当前主程序打补丁。",
+            "disabledHint": "游戏主程序还没有应用 RExtCore 补丁，所以插件不会被加载。点“启用”会为主程序打补丁，之后 RExtCore 和已启用的插件就会正常工作。",
             "uninstallTitle": "卸载 RExtCore",
             "uninstallConfirm": "确定卸载 \"{{ name }}\"？游戏主程序将使用原版备份还原，配置默认保留。",
             "update": "从包更新…",
@@ -701,10 +741,12 @@
         "available": {
             "title": "可安装插件包",
             "empty": "暂无可安装插件包",
-            "emptyDesc": "将 .rextpkg 插件包放入已配置的 Workshop 目录后刷新。",
-            "noWorkshop": "未配置 REXT Workshop 目录，仅显示已安装插件。",
+            "emptyDesc": "将 .rextpkg 插件包放入已配置的扫描目录后刷新。",
+            "noWorkshop": "未配置扫描目录，且未检测到 Steam 创意工坊项目中的插件包。",
             "needsUpdate": "可更新",
             "corePackage": "核心包",
+            "remove": "移除",
+            "removeHint": "从列表移除该创意工坊项目（文件保留，可在设置中恢复）",
             "compatible": "兼容",
             "incompatible": "不兼容"
         },

@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-19
+
+### Added
+
+- **Steam Workshop for both mod types**: subscribed RWR Workshop items are detected automatically from every Steam library of the game's client and shown in two places:
+  - On **Install** (RWRMI), items that ship an installable mod archive (a zip containing `config.json`) are listed with one-click install; the archive is extracted with the same rules as "install from file", and files it overwrites are backed up first so the previous state can be restored.
+  - On **REXT Plugins**, `.rextpkg` packages are discovered at the first level of each Workshop item directory.
+  - A new **Scan the Workshop** switch in Settings turns both lists off entirely (no filesystem reads); a removed item can be restored from Settings.
+- **Multiple REXT scan directories**: the Settings list accepts several directories (for example one Workshop project per sub-plugin or a local folder), removes or clears them individually, and falls back to the Steam-derived items when empty. The old single-directory setting is migrated. Duplicate packages collapse to the highest version.
+- **Automatic dependency enabling**: enabling a sub-plugin now enables its installed dependency chain first (dependencies before dependents, transitive, deduplicated). Missing, broken, version-mismatched, conflicting or cyclic dependencies still fail with a structured error and write nothing.
+- **Per-item removal**: any Workshop item can be hidden from the RWRMI and REXT lists without touching the files on disk; Settings lists the removed items and can restore them.
+- **Dependency errors name the plugin**: dependency failures now say which plugin needs which dependency (and the required version), instead of a generic sentence.
+
+### Changed
+
+- **REXT scan directories** (renamed from "REXT Workshop directories"): they can hold any directory with `.rextpkg` packages; the Steam Workshop auto-detection is a fallback when the list is empty.
+- **RWRMI Workshop listing** shows only items with an installable archive — unpacked working copies are no longer listed. Cross-library duplicates collapse to the copy with installable content.
+- The disabled RExtCore badge is now solid red for clear contrast in both themes, and its hint explains the state in plain words.
+
+### Fixed
+
+- A larger stale Workshop copy (an item without archive or recognized content) could shadow the installable copy of the same subscription across libraries; the installable copy now wins.
+- Installing a Workshop item over existing files lost the rollback backup the previous copy path created; overwritten files are backed up again.
+- Chinese label for the install action reads “安装并启用”.
+
+### 中文
+
+**新增**
+
+- **创意工坊（RWRMI + REXT）**：自动从游戏所在 Steam 客户端的全部库发现已订阅的 RWR 创意工坊内容——安装页列出带可安装压缩包（含 `config.json` 的 zip）的项目并支持一键安装（覆盖前备份，可恢复）；REXT 插件页从每个工坊项目第一层发现 `.rextpkg`。设置新增「扫描创意工坊」总开关，关闭后两侧都不读取工坊目录；移除的项目可在设置中恢复。
+- **REXT 扫描目录可配置多个**：每个子插件可各用独立的创意工坊项目或本地目录；支持添加、逐项移除、清空；留空时回退自动推导 Steam 创意工坊项目；旧单目录设置自动迁移。同插件多版本合并取最高。
+- **启用子插件自动启用依赖链**：递归启用已安装的前置依赖（依赖在前、传递、去重）；缺失/损坏/版本不符/冲突/循环仍给出结构化错误且不写入。
+- **依赖错误带上下文**：明确指出「哪个插件需要哪个依赖（及版本）」。
+
+**变更**
+
+- 「REXT Workshop 目录」改名为「REXT 扫描目录」——它可指向任意含 `.rextpkg` 的目录，Steam 工坊自动推导只是列表为空时的回退。
+- RWRMI 工坊列表只列出带可安装压缩包的项目（解包工作目录不再列出）；跨库重复项合并时优先选择可安装的那份。
+- RExtCore 禁用态徽章改为实心红色（亮/暗主题下对比更清晰）。
+
+**修复**
+
+- 修复同一订阅在多个 Steam 库存在副本时，较大的陈旧副本（无压缩包/无可识别内容）会遮蔽可安装副本的问题。
+- 修复工坊项目覆盖安装时丢失备份（无法回滚）的问题。
+- 中文文案「装并启用」改为「安装并启用」。
+
 ## [0.5.0] - 2026-12-15
 
 ### Added

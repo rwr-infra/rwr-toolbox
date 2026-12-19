@@ -259,38 +259,67 @@ pub fn scan_workshop_dir(
     Ok(WorkshopScan { packages })
 }
 
-/// Derive the Steam Workshop directories for a game installation (spec §9.2,
-/// auto-detected layout).
+/// Steam Workshop item directories holding REXT packages for a game
+/// installation (spec §9.2, auto-detected layout).
 ///
-/// From `<steamapps>/common/<Game>` the sibling `steamapps` tree is located,
-/// the app whose `appmanifest_<id>.acf` declares `installdir == <Game>` is
-/// matched, and every `workshop/content/<id>/<item>` directory that keeps at
-/// least one `.rextpkg` at its first level is returned. The manual Workshop
+/// The game installation yields its library through `<lib>/steamapps/common/<Game>`;
+/// every Steam library (the game's own plus everything listed in each
+/// `libraryfolders.vdf`) contributes `workshop/content/<app_id>/<item>`, and an
+/// item qualifies only when a `.rextpkg` sits **directly** inside it (§9.2
+/// first-level rule — packages nested in a subdirectory are ignored so a mod's
+/// own files are never mistaken for a package).
+///
+/// The app id comes from the game's `appmanifest_<id>.acf` (`installdir`
+/// match); without one, the well-known RWR id is used. The manual Workshop
 /// setting, when configured, always wins over this derivation.
-pub fn derive_workshop_dirs(game_dir: &Path) -> Vec<PathBuf> {
-    let Some(common) = game_dir.parent() else {
-        return Vec::new();
-    };
-    let Some(steamapps) = common.parent() else {
-        return Vec::new();
-    };
-    if !steamapps
-        .file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("steamapps"))
-    {
-        return Vec::new();
-    }
-    let game_folder = game_dir
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    if game_folder.is_empty() {
-        return Vec::new();
-    }
+pub fn derive_workshop_dirs(game_dir: &Path, disabled_items: &[String]) -> Vec<PathBuf> {
+    let app_id = game_dir
+        .parent()
+        .and_then(|common| common.parent())
+        .and_then(|steamapps| manifest_app_id(steamapps, game_dir))
+        .unwrap_or_else(|| crate::steam_library::RWR_APP_ID.to_string());
 
-    let mut app_id = None;
+    let libraries = crate::steam_library::game_library_roots(game_dir);
+
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for library in libraries {
+        let content_root = crate::steam_library::workshop_content_dir(&library, &app_id);
+        let Ok(items) = fs::read_dir(&content_root) else {
+            continue;
+        };
+        dirs.extend(
+            items
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+                .map(|entry| entry.path())
+                .filter(|path| first_level_package(path))
+                .filter(|path| {
+                    // Items the user removed from the toolbox stay untouched on
+                    // disk but are no longer offered (settings
+                    // `disabledWorkshopItems`).
+                    let id = path.file_name().map(|name| name.to_string_lossy());
+                    match id {
+                        Some(id) => !disabled_items.iter().any(|item| item == id.as_ref()),
+                        None => true,
+                    }
+                }),
+        );
+    }
+    dirs.sort();
+    dirs.dedup();
+    dirs
+}
+
+/// App id declared by the `appmanifest_<id>.acf` whose `installdir` names
+/// `game_dir`'s own folder.
+///
+/// A library holds many manifests; matching on `installdir` is what ties one
+/// of them to this installation. Manifests are visited in sorted order so the
+/// result is deterministic when several declare the same `installdir`.
+fn manifest_app_id(steamapps: &Path, game_dir: &Path) -> Option<String> {
+    let game_folder = game_dir.file_name()?.to_string_lossy();
     let Ok(manifests) = fs::read_dir(steamapps) else {
-        return Vec::new();
+        return None;
     };
     let mut manifests: Vec<PathBuf> = manifests
         .filter_map(Result::ok)
@@ -311,34 +340,19 @@ pub fn derive_workshop_dirs(game_dir: &Path) -> Vec<PathBuf> {
         let Some(installdir) = acf_value(&content, "installdir") else {
             continue;
         };
-        if installdir.eq_ignore_ascii_case(&game_folder) {
-            let stem = manifest
-                .file_name()
-                .and_then(|name| name.to_str())
-                .and_then(|name| name.strip_prefix("appmanifest_"))
-                .and_then(|name| name.strip_suffix(".acf"));
-            if let Some(id) = stem {
-                app_id = Some(id.to_string());
-                break;
-            }
+        if !installdir.eq_ignore_ascii_case(&game_folder) {
+            continue;
+        }
+        let id = manifest
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix("appmanifest_"))
+            .and_then(|name| name.strip_suffix(".acf"));
+        if let Some(id) = id {
+            return Some(id.to_string());
         }
     }
-    let Some(app_id) = app_id else {
-        return Vec::new();
-    };
-
-    let content_root = steamapps.join("workshop").join("content").join(&app_id);
-    let Ok(items) = fs::read_dir(&content_root) else {
-        return Vec::new();
-    };
-    let mut dirs: Vec<PathBuf> = items
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
-        .map(|entry| entry.path())
-        .filter(|path| first_level_package(path))
-        .collect();
-    dirs.sort();
-    dirs
+    None
 }
 
 /// The value of one top-level quoted key inside a Valve ACF manifest.
@@ -382,12 +396,83 @@ pub fn scan_derived_workshops(
         let partial = scan_workshop_dir(dir, &installed)?;
         workshop.packages.extend(partial.packages);
     }
+    // Two Workshop items may ship the same plugin (a resubscribed or renamed
+    // item); collapse them the same way the manual multi-directory scan does.
+    workshop.packages = merge_available_packages(workshop.packages);
     let entries = merge_entries(&installed, &workshop);
     Ok(ScanReport {
         installed,
         workshop,
         entries,
     })
+}
+
+/// Scan one game directory across multiple configured Workshop directories
+/// (spec §9.2).
+///
+/// Each directory is scanned independently at its first level. A missing
+/// directory contributes nothing, an existing non-directory path is returned
+/// as a warning instead of aborting the scan, and any other failure aborts
+/// with `Err`. Packages from all directories are merged by plugin identity
+/// with the highest version winning, matching [`merge_entries`] (spec §9.2).
+pub fn scan_workshops_tolerant(
+    game_dir: &Path,
+    workshop_dirs: &[PathBuf],
+) -> Result<(ScanReport, Vec<ScanError>), ScanError> {
+    let installed = scan_game_dir(game_dir)?;
+    let mut packages = Vec::new();
+    let mut warnings = Vec::new();
+    for dir in workshop_dirs {
+        match scan_workshop_dir(dir, &installed) {
+            Ok(partial) => packages.extend(partial.packages),
+            Err(error @ ScanError::WorkshopNotDirectory { .. }) => warnings.push(error),
+            Err(error) => return Err(error),
+        }
+    }
+    let workshop = WorkshopScan {
+        packages: merge_available_packages(packages),
+    };
+    let entries = merge_entries(&installed, &workshop);
+    Ok((
+        ScanReport {
+            installed,
+            workshop,
+            entries,
+        },
+        warnings,
+    ))
+}
+
+/// Keep the highest version available package per kind and name across
+/// Workshop directories; incompatible packages are kept as-is.
+fn merge_available_packages(packages: Vec<WorkshopPackage>) -> Vec<WorkshopPackage> {
+    let mut merged: Vec<WorkshopPackage> = Vec::with_capacity(packages.len());
+    for package in packages {
+        let index = match &package {
+            WorkshopPackage::Available(candidate) => {
+                merged.iter().position(|existing| match existing {
+                    WorkshopPackage::Available(available) => {
+                        available.kind == candidate.kind
+                            && names_conflict(&available.name, &candidate.name)
+                    }
+                    WorkshopPackage::Incompatible(_) => false,
+                })
+            }
+            WorkshopPackage::Incompatible(_) => None,
+        };
+        let Some(index) = index else {
+            merged.push(package);
+            continue;
+        };
+        if let (WorkshopPackage::Available(existing), WorkshopPackage::Available(candidate)) =
+            (&mut merged[index], &package)
+        {
+            if candidate.version > existing.version {
+                *existing = candidate.clone();
+            }
+        }
+    }
+    merged
 }
 
 /// Scan one game directory and an optional Workshop directory into a merged

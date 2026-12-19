@@ -143,9 +143,17 @@ export class RextService {
         trimToNull(this.settingsService.settings().gameInstallDirectory),
     );
 
-    /** Optional REXT Workshop directory, trimmed; `null` when unset. */
-    readonly workshopDirSig = computed(() =>
-        trimToNull(this.settingsService.settings().rextWorkshopDirectory),
+    /**
+     * Configured REXT scan directories, trimmed; empty when unset.
+     *
+     * An empty list lets the backend derive the Steam Workshop item dirs from
+     * the game installation (spec §9.2).
+     */
+    readonly workshopDirsSig = computed(() =>
+        this.settingsService
+            .settings()
+            .rextWorkshopDirectories.map((path) => path.trim())
+            .filter((path) => path !== ''),
     );
 
     /**
@@ -186,10 +194,25 @@ export class RextService {
         return from(
             invoke<RextScanView>('rext_scan', {
                 gameDir,
-                workshopDir: this.getWorkshopDir(),
+                workshopDirs: this.getWorkshopDirs(),
+                disabledItems:
+                    this.settingsService.getDisabledWorkshopItems(),
+                // `false` runs an installed-only scan on the backend: the
+                // core and installed plugins are still refreshed while the
+                // Workshop filesystem stays untouched.
+                scanWorkshop: this.settingsService.getWorkshopScanEnabled(),
             }),
         ).pipe(
             tap((view) => {
+                // A scan started while Workshop scanning was enabled can
+                // finish after the switch was turned off (the page was
+                // revisited or Settings toggled). Never restore packages in
+                // that case: the current setting wins at commit time.
+                const workshopEnabled =
+                    this.settingsService.getWorkshopScanEnabled();
+                const committed: RextScanView = workshopEnabled
+                    ? view
+                    : { ...view, available: [], incompatible: [] };
                 // A scan may describe rebuilt packages at the same paths.
                 this.previewGeneration += 1;
                 // Invalidate only entries whose file changed on disk: the
@@ -198,7 +221,7 @@ export class RextService {
                 // unrelated mutation) leaves every thumbnail cached instead
                 // of paying one full package validation per row.
                 const seen = new Map<string, number>();
-                for (const pkg of view.available) {
+                for (const pkg of committed.available) {
                     seen.set(pkg.path, pkg.modifiedMs);
                 }
                 for (const [path, mtime] of this.previewMtimes) {
@@ -213,7 +236,7 @@ export class RextService {
                 for (const [path, mtime] of seen) {
                     this.previewMtimes.set(path, mtime);
                 }
-                this.scanState.set(view);
+                this.scanState.set(committed);
             }),
             catchError((error: unknown) => {
                 this.scanState.set(null);
@@ -424,8 +447,8 @@ export class RextService {
         return trimToNull(this.settingsService.getGameInstallDirectory());
     }
 
-    getWorkshopDir(): string | null {
-        return trimToNull(this.settingsService.getRextWorkshopDirectory());
+    getWorkshopDirs(): string[] {
+        return this.workshopDirsSig();
     }
 
     clearError(): void {

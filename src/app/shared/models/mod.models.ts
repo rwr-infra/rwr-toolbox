@@ -110,3 +110,27 @@ export interface ModArchiveEntry {
     gameVersion?: string;
     authors?: string[];
 }
+
+/**
+ * A subscribed Steam Workshop item shown on the RWRMI install page.
+ *
+ * Mirrors `rwrmi::WorkshopModView`. Only items that ship an installable
+ * archive are listed: the installer extracts that zip, so an unpacked
+ * `media/` tree alone never appears here.
+ */
+export interface WorkshopModView {
+    itemId: string;
+    path: string;
+    title: string;
+    packageCount: number;
+    sizeBytes: number;
+    modifiedMs: number;
+    updatedAt: number | null;
+    kind: 'rext' | 'rwrmi' | 'other';
+    /**
+     * The item's installable archive (`config.json` + `media/` zip produced by
+     * this toolbox's bundler). Always present: an item without one is not
+     * listed at all.
+     */
+    archive: string;
+}

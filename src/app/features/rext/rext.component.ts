@@ -68,7 +68,7 @@ export class RextComponent implements OnInit {
     readonly loading = this.rextService.loadingSig;
     readonly error = this.rextService.errorSig;
     readonly gameDir = this.rextService.gameDirSig;
-    readonly workshopDir = this.rextService.workshopDirSig;
+    readonly workshopDirs = this.rextService.workshopDirsSig;
 
     /** Transaction backups kept after each successful mutation (TASK #2). */
     readonly backupLimit = computed(
@@ -247,6 +247,38 @@ export class RextComponent implements OnInit {
                     });
             }
         });
+    }
+
+    /**
+     * Hides the Workshop item a package came from.
+     *
+     * The item's files stay on disk; it is recorded in
+     * `disabledWorkshopItems` and disappears from both the REXT and RWRMI
+     * lists until restored in Settings. Manually configured directories have
+     * no item id and offer no such action.
+     */
+    onRemoveWorkshopItem(pkg: RextAvailableView): void {
+        const itemId = pkg.workshopItemId;
+        if (!itemId || this.loading()) {
+            return;
+        }
+        // Hold the busy state while the settings write is in flight. Otherwise
+        // a user could open the file picker before the write settles; the
+        // follow-up scan would queue behind the picker's busy flag, and
+        // canceling the picker clears that flag without flushing the queue.
+        this.rextService.beginBusy();
+        this.settingsService
+            .setWorkshopItemEnabled(itemId, false)
+            .then(() => {
+                this.rextService.endBusy();
+                // `scan()` sets the loading flag synchronously and only its
+                // subscription runs the state update and clears the flag, so
+                // the result must be subscribed (same as `refresh()`).
+                this.rextService.scan().subscribe();
+            })
+            .catch(() => {
+                this.rextService.endBusy();
+            });
     }
 
     /** Install one scanned Workshop package, optionally enabling it. */
@@ -521,6 +553,66 @@ export class RextComponent implements OnInit {
                 ? [{ dependent, dependency }]
                 : [];
         });
+    }
+
+    /**
+     * The concrete plugin/dependency names behind a dependency error.
+     *
+     * The i18n headline states the situation in the player's language; this
+     * adds which plugin and which dependency, which the generic sentence
+     * cannot express. Empty when the backend sent no names.
+     */
+    protected dependencyContext(error: RextError | null): string | null {
+        const details = error?.details;
+        if (!details) {
+            return null;
+        }
+        const text = (key: string): string | null => {
+            const value = details[key];
+            return typeof value === 'string' && value !== '' ? value : null;
+        };
+        const plugin = text('plugin');
+        const dependency = text('dependency');
+        const required = text('required');
+        const installed = text('installed');
+        const dependent = text('dependent');
+
+        if (plugin && dependency) {
+            if (required && installed) {
+                return this.translocoService.translate(
+                    'rext.errors.detail_version',
+                    { plugin, dependency, required, installed },
+                );
+            }
+            switch (error?.code) {
+                case 'installer.dependency_missing':
+                    return this.translocoService.translate(
+                        'rext.errors.detail_pair',
+                        { plugin, dependency },
+                    );
+                case 'installer.dependency_unreadable':
+                    return this.translocoService.translate(
+                        'rext.errors.detail_unreadable',
+                        { plugin, dependency },
+                    );
+                case 'installer.dependency_not_enabled':
+                    return this.translocoService.translate(
+                        'rext.errors.detail_not_enabled',
+                        { plugin, dependency },
+                    );
+                default:
+                    // Unknown code: the headline already explains the
+                    // situation; do not claim the dependency is missing.
+                    return null;
+            }
+        }
+        if (dependent && plugin && required) {
+            return this.translocoService.translate(
+                'rext.errors.detail_dependent',
+                { dependent, plugin, required },
+            );
+        }
+        return null;
     }
 
     /** String entries of `details.dependents`, when the backend supplied them. */

@@ -1,12 +1,13 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, from, of, throwError, forkJoin } from 'rxjs';
-import { catchError, finalize, switchMap, map } from 'rxjs/operators';
+import { catchError, finalize, switchMap, map, tap } from 'rxjs/operators';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
     ModReadInfo,
     ModInstallOptions,
     ModArchiveEntry,
+    WorkshopModView,
 } from '../../../shared/models/mod.models';
 import { SettingsService } from '../../../core/services/settings.service';
 
@@ -24,11 +25,19 @@ export class ModService {
     private loadingState = signal<boolean>(false);
     private errorState = signal<string | null>(null);
     private pendingReinstallPathState = signal<string | null>(null);
+    private workshopState = signal<WorkshopModView[]>([]);
+    private workshopErrorState = signal<string | null>(null);
+    private workshopLoadingState = signal<boolean>(false);
 
     readonly loadingSig = this.loadingState.asReadonly();
     readonly errorSig = this.errorState.asReadonly();
     readonly pendingReinstallPathSig =
         this.pendingReinstallPathState.asReadonly();
+    /** Subscribed Workshop items (empty until scanned). */
+    readonly workshopSig = this.workshopState.asReadonly();
+    /** Workshop scan/install error, raw backend code when structured. */
+    readonly workshopErrorSig = this.workshopErrorState.asReadonly();
+    readonly workshopLoadingSig = this.workshopLoadingState.asReadonly();
 
     readModInfo(filePath: string): Observable<ModReadInfo> {
         this.loadingState.set(true);
@@ -355,6 +364,79 @@ export class ModService {
             finalize(() => {
                 this.loadingState.set(false);
             }),
+        );
+    }
+
+    /**
+     * Subscribed Workshop items of the game's Steam client.
+     *
+     * The backend resolves library siblings through `libraryfolders.vdf`, so
+     * a game installed in a secondary library still lists every item. A game
+     * directory outside a Steam layout yields the `rwrmi.no_workshop` code.
+     */
+    scanWorkshop(): Observable<WorkshopModView[]> {
+        const gamePath = this.getGamePath();
+        if (!gamePath) {
+            this.workshopState.set([]);
+            return throwError(() => 'rwrmi.no_game_dir');
+        }
+        // The switch keeps the Workshop off the filesystem entirely: no scan,
+        // no rows, no startup cost (settings `workshopScanEnabled`).
+        if (!this.settingsService.getWorkshopScanEnabled()) {
+            this.workshopState.set([]);
+            this.workshopErrorState.set(null);
+            this.workshopLoadingState.set(false);
+            return of([]);
+        }
+        this.workshopLoadingState.set(true);
+        this.workshopErrorState.set(null);
+        return from(
+            invoke<WorkshopModView[]>('rwrmi_scan_workshop', {
+                gameDir: gamePath,
+                disabledItems:
+                    this.settingsService.getDisabledWorkshopItems(),
+            }),
+        ).pipe(
+            tap((items) => this.workshopState.set(items)),
+            catchError((error) => {
+                // A failed scan must not leave the previous game's rows
+                // beside the new error (e.g. `rwrmi.no_workshop` after
+                // switching to a standalone install).
+                this.workshopState.set([]);
+                this.workshopErrorState.set(String(error));
+                return of([] as WorkshopModView[]);
+            }),
+            finalize(() => this.workshopLoadingState.set(false)),
+        );
+    }
+
+    /** Copy one Workshop item's `media/` into the install target. */
+    installWorkshopItem(item: WorkshopModView): Observable<string> {
+        const targetPath = this.getTargetPath();
+        if (!targetPath) {
+            return throwError(() => 'rwrmi.no_target_dir');
+        }
+        this.workshopLoadingState.set(true);
+        this.workshopErrorState.set(null);
+        return from(
+            // Tauri expects the camelCase form of the Rust `item_dir`.
+            invoke<string>('rwrmi_install_workshop_item', {
+                itemDir: item.path,
+                targetPath,
+            }),
+        ).pipe(
+            catchError((error) => {
+                this.workshopErrorState.set(String(error));
+                return throwError(() => error);
+            }),
+            finalize(() => this.workshopLoadingState.set(false)),
+        );
+    }
+
+    /** Reveal one Workshop item folder in the file manager. */
+    openWorkshopItem(item: WorkshopModView): Observable<void> {
+        return from(
+            invoke<void>('rwrmi_open_workshop_item', { path: item.path }),
         );
     }
 

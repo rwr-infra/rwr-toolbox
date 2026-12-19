@@ -37,12 +37,40 @@ export function normalizeRextBackupLimit(limit: number): number {
 }
 
 /**
+ * Normalize a stored REXT scan directory list.
+ *
+ * Non-strings and blanks are dropped, entries are trimmed, and exact
+ * duplicates collapse keeping the first occurrence. Matching is exact because
+ * the backend dedupes `PathBuf`s, which are case-sensitive: on such a
+ * filesystem `C:/mods` and `C:/Mods` are two different directories and both
+ * must stay scannable.
+ */
+export function normalizeRextWorkshopDirectories(value: unknown): string[] {
+    if (!Array.isArray(value)) {
+        return [];
+    }
+    const seen = new Set<string>();
+    const directories: string[] = [];
+    for (const entry of value) {
+        if (typeof entry !== 'string') continue;
+        const trimmed = entry.trim();
+        if (trimmed === '') continue;
+        if (seen.has(trimmed)) continue;
+        seen.add(trimmed);
+        directories.push(trimmed);
+    }
+    return directories;
+}
+
+/**
  * Default application settings
  */
 const DEFAULT_SETTINGS: AppSettings = {
     apiEndpoint: 'global',
     gameInstallDirectory: null,
-    rextWorkshopDirectory: null,
+    rextWorkshopDirectories: [],
+    disabledWorkshopItems: [],
+    workshopScanEnabled: true,
     rextBackupLimit: REXT_BACKUP_LIMIT_DEFAULT,
     steamLaunchBoolParams: {
         skip_nat_server_usage: false,
@@ -222,16 +250,39 @@ export class SettingsService {
             if (!stored.modArchiveEntries) {
                 stored.modArchiveEntries = DEFAULT_SETTINGS.modArchiveEntries;
             }
-            // Keep REXT Workshop directory backward compatible if missing.
-            if (
-                !stored.rextWorkshopDirectory &&
-                stored.rextWorkshopDirectory !== null
-            ) {
-                stored.rextWorkshopDirectory =
-                    DEFAULT_SETTINGS.rextWorkshopDirectory;
-            }
+            // Migrate the single REXT scan directory (pre-multi-directory
+            // builds) into the list. The legacy key is unioned, not replaced:
+            // a user who runs an older build again can leave both keys present,
+            // and the directory configured there must survive the round trip.
+            stored.rextWorkshopDirectories = normalizeRextWorkshopDirectories([
+                ...(typeof stored.rextWorkshopDirectory === 'string'
+                    ? [stored.rextWorkshopDirectory]
+                    : []),
+                ...(Array.isArray(stored.rextWorkshopDirectories)
+                    ? stored.rextWorkshopDirectories
+                    : []),
+            ]);
+            delete stored.rextWorkshopDirectory;
+
+            // Workshop items are imported by default; the list only records the
+            // ids a user removed, so a missing key or a non-array is an empty
+            // list (every item visible) and junk entries are dropped.
+            stored.disabledWorkshopItems = Array.isArray(
+                stored.disabledWorkshopItems,
+            )
+                ? stored.disabledWorkshopItems
+                      .filter(
+                          (entry: unknown): entry is string =>
+                              typeof entry === 'string' && entry.trim() !== '',
+                      )
+                      .map((entry: string) => entry.trim())
+                : [...DEFAULT_SETTINGS.disabledWorkshopItems];
 
             // Keep the REXT transaction backup limit backward compatible:
+            if (typeof stored.workshopScanEnabled !== 'boolean') {
+                stored.workshopScanEnabled = DEFAULT_SETTINGS.workshopScanEnabled;
+            }
+
             // settings stored before the key existed (or a non-number) fall
             // back to the default, and out-of-range values are clamped.
             if (typeof stored.rextBackupLimit !== 'number') {
@@ -533,12 +584,45 @@ export class SettingsService {
         await this.updateSettings({ gameInstallDirectory: path });
     }
 
-    getRextWorkshopDirectory(): string | null {
-        return this.settingsState().rextWorkshopDirectory;
+    getRextWorkshopDirectories(): string[] {
+        return this.settingsState().rextWorkshopDirectories;
     }
 
-    async setRextWorkshopDirectory(path: string | null): Promise<void> {
-        await this.updateSettings({ rextWorkshopDirectory: path });
+    /**
+     * Replace the REXT scan directory list.
+     *
+     * Entries are trimmed and exact duplicates collapse, matching the backend
+     * (`commands.rs` dedupes `PathBuf`s, which are case-sensitive): on a
+     * case-sensitive filesystem `C:/mods` and `C:/Mods` are different
+     * directories and both are kept.
+     */
+    async setRextWorkshopDirectories(paths: string[]): Promise<void> {
+        await this.updateSettings({
+            rextWorkshopDirectories: normalizeRextWorkshopDirectories(paths),
+        });
+    }
+
+    getDisabledWorkshopItems(): string[] {
+        return this.settingsState().disabledWorkshopItems;
+    }
+
+    /** Hide (`false`) or restore (`true`) one Workshop item id. */
+    async setWorkshopItemEnabled(itemId: string, enabled: boolean): Promise<void> {
+        const current = this.getDisabledWorkshopItems();
+        const next = enabled
+            ? current.filter((id) => id !== itemId)
+            : current.includes(itemId)
+              ? current
+              : [...current, itemId];
+        await this.updateSettings({ disabledWorkshopItems: next });
+    }
+
+    getWorkshopScanEnabled(): boolean {
+        return this.settingsState().workshopScanEnabled;
+    }
+
+    async setWorkshopScanEnabled(enabled: boolean): Promise<void> {
+        await this.updateSettings({ workshopScanEnabled: enabled });
     }
 
     getRextBackupLimit(): number {

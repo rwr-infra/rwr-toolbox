@@ -211,12 +211,23 @@
             "clearDirectory": "Clear",
             "selectDirectoryTitle": "Select Mod Archive Directory"
         },
+        "workshopScan": {
+            "title": "Scan the Workshop",
+            "hint": "When off, the Workshop directories are not read: both the RWRMI and the REXT package lists stay empty. Installed plugins and RExtCore are unaffected."
+        },
         "rextWorkshop": {
-            "title": "REXT Workshop Directory",
-            "hint": "Optional: directory containing .rextpkg plugin packages to list as installable. Leave empty to show installed plugins only.",
-            "selectDirectory": "Select",
-            "clearDirectory": "Clear",
-            "selectDirectoryTitle": "Select REXT Workshop Directory"
+            "title": "REXT scan directories",
+            "hint": "Optional: add one or more scan directories holding .rextpkg packages (for example one Workshop project per sub-plugin). Leave the list empty to auto-detect the Steam Workshop items from the game installation.",
+            "addDirectory": "Add directory",
+            "clearDirectories": "Clear all",
+            "removeDirectory": "Remove this directory",
+            "empty": "No scan directory configured: Steam Workshop items under the game installation are detected automatically.",
+            "selectDirectoryTitle": "Select REXT scan directories"
+        },
+        "removedWorkshop": {
+            "title": "Removed Workshop items",
+            "hint": "These items were removed from the lists; their files stay in the Workshop folder. Restoring one brings it back to both the RWRMI and REXT lists.",
+            "restore": "Restore"
         },
         "rextBackupLimit": "REXT backup retention (transactions)",
         "rextBackupLimitHint": "Old transaction backup folders beyond this count are deleted after each operation. backups/original is never removed.",
@@ -419,6 +430,30 @@
             "confirmDeleteDesc": "Are you sure you want to delete \"{{ name }}\"? This action cannot be undone.",
             "confirmReinstallTitle": "Confirm Re-install",
             "confirmReinstallDesc": "Are you sure you want to re-install \"{{ name }}\"? This will overwrite existing files in the game directory."
+        },
+        "workshop": {
+            "title": "Steam Workshop",
+            "hint": "Subscribed RWR Workshop items are detected automatically from the Steam library that holds the game. Installing copies only the mod's media/ folder, so screenshots and documents never reach the game directory.",
+            "refresh": "Rescan",
+            "empty": "No subscribed Workshop content was found.",
+            "scanDisabled": "Workshop scanning is off.",
+            "scanDisabledDesc": "Turn on “Scan the Workshop” in Settings to list your subscribed content here.",
+            "open": "Open folder",
+            "remove": "Remove",
+            "removeHint": "Remove from the list (files stay on disk; restore it in Settings)",
+            "install": "Install",
+            "rextItem": "REXT package",
+            "noArchive": "This Workshop item ships no installable mod archive.",
+            "meta": "{{packages}} packages · {{size}}",
+            "errors": {
+                "rwrmi_no_workshop": "The game directory is not inside a Steam library, so Workshop content cannot be located.",
+                "rwrmi_no_archive": "This Workshop item has no installable mod archive (a zip containing config.json).",
+                "rwrmi_no_game_dir": "No game installation directory is configured.",
+                "rwrmi_no_target_dir": "No install target directory is configured.",
+                "rwrmi_target_missing": "The install target directory does not exist.",
+                "rwrmi_item_missing": "The Workshop item directory does not exist.",
+                "rwrmi_unsafe_path": "The Workshop item contains an unsafe path; the install was aborted."
+            }
         }
     },
     "rext": {
@@ -456,6 +491,11 @@
             "installer_core_update_same_version": "This RExtCore version is already installed. Use reinstall or repair instead of updating.",
             "installer_dependency_cycle": "The plugin dependency graph contains a cycle.",
             "installer_dependency_missing": "A required dependency is not installed.",
+            "detail_pair": "\"{{plugin}}\" needs \"{{dependency}}\", which is not installed.",
+            "detail_version": "\"{{plugin}}\" needs \"{{dependency}}\" {{required}}, but {{installed}} is installed.",
+            "detail_dependent": "The installed \"{{dependent}}\" needs \"{{plugin}}\" {{required}}.",
+            "detail_unreadable": "\"{{plugin}}\" cannot use \"{{dependency}}\": the dependency is unusable.",
+            "detail_not_enabled": "\"{{plugin}}\" needs \"{{dependency}}\" to be enabled.",
             "installer_dependency_not_enabled": "A required dependency is not enabled.",
             "installer_dependency_unreadable": "The manifest of a required dependency cannot be read.",
             "installer_dependency_version": "A dependency does not satisfy the required version range.",
@@ -654,7 +694,7 @@
             "compat": "Compat baseline {{ version }}",
             "notInstalled": "RExtCore is not installed",
             "notInstalledDesc": "Sub-plugins cannot run until RExtCore is installed in this game directory.",
-            "disabledHint": "The enabled state is defined by whether the game executable carries the RExtCore patch (spec §9.5) — ogre_init.cfg is only read by the patched executable. Click Enable to patch the current executable.",
+            "disabledHint": "The game executable has not been patched for RExtCore yet, so plugins are not loaded. Click Enable to patch it; RExtCore and your enabled plugins then work normally.",
             "uninstallTitle": "Uninstall RExtCore",
             "uninstallConfirm": "Uninstall \"{{ name }}\"? The game executable is restored from the pristine backup. Configuration is kept by default.",
             "update": "Update from package…",
@@ -701,9 +741,11 @@
         "available": {
             "title": "Available packages",
             "empty": "No installable packages",
-            "emptyDesc": "Put .rextpkg plugin packages in the configured Workshop directory and refresh.",
-            "noWorkshop": "REXT Workshop directory is not configured; only installed plugins are shown.",
+            "emptyDesc": "Put .rextpkg plugin packages in the configured scan directory and refresh.",
+            "noWorkshop": "No scan directory configured and no Steam Workshop packages were detected.",
             "needsUpdate": "Update available",
+            "remove": "Remove",
+            "removeHint": "Remove this Workshop item from the list (files stay on disk; restore it in Settings)",
             "compatible": "Compatible",
             "incompatible": "Incompatible",
             "corePackage": "Core package"
