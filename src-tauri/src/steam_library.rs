@@ -192,6 +192,19 @@ pub fn game_library_roots(game_dir: &Path) -> Vec<PathBuf> {
     roots
 }
 
+/// Ranking for the same item id present in several libraries: a copy that
+/// ships the installable archive wins, then one with recognized content, then
+/// the larger copy. Ties keep the first copy seen, so a stale `Other` copy —
+/// measured: an item whose unpacked tree survived a library move — never
+/// shadows the copy a library scan can actually install.
+fn copy_rank(item: &WorkshopItem) -> (u8, u8, u64) {
+    (
+        item.archive.is_some() as u8,
+        (item.kind_hint != WorkshopItemKind::Other) as u8,
+        item.size_bytes,
+    )
+}
+
 /// Scan every `<lib>/steamapps/workshop/content/<app_id>/<entry>` directory
 /// across `libraries`. Missing or unreadable libraries and content roots are
 /// skipped silently. Items are sorted by `item_id` ascending.
@@ -230,20 +243,14 @@ pub fn scan_workshop_items(libraries: &[PathBuf], app_id: &str) -> Vec<WorkshopI
                 kind_hint,
                 archive,
             };
-            match by_id.get(&item_id) {
-                // `Other` means the copy has nothing installable, so a later
-                // copy that does carry content replaces it.
-                Some(existing)
-                    if existing.kind_hint != WorkshopItemKind::Other
-                        || candidate.kind_hint == WorkshopItemKind::Other =>
-                {
-                    if candidate.size_bytes > existing.size_bytes {
-                        by_id.insert(item_id, candidate);
-                    }
-                }
-                _ => {
-                    by_id.insert(item_id, candidate);
-                }
+            // A stale `Other` copy must never shadow one that can be
+            // installed: rank the copies and keep the first on a tie.
+            let replace = match by_id.get(&item_id) {
+                Some(existing) => copy_rank(&candidate) > copy_rank(existing),
+                None => true,
+            };
+            if replace {
+                by_id.insert(item_id, candidate);
             }
         }
     }
@@ -842,6 +849,33 @@ mod tests {
             items[0].archive.as_deref(),
             Some(complete.join("Real-1.0.0.zip").as_path())
         );
+
+        let _ = fs::remove_dir_all(&first);
+        let _ = fs::remove_dir_all(&second);
+    }
+
+    #[test]
+    fn bigger_other_copy_does_not_shadow_the_installable_copy() {
+        let first = temp_root("lib-content");
+        let second = temp_root("lib-other");
+        // The installable copy appears first...
+        let complete = workshop_content_dir(&first, RWR_APP_ID).join("98");
+        fs::create_dir_all(&complete).unwrap();
+        write_rwr_zip(&complete.join("Real-1.0.0.zip"));
+        // ...and a larger stale copy with neither archive nor recognized
+        // content sits in a second library.
+        let other = workshop_content_dir(&second, RWR_APP_ID).join("98");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("screenshots.bin"), vec![0u8; 1024 * 1024]).unwrap();
+
+        let items = scan_workshop_items(&[first.clone(), second.clone()], RWR_APP_ID);
+        assert_eq!(items.len(), 1, "one row per item id");
+        assert_eq!(
+            items[0].path, complete,
+            "content outranks a larger stale copy"
+        );
+        assert_eq!(items[0].kind_hint, WorkshopItemKind::Rwrmi);
+        assert!(items[0].archive.is_some());
 
         let _ = fs::remove_dir_all(&first);
         let _ = fs::remove_dir_all(&second);

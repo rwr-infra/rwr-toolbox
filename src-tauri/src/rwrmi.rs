@@ -299,12 +299,25 @@ fn extract_zip(
     Ok(())
 }
 
-/// Create backup of original files
+/// Create a backup of the target files a new install would overwrite, using
+/// the user's cache/data dirs.
 fn backup(_mod_path: &str, file_path_list: Vec<String>, target_path: &str) -> AnyhowResult<String> {
+    let cache_dir = dirs::cache_dir().ok_or(anyhow!("Can't find cache_dir"))?;
+    let prefix_path = cache_dir.join(CACHE_FOLDER);
+    let backup_file = get_backup_path()?;
+    backup_to(&prefix_path, &backup_file, file_path_list, target_path)
+}
+
+/// Copy the existing files in `file_path_list` from `target_path` into
+/// `prefix_path` and zip them at `backup_file`, so `recover_backup` can undo
+/// the overwrite. The roots are passed in so tests can run in a temp dir.
+fn backup_to(
+    prefix_path: &Path,
+    backup_file: &Path,
+    file_path_list: Vec<String>,
+    target_path: &str,
+) -> AnyhowResult<String> {
     // Step1: extract effect file
-    let app_cache_dir = dirs::cache_dir().unwrap();
-    let _prefix_path = Path::new(app_cache_dir.as_path());
-    let prefix_path = _prefix_path.join(CACHE_FOLDER);
 
     let precheck_path = prefix_path.join(MOD_FOLDER);
 
@@ -336,7 +349,7 @@ fn backup(_mod_path: &str, file_path_list: Vec<String>, target_path: &str) -> An
     }
 
     // Step2: write "backup.zip"
-    let path = get_backup_path()?;
+    let path = backup_file;
     let output_path = String::from(path.to_str().unwrap());
     println!("output_path: {}", output_path);
 
@@ -349,7 +362,7 @@ fn backup(_mod_path: &str, file_path_list: Vec<String>, target_path: &str) -> An
         .compression_method(zip::CompressionMethod::Stored)
         .unix_permissions(0o775);
 
-    let walkdir = WalkDir::new(prefix_path.clone());
+    let walkdir = WalkDir::new(prefix_path);
     let it = walkdir.into_iter();
 
     let it = it.filter_map(|e| e.ok());
@@ -360,8 +373,7 @@ fn backup(_mod_path: &str, file_path_list: Vec<String>, target_path: &str) -> An
     for entry in it {
         let path = entry.path();
         let path_str = path.to_str().unwrap();
-        let c_prefix_path = prefix_path.clone();
-        let clipped_path = path_str.replace(c_prefix_path.to_str().unwrap(), "");
+        let clipped_path = path_str.replace(prefix_path.to_str().unwrap(), "");
         let name = Path::new(&clipped_path);
 
         if path.is_file() {
@@ -547,16 +559,52 @@ pub fn rwrmi_scan_workshop(
     Ok(views)
 }
 
+/// The file paths `extract_zip` would write for an archive: non-directory
+/// entries except the bundle metadata files (README / CONFIG / CHANGELOG).
+fn extractable_paths(path: &str) -> AnyhowResult<Vec<String>> {
+    let file = File::open(path)?;
+    let mut archive = zip::ZipArchive::new(file)?;
+    let mut out = Vec::new();
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i)?;
+        let name = entry.name().to_owned();
+        if name.ends_with('/') {
+            continue;
+        }
+        let file_name = Path::new(&name)
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or("");
+        if file_name == README_FILE || file_name == CONFIG_FILE || file_name == CHANGELOG_FILE {
+            continue;
+        }
+        out.push(name);
+    }
+    Ok(out)
+}
+
+/// Tauri command: extract a Workshop item's package archive into the game dir.
 #[tauri::command]
 pub fn rwrmi_install_workshop_item(
     item_dir: String,
     target_path: String,
 ) -> Result<String, String> {
-    let item_path = Path::new(&item_dir);
+    install_workshop_item_at(Path::new(&item_dir), &target_path, None)
+}
+
+/// Back up the files an item's archive would overwrite, then extract it.
+///
+/// `backup_roots` lets tests point the backup at a temp directory; the command
+/// passes `None` to use the user's cache/data dirs.
+fn install_workshop_item_at(
+    item_path: &Path,
+    target_path: &str,
+    backup_roots: Option<(&Path, &Path)>,
+) -> Result<String, String> {
     if !item_path.is_dir() {
         return Err("rwrmi.item_missing".to_string());
     }
-    if !Path::new(&target_path).is_dir() {
+    if !Path::new(target_path).is_dir() {
         return Err("rwrmi.target_missing".to_string());
     }
 
@@ -566,8 +614,27 @@ pub fn rwrmi_install_workshop_item(
         return Err("rwrmi.no_archive".to_string());
     };
     let archive = archive.to_string_lossy().into_owned();
-    extract_zip(&archive, &target_path, None).map_err(|error| error.to_string())?;
-    Ok(Path::new(&target_path)
+
+    // Back up the files this install would overwrite first, so a bad install
+    // stays rollbackable (`recover_backup` restores the backup zip). The old
+    // `media/` copy path did the same before the archive-only switch.
+    let existing: Vec<String> = extractable_paths(&archive)
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .filter(|relative| Path::new(target_path).join(relative).is_file())
+        .collect();
+    if !existing.is_empty() {
+        let result = match backup_roots {
+            Some((prefix_path, backup_file)) => {
+                backup_to(prefix_path, backup_file, existing, target_path)
+            }
+            None => backup(&archive, existing, target_path),
+        };
+        result.map_err(|error| error.to_string())?;
+    }
+
+    extract_zip(&archive, target_path, None).map_err(|error| error.to_string())?;
+    Ok(Path::new(target_path)
         .join("media")
         .to_string_lossy()
         .into_owned())
@@ -868,6 +935,78 @@ mod tests {
             root.join("missing").to_string_lossy().into_owned(),
         );
         assert_eq!(result, Err("rwrmi.target_missing".to_string()));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workshop_install_backs_up_overwritten_files() {
+        let root = temp_root("backup");
+        let item = root.join("item");
+        fs::create_dir_all(&item).unwrap();
+        write_archive(&item.join("Alpha-1.0.0.zip"));
+        let target = root.join("game");
+        let package = target.join("media").join("packages").join("Alpha");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("a.rwmod"), b"old").unwrap();
+        let prefix = root.join("cache");
+        let backup_file = root.join("backup.zip");
+
+        install_workshop_item_at(
+            &item,
+            &target.to_string_lossy(),
+            Some((prefix.as_path(), backup_file.as_path())),
+        )
+        .unwrap();
+
+        // The install replaced the file...
+        assert_eq!(
+            fs::read(package.join("a.rwmod")).unwrap(),
+            b"mod",
+            "archive content wins"
+        );
+        // ...and the previous bytes are recoverable from the backup zip.
+        let file = fs::File::open(&backup_file).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let mut recovered = Vec::new();
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).unwrap();
+            let name = entry.name().replace('\\', "/");
+            let name = name.trim_start_matches('/');
+            if name == "media/packages/Alpha/a.rwmod" {
+                std::io::Read::read_to_end(&mut entry, &mut recovered).unwrap();
+            }
+        }
+        assert_eq!(recovered, b"old", "backup holds the overwritten bytes");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workshop_install_without_existing_files_makes_no_backup() {
+        let root = temp_root("fresh");
+        let item = root.join("item");
+        fs::create_dir_all(&item).unwrap();
+        write_archive(&item.join("Alpha-1.0.0.zip"));
+        let target = root.join("game");
+        fs::create_dir_all(&target).unwrap();
+        let prefix = root.join("cache");
+        let backup_file = root.join("backup.zip");
+
+        install_workshop_item_at(
+            &item,
+            &target.to_string_lossy(),
+            Some((prefix.as_path(), backup_file.as_path())),
+        )
+        .unwrap();
+
+        assert!(!backup_file.exists(), "nothing was overwritten");
+        assert!(target
+            .join("media")
+            .join("packages")
+            .join("Alpha")
+            .join("a.rwmod")
+            .is_file());
 
         let _ = fs::remove_dir_all(&root);
     }
