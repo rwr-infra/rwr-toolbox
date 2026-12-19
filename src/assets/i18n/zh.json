@@ -494,7 +494,7 @@
             "detail_pair": "「{{plugin}}」需要「{{dependency}}」，但它还没有安装。",
             "detail_version": "「{{plugin}}」需要「{{dependency}}」{{required}}，当前安装的是 {{installed}}。",
             "detail_dependent": "已安装的「{{dependent}}」需要「{{plugin}}」{{required}}。",
-            "detail_unreadable": "「{{plugin}}」无法使用「{{dependency}}」：无法读取其清单。",
+            "detail_unreadable": "「{{plugin}}」无法使用「{{dependency}}」：该依赖不可用（可能已损坏或缺少必需文件）。",
             "detail_not_enabled": "「{{plugin}}」需要先启用「{{dependency}}」。",
             "installer_dependency_not_enabled": "必需的前置插件未启用。",
             "installer_dependency_unreadable": "无法读取前置插件的清单。",

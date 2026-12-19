@@ -494,7 +494,7 @@
             "detail_pair": "\"{{plugin}}\" needs \"{{dependency}}\", which is not installed.",
             "detail_version": "\"{{plugin}}\" needs \"{{dependency}}\" {{required}}, but {{installed}} is installed.",
             "detail_dependent": "The installed \"{{dependent}}\" needs \"{{plugin}}\" {{required}}.",
-            "detail_unreadable": "\"{{plugin}}\" cannot use \"{{dependency}}\": its manifest cannot be read.",
+            "detail_unreadable": "\"{{plugin}}\" cannot use \"{{dependency}}\": the dependency is unusable.",
             "detail_not_enabled": "\"{{plugin}}\" needs \"{{dependency}}\" to be enabled.",
             "installer_dependency_not_enabled": "A required dependency is not enabled.",
             "installer_dependency_unreadable": "The manifest of a required dependency cannot be read.",

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 
@@ -169,7 +169,8 @@ fn read_zip(path: &str) -> AnyhowResult<String> {
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let outpath = match file.enclosed_name() {
+        let name = file.name().to_owned();
+        let outpath = match safe_entry_path(&name, file.enclosed_name()) {
             Some(path) => path,
             None => {
                 println!("Entry {} has a suspicious path", i);
@@ -238,6 +239,26 @@ fn read_zip(path: &str) -> AnyhowResult<String> {
     Ok(output_string)
 }
 
+/// Return the normalized target path of one archive entry, rejecting
+/// traversal (`..`), absolute paths and Windows prefixes.
+///
+/// `enclosed_name()` normalizes `a/../b` to `b`, so an archive can still name
+/// the same file through two different raw strings. Rejecting `..` keeps the
+/// backup filter (`extractable_paths`) and the extractor (`extract_zip`) in
+/// agreement about what will be written.
+fn safe_entry_path(name: &str, enclosed: Option<PathBuf>) -> Option<PathBuf> {
+    let raw = Path::new(name);
+    if raw.components().any(|part| {
+        matches!(
+            part,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+    }) {
+        return None;
+    }
+    enclosed
+}
+
 /// Extract zip file to target path.
 /// If `selected_files` is provided, only extracts files whose path is in the list.
 fn extract_zip(
@@ -253,12 +274,21 @@ fn extract_zip(
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let file_name = file.name().to_owned();
+        let raw_name = file.name().to_owned();
 
         // Skip directory entries in zip - we'll create them as needed for files.
-        if file_name.ends_with('/') {
+        if raw_name.ends_with('/') {
             continue;
         }
+
+        // Reject entries that escape the target directory: absolute paths,
+        // Windows prefixes and `..` traversal (zip slip). `enclosed_name()`
+        // normalizes `a/../b` to `b`, so reject `..` on the raw name before
+        // accepting the normalized path.
+        let Some(enclosed) = safe_entry_path(&raw_name, file.enclosed_name()) else {
+            continue;
+        };
+        let file_name = enclosed.to_string_lossy().replace('\\', "/");
 
         // Check if file is selected (when filtering is enabled).
         if let Some(ref set) = selected_set {
@@ -275,11 +305,6 @@ fn extract_zip(
             }
         }
 
-        // Reject entries that escape the target directory: `enclosed_name`
-        // returns `None` for absolute paths and `..` traversal (zip slip).
-        let Some(enclosed) = file.enclosed_name() else {
-            continue;
-        };
         let outpath = Path::new(target_path).join(&enclosed);
 
         if let Some(p) = outpath.parent() {
@@ -572,22 +597,24 @@ fn extractable_paths(path: &str) -> AnyhowResult<Vec<String>> {
     let mut out = Vec::new();
     for i in 0..archive.len() {
         let entry = archive.by_index(i)?;
-        let name = entry.name().to_owned();
-        if name.ends_with('/') {
+        let raw_name = entry.name().to_owned();
+        if raw_name.ends_with('/') {
             continue;
         }
-        let file_name = Path::new(&name)
+        // Reuse the extractor's path rule: normalized, and `..` entries are
+        // rejected so the backup set matches exactly what extract_zip writes.
+        let Some(enclosed) = safe_entry_path(&raw_name, entry.enclosed_name()) else {
+            continue;
+        };
+        let path = enclosed.to_string_lossy().replace('\\', "/");
+        let file_name = Path::new(&path)
             .file_name()
             .and_then(|value| value.to_str())
             .unwrap_or("");
         if file_name == README_FILE || file_name == CONFIG_FILE || file_name == CHANGELOG_FILE {
             continue;
         }
-        // Never hand a path that escapes `target_path` to the backup step.
-        if entry.enclosed_name().is_none() {
-            continue;
-        }
-        out.push(name);
+        out.push(path);
     }
     Ok(out)
 }
@@ -920,6 +947,51 @@ mod tests {
             .join("Alpha")
             .join("a.rwmod")
             .is_file());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workshop_install_skips_dotdot_entry_that_resolves_to_an_install_path() {
+        let root = temp_root("dotdot-overwrite");
+        let item = root.join("item");
+        fs::create_dir_all(&item).unwrap();
+        let archive = item.join("Alpha-1.0.0.zip");
+        let file = fs::File::create(&archive).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("config.json", options).unwrap();
+        std::io::Write::write_all(&mut writer, b"{\"name\":\"Alpha\"}").unwrap();
+        // `media/new/../packages/Alpha/a.rwmod` normalizes to an installed
+        // path; accepting it would overwrite without backing up `a.rwmod`.
+        writer
+            .start_file("media/new/../packages/Alpha/a.rwmod", options)
+            .unwrap();
+        std::io::Write::write_all(&mut writer, b"replacement").unwrap();
+        writer.finish().unwrap();
+        let target = root.join("game");
+        let package = target.join("media").join("packages").join("Alpha");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("a.rwmod"), b"old").unwrap();
+        let prefix = root.join("cache");
+        let backup_file = root.join("backup.zip");
+
+        install_workshop_item_at(
+            &item,
+            &target.to_string_lossy(),
+            Some((prefix.as_path(), backup_file.as_path())),
+        )
+        .unwrap();
+
+        assert_eq!(
+            fs::read(package.join("a.rwmod")).unwrap(),
+            b"old",
+            "a `..` entry must not overwrite an installed file"
+        );
+        assert!(
+            !backup_file.exists(),
+            "nothing was extracted, so no backup is needed"
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

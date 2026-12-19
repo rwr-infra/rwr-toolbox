@@ -262,15 +262,23 @@ export class RextComponent implements OnInit {
         if (!itemId || this.loading()) {
             return;
         }
+        // Hold the busy state while the settings write is in flight. Otherwise
+        // a user could open the file picker before the write settles; the
+        // follow-up scan would queue behind the picker's busy flag, and
+        // canceling the picker clears that flag without flushing the queue.
+        this.rextService.beginBusy();
         this.settingsService
             .setWorkshopItemEnabled(itemId, false)
             .then(() => {
+                this.rextService.endBusy();
                 // `scan()` sets the loading flag synchronously and only its
                 // subscription runs the state update and clears the flag, so
                 // the result must be subscribed (same as `refresh()`).
                 this.rextService.scan().subscribe();
             })
-            .catch(() => {});
+            .catch(() => {
+                this.rextService.endBusy();
+            });
     }
 
     /** Install one scanned Workshop package, optionally enabling it. */
