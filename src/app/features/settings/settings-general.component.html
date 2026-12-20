@@ -1,0 +1,55 @@
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6" *transloco="let t">
+    <!-- Language Settings -->
+    <div class="card bg-base-100 border border-base-300">
+        <div class="card-body">
+            <h2
+                class="card-title text-sm uppercase text-base-content/70 mb-2 tracking-wider"
+            >
+                {{ t('settings.language') }}
+            </h2>
+            <div class="flex flex-col gap-1">
+                <select
+                    class="select select-sm"
+                    [value]="localeValue"
+                    (change)="onLocaleChange($event)"
+                >
+                    @for (locale of locales; track locale.value) {
+                        <option
+                            [value]="locale.value"
+                            [selected]="localeValue === locale.value"
+                        >
+                            {{ locale.label }}
+                        </option>
+                    }
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <!-- Theme Settings -->
+    <div class="card bg-base-100 border border-base-300">
+        <div class="card-body">
+            <h2
+                class="card-title text-sm uppercase text-base-content/70 mb-2 tracking-wider"
+            >
+                {{ t('settings.theme') }}
+            </h2>
+            <div class="flex flex-col gap-1">
+                <select
+                    class="select select-sm"
+                    (change)="onThemeChange($event)"
+                >
+                    <option value="auto" [selected]="currentTheme === 'auto'">
+                        {{ t('settings.themeAuto') }}
+                    </option>
+                    <option value="light" [selected]="currentTheme === 'light'">
+                        {{ t('settings.themeLight') }}
+                    </option>
+                    <option value="dark" [selected]="currentTheme === 'dark'">
+                        {{ t('settings.themeDark') }}
+                    </option>
+                </select>
+            </div>
+        </div>
+    </div>
+</div>
