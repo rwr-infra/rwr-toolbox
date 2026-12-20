@@ -15,7 +15,7 @@
 <!-- Error Alert -->
 @if (hasError()) {
     <div class="alert alert-error mb-4 py-2 px-3 text-sm">
-        <i-lucide name="alert-circle" class="h-4 w-4 shrink-0"></i-lucide>
+        <svg lucideIcon="alert-circle" class="h-4 w-4 shrink-0"></svg>
         <span>{{ error() }}</span>
     </div>
 }
@@ -74,18 +74,18 @@
                                         getColumnSortDirection(col.key) ===
                                         'asc'
                                     ) {
-                                        <i-lucide
-                                            name="chevron-up"
+                                        <svg
+                                            lucideIcon="chevron-up"
                                             class="h-3 w-3 text-primary"
-                                        ></i-lucide>
+                                        ></svg>
                                     } @else if (
                                         getColumnSortDirection(col.key) ===
                                         'desc'
                                     ) {
-                                        <i-lucide
-                                            name="chevron-down"
+                                        <svg
+                                            lucideIcon="chevron-down"
                                             class="h-3 w-3 text-primary"
-                                        ></i-lucide>
+                                        ></svg>
                                     }
                                 </div>
                             </th>
@@ -142,10 +142,10 @@
                                     "
                                 >
                                     @if (loadingIcons().has(weapon.key || '')) {
-                                        <i-lucide
-                                            name="loader-2"
+                                        <svg
+                                            lucideIcon="loader-2"
                                             class="absolute h-4 w-4 animate-spin text-base-content/50"
-                                        ></i-lucide>
+                                        ></svg>
                                     }
                                     @if (getWeaponIconUrl(weapon)) {
                                         <img
@@ -158,8 +158,8 @@
                                     } @else if (
                                         !loadingIcons().has(weapon.key || '')
                                     ) {
-                                        <i-lucide
-                                            name="image-off"
+                                        <svg
+                                            lucideIcon="image-off"
                                             class="w-5 h-5 text-base-content/30"
                                         />
                                     }
@@ -186,10 +186,10 @@
                                                 onOpenInEditor(weapon)
                                             "
                                         >
-                                            <i-lucide
-                                                name="square-pen"
+                                            <svg
+                                                lucideIcon="square-pen"
                                                 class="h-3 w-3"
-                                            ></i-lucide>
+                                            ></svg>
                                         </button>
                                         <button
                                             class="btn btn-ghost btn-xs btn-square h-6 w-6"
@@ -202,10 +202,10 @@
                                                 onCopyPath(weapon)
                                             "
                                         >
-                                            <i-lucide
-                                                name="copy"
+                                            <svg
+                                                lucideIcon="copy"
                                                 class="h-3 w-3"
-                                            ></i-lucide>
+                                            ></svg>
                                         </button>
                                     </div>
                                 </div>

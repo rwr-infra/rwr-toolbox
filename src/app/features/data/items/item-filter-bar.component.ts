@@ -14,7 +14,7 @@ import {
     trigger,
 } from '@angular/animations';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import type {
     ColumnConfig,
     ColumnVisibility,
@@ -32,7 +32,7 @@ import { ScrollingModeService } from '../../shared/services/scrolling-mode.servi
 @Component({
     selector: 'app-item-filter-bar',
     standalone: true,
-    imports: [TranslocoPipe, LucideAngularModule],
+    imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './item-filter-bar.component.html',
     animations: [
         trigger('expandCollapse', [

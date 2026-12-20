@@ -5,10 +5,10 @@
     @if (!archiveEnabled()) {
         <div class="card bg-base-200 shadow-sm">
             <div class="card-body p-4 text-center">
-                <i-lucide
-                    name="archive"
+                <svg
+                    lucideIcon="archive"
                     class="h-10 w-10 mx-auto text-base-content/30 mb-3"
-                ></i-lucide>
+                ></svg>
                 <h2 class="card-title text-base justify-center mb-2">
                     {{ t('mods.assets.onboardingTitle') }}
                 </h2>
@@ -16,7 +16,7 @@
                     {{ t('mods.assets.onboardingDesc') }}
                 </p>
                 <button class="btn btn-primary btn-sm" routerLink="/settings">
-                    <i-lucide name="settings" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="settings" class="h-4 w-4"></svg>
                     {{ t('mods.assets.openSettings') }}
                 </button>
             </div>
@@ -27,10 +27,10 @@
     @if (archiveEnabled() && !archiveDirectory()) {
         <div class="card bg-base-200 shadow-sm">
             <div class="card-body p-4 text-center">
-                <i-lucide
-                    name="folder-open"
+                <svg
+                    lucideIcon="folder-open"
                     class="h-10 w-10 mx-auto text-base-content/30 mb-3"
-                ></i-lucide>
+                ></svg>
                 <h2 class="card-title text-base justify-center mb-2">
                     {{ t('mods.assets.noDirectoryTitle') }}
                 </h2>
@@ -38,7 +38,7 @@
                     {{ t('mods.assets.noDirectoryDesc') }}
                 </p>
                 <button class="btn btn-primary btn-sm" routerLink="/settings">
-                    <i-lucide name="settings" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="settings" class="h-4 w-4"></svg>
                     {{ t('mods.assets.openSettings') }}
                 </button>
             </div>
@@ -59,7 +59,7 @@
                 @if (loading()) {
                     <span class="loading loading-spinner loading-xs"></span>
                 } @else {
-                    <i-lucide name="refresh-cw" class="h-3.5 w-3.5"></i-lucide>
+                    <svg lucideIcon="refresh-cw" class="h-3.5 w-3.5"></svg>
                 }
                 {{ t('mods.assets.refresh') }}
             </button>
@@ -69,10 +69,10 @@
             <div
                 class="text-center py-8 bg-base-200/50 rounded-box border-2 border-dashed border-base-300"
             >
-                <i-lucide
-                    name="package"
+                <svg
+                    lucideIcon="package"
                     class="h-10 w-10 mx-auto text-base-content/30 mb-2"
-                ></i-lucide>
+                ></svg>
                 <p class="text-sm text-base-content/50">
                     {{ t('mods.assets.empty') }}
                 </p>
@@ -95,10 +95,10 @@
                             (click)="openDetail(entry)"
                         >
                             <div class="flex items-center gap-2">
-                                <i-lucide
-                                    name="package"
+                                <svg
+                                    lucideIcon="package"
                                     class="h-4 w-4 text-base-content/50 shrink-0"
-                                ></i-lucide>
+                                ></svg>
                                 <p
                                     class="text-sm font-medium truncate"
                                     [title]="entry.fileName"
@@ -138,10 +138,10 @@
                                 [disabled]="loading()"
                                 title="{{ t('mods.assets.reinstall') }}"
                             >
-                                <i-lucide
-                                    name="download"
+                                <svg
+                                    lucideIcon="download"
                                     class="h-3.5 w-3.5"
-                                ></i-lucide>
+                                ></svg>
                             </button>
                             <button
                                 class="btn btn-ghost btn-xs btn-square text-error/60 hover:text-error hover:bg-error/10"
@@ -149,10 +149,10 @@
                                 [disabled]="loading()"
                                 title="{{ t('mods.assets.delete') }}"
                             >
-                                <i-lucide
-                                    name="trash-2"
+                                <svg
+                                    lucideIcon="trash-2"
                                     class="h-3.5 w-3.5"
-                                ></i-lucide>
+                                ></svg>
                             </button>
                         </div>
                     </div>
@@ -163,7 +163,7 @@
 
     @if (error()) {
         <div class="alert alert-error mt-4 py-2 px-3 text-sm">
-            <i-lucide name="alert-circle" class="h-4 w-4 shrink-0"></i-lucide>
+            <svg lucideIcon="alert-circle" class="h-4 w-4 shrink-0"></svg>
             <span>{{ error() }}</span>
         </div>
     }

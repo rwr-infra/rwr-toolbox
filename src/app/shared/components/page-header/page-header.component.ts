@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 
 /**
  * The single h1 of a page, with an optional action group projected on the right.
@@ -13,7 +13,7 @@ import { LucideAngularModule } from 'lucide-angular';
     selector: 'app-page-header',
     standalone: true,
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [LucideAngularModule, TranslocoPipe],
+    imports: [LucideDynamicIcon, TranslocoPipe],
     template: `
         <!-- Separated by space, not a rule: the title is already the loudest
              thing on the page, and a border here would run parallel to the
@@ -26,10 +26,10 @@ import { LucideAngularModule } from 'lucide-angular';
                     class="flex items-center gap-2 text-xl font-bold sm:text-2xl"
                 >
                     @if (icon()) {
-                        <i-lucide
-                            [name]="icon()"
+                        <svg
+                            [lucideIcon]="icon()"
                             class="h-5 w-5 shrink-0 text-primary"
-                        ></i-lucide>
+                        ></svg>
                     }
                     <span class="truncate">{{ titleKey() | transloco }}</span>
                 </h1>

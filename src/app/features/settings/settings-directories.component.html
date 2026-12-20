@@ -18,7 +18,7 @@
                     class="btn btn-primary btn-sm"
                     (click)="onSelectGameInstallDirectory()"
                 >
-                    <i-lucide name="folder-open" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="folder-open" class="h-4 w-4"></svg>
                     {{ t('settings.selectGameInstallDirectory') }}
                 </button>
                 <button
@@ -26,7 +26,7 @@
                     (click)="onClearGameInstallDirectory()"
                     [disabled]="!gameInstallDirectorySig()"
                 >
-                    <i-lucide name="trash-2" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="trash-2" class="h-4 w-4"></svg>
                     {{ t('settings.clearGameInstallDirectory') }}
                 </button>
                 <button
@@ -37,7 +37,7 @@
                     @if (validatingGameInstallDirSig()) {
                         <span class="loading loading-spinner loading-xs"></span>
                     }
-                    <i-lucide name="refresh-cw" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="refresh-cw" class="h-4 w-4"></svg>
                     {{ t('settings.validatePath') }}
                 </button>
             </div>
@@ -63,15 +63,12 @@
                         [class.text-error-content]="!v.valid"
                     >
                         @if (v.valid) {
-                            <i-lucide
-                                name="check"
-                                class="h-2.5 w-2.5"
-                            ></i-lucide>
+                            <svg lucideIcon="check" class="h-2.5 w-2.5"></svg>
                             <span class="text-xs">{{
                                 t('settings.validDirectory')
                             }}</span>
                         } @else {
-                            <i-lucide name="x" class="h-2.5 w-2.5"></i-lucide>
+                            <svg lucideIcon="x" class="h-2.5 w-2.5"></svg>
                             <span class="text-xs">{{
                                 t('settings.invalidDirectory')
                             }}</span>
@@ -85,10 +82,10 @@
                                 t('settings.errorResolution.' + v.errorCode)
                             "
                         >
-                            <i-lucide
-                                name="alert-circle"
+                            <svg
+                                lucideIcon="alert-circle"
                                 class="h-4 w-4 text-error"
-                            ></i-lucide>
+                            ></svg>
                         </div>
                     }
                 }
@@ -143,7 +140,7 @@
                     class="btn btn-primary btn-sm"
                     (click)="onAddRextWorkshopDirectories()"
                 >
-                    <i-lucide name="folder-plus" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="folder-plus" class="h-4 w-4"></svg>
                     {{ t('settings.rextWorkshop.addDirectory') }}
                 </button>
                 <button
@@ -151,7 +148,7 @@
                     (click)="onClearRextWorkshopDirectories()"
                     [disabled]="rextWorkshopDirectoriesSig().length === 0"
                 >
-                    <i-lucide name="trash-2" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="trash-2" class="h-4 w-4"></svg>
                     {{ t('settings.rextWorkshop.clearDirectories') }}
                 </button>
             </div>
@@ -185,10 +182,7 @@
                                     t('settings.rextWorkshop.removeDirectory')
                                 "
                             >
-                                <i-lucide
-                                    name="x"
-                                    class="h-3.5 w-3.5"
-                                ></i-lucide>
+                                <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
                             </button>
                         </li>
                     }
@@ -218,10 +212,10 @@
                                 class="btn btn-ghost btn-xs"
                                 (click)="onRestoreWorkshopItem(itemId)"
                             >
-                                <i-lucide
-                                    name="rotate-ccw"
+                                <svg
+                                    lucideIcon="rotate-ccw"
                                     class="h-3.5 w-3.5"
-                                ></i-lucide>
+                                ></svg>
                                 {{ t('settings.removedWorkshop.restore') }}
                             </button>
                         </li>

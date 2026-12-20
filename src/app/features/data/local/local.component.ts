@@ -1,7 +1,7 @@
 import { Component, signal, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { EmptyStateComponent } from '../../../shared/components';
 import { WeaponsComponent } from '../weapons/weapons.component';
 import { ItemsComponent } from '../items/items.component';
@@ -17,7 +17,7 @@ import { SettingsService } from '../../../core/services/settings.service';
     selector: 'app-local',
     imports: [
         TranslocoPipe,
-        LucideAngularModule,
+        LucideDynamicIcon,
         EmptyStateComponent,
         WeaponsComponent,
         ItemsComponent,

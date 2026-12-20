@@ -1,7 +1,7 @@
 import { Component, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import {
     EmptyStateComponent,
     SectionTitleComponent,
@@ -31,7 +31,7 @@ export interface RextPackageInstall {
     imports: [
         RouterLink,
         TranslocoDirective,
-        LucideAngularModule,
+        LucideDynamicIcon,
         SectionTitleComponent,
         EmptyStateComponent,
         RextPreviewComponent,

@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, output } from '@angular/core';
 import { animate, style, transition, trigger } from '@angular/animations';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { Weapon } from '../../../shared/models/weapons.models';
 import { WeaponIconCacheService } from './services/weapon-icon-cache.service';
 
@@ -12,7 +12,7 @@ import { WeaponIconCacheService } from './services/weapon-icon-cache.service';
 @Component({
     selector: 'app-weapon-detail-panel',
     standalone: true,
-    imports: [TranslocoPipe, LucideAngularModule],
+    imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './weapon-detail-panel.component.html',
     animations: [
         trigger('slideIn', [

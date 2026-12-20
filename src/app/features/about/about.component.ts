@@ -1,5 +1,5 @@
 import { Component, OnInit, signal, inject, computed } from '@angular/core';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { invoke } from '@tauri-apps/api/core';
 import { marked } from 'marked';
@@ -19,7 +19,7 @@ interface ChangelogEntry {
 @Component({
     selector: 'app-about',
     imports: [
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
         PageHeaderComponent,
         SectionTitleComponent,

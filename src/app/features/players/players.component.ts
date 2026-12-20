@@ -1,6 +1,6 @@
 import { Component, inject, OnInit, computed, signal } from '@angular/core';
 
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import {
     TranslocoDirective,
     TranslocoPipe,
@@ -32,7 +32,7 @@ import { HighlightPipe } from '../../shared/pipes/highlight.pipe';
     selector: 'app-players',
     standalone: true,
     imports: [
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
         TranslocoPipe,
         EmptyStateComponent,

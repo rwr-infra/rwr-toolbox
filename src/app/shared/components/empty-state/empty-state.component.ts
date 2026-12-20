@@ -5,7 +5,7 @@ import {
     input,
 } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 
 export type EmptyStateSize = 'sm' | 'md' | 'lg';
 
@@ -18,17 +18,16 @@ export type EmptyStateSize = 'sm' | 'md' | 'lg';
     selector: 'app-empty-state',
     standalone: true,
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [LucideAngularModule, TranslocoPipe],
+    imports: [LucideDynamicIcon, TranslocoPipe],
     template: `
         <div
             class="flex flex-col items-center justify-center text-center"
             [class]="paddingClass()"
         >
-            <i-lucide
-                [name]="icon()"
-                class="mb-3 text-base-content/30"
-                [class]="iconClass()"
-            ></i-lucide>
+            <svg
+                [lucideIcon]="icon()"
+                [class]="'mb-3 text-base-content/30 ' + iconClass()"
+            ></svg>
             <p
                 class="font-medium text-base-content/70"
                 [class]="messageClass()"

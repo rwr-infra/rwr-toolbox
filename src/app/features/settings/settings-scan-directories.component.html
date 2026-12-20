@@ -13,7 +13,7 @@
             @if (loadingSig()) {
                 <span class="loading loading-spinner loading-xs"></span>
             }
-            <i-lucide name="plus" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="plus" class="h-4 w-4"></svg>
             {{ t('settings.addDirectory') }}
         </button>
     </div>
@@ -34,10 +34,10 @@
         <div
             class="text-center py-8 bg-base-200/50 rounded-box border-2 border-dashed border-base-300"
         >
-            <i-lucide
-                name="folder-open"
+            <svg
+                lucideIcon="folder-open"
                 class="h-10 w-10 mx-auto text-base-content/30 mb-2"
-            ></i-lucide>
+            ></svg>
             <p class="text-sm text-base-content/50">
                 {{ t('settings.noDirectories') }}
             </p>
@@ -80,18 +80,18 @@
                                         "
                                     >
                                         @if (dir.status === 'valid') {
-                                            <i-lucide
-                                                name="check"
+                                            <svg
+                                                lucideIcon="check"
                                                 class="h-2.5 w-2.5"
-                                            ></i-lucide>
+                                            ></svg>
                                             <span class="text-xs">{{
                                                 t('settings.validDirectory')
                                             }}</span>
                                         } @else if (dir.status === 'invalid') {
-                                            <i-lucide
-                                                name="x"
+                                            <svg
+                                                lucideIcon="x"
                                                 class="h-2.5 w-2.5"
-                                            ></i-lucide>
+                                            ></svg>
                                             <span class="text-xs">{{
                                                 t('settings.invalidDirectory')
                                             }}</span>
@@ -115,10 +115,10 @@
                                     class="tooltip tooltip-error"
                                     [attr.data-tip]="dir.lastError.message"
                                 >
-                                    <i-lucide
-                                        name="alert-circle"
+                                    <svg
+                                        lucideIcon="alert-circle"
                                         class="h-4 w-4 text-error"
-                                    ></i-lucide>
+                                    ></svg>
                                 </div>
                             }
                             @if (validatingSig()[dir.id]) {
@@ -133,10 +133,10 @@
                         >
                             @if (dir.lastScannedAt > 0) {
                                 <span class="flex items-center gap-1">
-                                    <i-lucide
-                                        name="refresh-cw"
+                                    <svg
+                                        lucideIcon="refresh-cw"
                                         class="h-2.5 w-2.5"
-                                    ></i-lucide>
+                                    ></svg>
                                     {{
                                         'settings.lastScanned'
                                             | transloco
@@ -153,10 +153,10 @@
                                 dir.packageCount !== null
                             ) {
                                 <span class="flex items-center gap-1">
-                                    <i-lucide
-                                        name="package"
+                                    <svg
+                                        lucideIcon="package"
                                         class="h-2.5 w-2.5"
-                                    ></i-lucide>
+                                    ></svg>
                                     {{
                                         'settings.packageCount'
                                             | transloco
@@ -199,14 +199,14 @@
                                     : t('settings.inactiveDirectory')
                             }}"
                         >
-                            <i-lucide
+                            <svg
                                 class="h-4 w-4"
-                                [name]="
+                                [lucideIcon]="
                                     (dir.active ?? true)
                                         ? 'toggle-right'
                                         : 'toggle-left'
                                 "
-                            ></i-lucide>
+                            ></svg>
                         </button>
 
                         <button
@@ -220,10 +220,10 @@
                                     class="loading loading-spinner h-3.5 w-3.5"
                                 ></span>
                             } @else {
-                                <i-lucide
-                                    name="refresh-ccw"
+                                <svg
+                                    lucideIcon="refresh-ccw"
                                     class="h-3.5 w-3.5"
-                                ></i-lucide>
+                                ></svg>
                             }
                         </button>
 
@@ -232,10 +232,7 @@
                             (click)="onRemoveDirectory(dir.id)"
                             title="{{ t('settings.removeDirectory') }}"
                         >
-                            <i-lucide
-                                name="trash-2"
-                                class="h-3.5 w-3.5"
-                            ></i-lucide>
+                            <svg lucideIcon="trash-2" class="h-3.5 w-3.5"></svg>
                         </button>
                     </div>
                 </div>
@@ -244,7 +241,7 @@
     }
     @if (errorSig()) {
         <div class="alert alert-error mt-4 py-2 px-3 text-sm">
-            <i-lucide name="alert-circle" class="h-4 w-4 shrink-0"></i-lucide>
+            <svg lucideIcon="alert-circle" class="h-4 w-4 shrink-0"></svg>
             <span>{{ errorSig() }}</span>
         </div>
     }

@@ -14,7 +14,7 @@
             tabindex="-1"
             class="flex items-center gap-2 text-base font-semibold"
         >
-            <i-lucide name="trash-2" class="h-4 w-4 text-error"></i-lucide>
+            <svg lucideIcon="trash-2" class="h-4 w-4 text-error"></svg>
             {{
                 t(
                     target().isCore
@@ -66,7 +66,7 @@
                 (click)="onConfirm()"
                 [disabled]="loading()"
             >
-                <i-lucide name="trash-2" class="h-4 w-4"></i-lucide>
+                <svg lucideIcon="trash-2" class="h-4 w-4"></svg>
                 {{ t('rext.plugins.uninstall') }}
             </button>
         </div>

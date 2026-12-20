@@ -2,7 +2,7 @@ import { Component, inject, OnInit, computed, signal } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective, TranslocoPipe } from '@jsverse/transloco';
 import {
     Server,
@@ -33,7 +33,7 @@ import { HighlightPipe } from '../../shared/pipes/highlight.pipe';
     selector: 'app-servers',
     standalone: true,
     imports: [
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
         TranslocoPipe,
         EmptyStateComponent,

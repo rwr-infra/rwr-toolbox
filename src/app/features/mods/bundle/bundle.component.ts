@@ -1,7 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { ModService } from '../services/mod.service';
 import { ModBundleInfo } from '../../../shared/models/mod.models';
@@ -24,7 +24,7 @@ const CONFIG_EXAMPLE: ModBundleInfo = {
         PageHeaderComponent,
         CommonModule,
         FormsModule,
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
     ],
     templateUrl: './bundle.component.html',

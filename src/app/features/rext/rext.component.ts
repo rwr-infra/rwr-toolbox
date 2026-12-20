@@ -10,7 +10,7 @@ import { Observable } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
     EmptyStateComponent,
@@ -60,7 +60,7 @@ const PROGRESS_LABELS: Record<RextProgressStep, string> = {
     imports: [
         RouterLink,
         TranslocoDirective,
-        LucideAngularModule,
+        LucideDynamicIcon,
         PageHeaderComponent,
         EmptyStateComponent,
         RextErrorAlertComponent,

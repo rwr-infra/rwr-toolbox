@@ -1,7 +1,7 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
 
 import { Router, RouterLink } from '@angular/router';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { ModService } from '../services/mod.service';
 import { SettingsService } from '../../../core/services/settings.service';
@@ -16,7 +16,7 @@ import { PageHeaderComponent } from '../../../shared/components';
     imports: [
         PageHeaderComponent,
         RouterLink,
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
     ],
     templateUrl: './assets.component.html',

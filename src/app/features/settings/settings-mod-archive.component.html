@@ -44,10 +44,7 @@
                             class="btn btn-primary btn-sm"
                             (click)="onSelectModArchiveDirectory()"
                         >
-                            <i-lucide
-                                name="folder-open"
-                                class="h-4 w-4"
-                            ></i-lucide>
+                            <svg lucideIcon="folder-open" class="h-4 w-4"></svg>
                             {{ t('settings.modArchive.selectDirectory') }}
                         </button>
                         <button
@@ -55,7 +52,7 @@
                             (click)="onClearModArchiveDirectory()"
                             [disabled]="!modArchiveDirectorySig()"
                         >
-                            <i-lucide name="trash-2" class="h-4 w-4"></i-lucide>
+                            <svg lucideIcon="trash-2" class="h-4 w-4"></svg>
                             {{ t('settings.modArchive.clearDirectory') }}
                         </button>
                     </div>

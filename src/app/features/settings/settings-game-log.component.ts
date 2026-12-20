@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TranslocoDirective } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { invoke } from '@tauri-apps/api/core';
 
 /**
@@ -9,7 +9,7 @@ import { invoke } from '@tauri-apps/api/core';
 @Component({
     selector: 'app-settings-game-log',
     standalone: true,
-    imports: [TranslocoDirective, LucideAngularModule],
+    imports: [TranslocoDirective, LucideDynamicIcon],
     templateUrl: './settings-game-log.component.html',
 })
 export class SettingsGameLogComponent {

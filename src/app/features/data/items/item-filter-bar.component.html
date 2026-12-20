@@ -5,10 +5,10 @@
             <div
                 class="join-item flex items-center bg-base-100 border border-base-300 px-3"
             >
-                <i-lucide
-                    name="search"
+                <svg
+                    lucideIcon="search"
                     class="h-4 w-4 text-base-content/50"
-                ></i-lucide>
+                ></svg>
             </div>
             <input
                 type="text"
@@ -67,7 +67,7 @@
                 class="btn btn-outline btn-sm"
                 [title]="'items.column.selectColumns' | transloco"
             >
-                <i-lucide name="settings-2" class="h-4 w-4"></i-lucide>
+                <svg lucideIcon="settings-2" class="h-4 w-4"></svg>
             </div>
             <ul
                 tabindex="0"
@@ -106,10 +106,10 @@
             (click)="onToggleScrollingMode()"
             [title]="'scrolling.toggleTooltip' | transloco"
         >
-            <i-lucide
-                [name]="isTableOnlyMode() ? 'layout-list' : 'layout-grid'"
+            <svg
+                [lucideIcon]="isTableOnlyMode() ? 'layout-list' : 'layout-grid'"
                 class="h-4 w-4"
-            ></i-lucide>
+            ></svg>
         </button>
 
         <!-- Refresh button -->
@@ -117,7 +117,7 @@
             @if (loading()) {
                 <span class="loading loading-spinner h-4 w-4"></span>
             } @else {
-                <i-lucide name="refresh-cw" class="h-4 w-4"></i-lucide>
+                <svg lucideIcon="refresh-cw" class="h-4 w-4"></svg>
             }
             {{ 'items.refresh' | transloco }}
         </button>
@@ -134,17 +134,14 @@
         class="flex items-center justify-between p-4 cursor-pointer hover:bg-base-200/50 transition-colors"
     >
         <div class="text-sm font-medium flex items-center gap-2">
-            <i-lucide
-                name="layers"
-                class="h-4 w-4 text-base-content/50"
-            ></i-lucide>
+            <svg lucideIcon="layers" class="h-4 w-4 text-base-content/50"></svg>
             {{ 'items.advancedSearch' | transloco }}
         </div>
-        <i-lucide
-            name="chevron-down"
+        <svg
+            lucideIcon="chevron-down"
             class="h-4 w-4 transition-transform duration-200"
             [class.rotate-180]="showAdvancedSearch()"
-        ></i-lucide>
+        ></svg>
     </div>
 
     <!-- Animated Content Area -->
@@ -352,7 +349,7 @@
                     class="btn btn-ghost btn-xs text-error"
                     (click)="onClearFilters()"
                 >
-                    <i-lucide name="trash-2" class="h-3 w-3"></i-lucide>
+                    <svg lucideIcon="trash-2" class="h-3 w-3"></svg>
                     {{ 'items.clearFilters' | transloco }}
                 </button>
             </div>

@@ -8,7 +8,7 @@
                     class="btn join-item btn-sm"
                     [title]="t('players.column_toggle')"
                 >
-                    <i-lucide name="settings-2" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="settings-2" class="h-4 w-4"></svg>
                 </button>
                 <ul
                     tabindex="0"
@@ -41,21 +41,23 @@
                 (click)="toggleScrollingMode()"
                 [title]="'scrolling.toggleTooltip' | transloco"
             >
-                <i-lucide
-                    [name]="isTableOnlyMode() ? 'layout-list' : 'layout-grid'"
+                <svg
+                    [lucideIcon]="
+                        isTableOnlyMode() ? 'layout-list' : 'layout-grid'
+                    "
                     class="h-4 w-4"
-                ></i-lucide>
+                ></svg>
             </button>
             <button
                 class="btn join-item btn-sm"
                 (click)="onRefresh()"
                 [disabled]="loading()"
             >
-                <i-lucide
-                    name="refresh-cw"
+                <svg
+                    lucideIcon="refresh-cw"
                     [class.animate-spin]="loading()"
                     class="h-4 w-4"
-                ></i-lucide>
+                ></svg>
                 <span class="hidden xs:inline">{{ t('players.refresh') }}</span>
             </button>
         </div>
@@ -63,7 +65,7 @@
 
     @if (error()) {
         <div class="alert alert-warning py-2 text-sm">
-            <i-lucide name="alert-triangle" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="alert-triangle" class="h-4 w-4"></svg>
             <span>{{ error() }}</span>
         </div>
     }
@@ -102,7 +104,7 @@
                     (click)="onSearchClick()"
                     [disabled]="loading()"
                 >
-                    <i-lucide name="search" class="h-3.5 w-3.5"></i-lucide>
+                    <svg lucideIcon="search" class="h-3.5 w-3.5"></svg>
                 </button>
                 @if (searchInput()) {
                     <button
@@ -110,7 +112,7 @@
                         (click)="clearSearch()"
                         [disabled]="loading()"
                     >
-                        <i-lucide name="x" class="h-3.5 w-3.5"></i-lucide>
+                        <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
                     </button>
                 }
             </div>
@@ -177,10 +179,10 @@
                             <span class="inline-flex items-center gap-1">
                                 {{ t('players.column.username') }}
                                 @if (sortField() === 'username') {
-                                    <i-lucide
-                                        name="chevron-down"
+                                    <svg
+                                        lucideIcon="chevron-down"
                                         class="h-3 w-3"
-                                    ></i-lucide>
+                                    ></svg>
                                 }
                             </span>
                         </th>
@@ -204,10 +206,10 @@
                                         >
                                             {{ t(column.i18nKey) }}
                                             @if (sortField() === column.key) {
-                                                <i-lucide
-                                                    name="chevron-down"
+                                                <svg
+                                                    lucideIcon="chevron-down"
                                                     class="h-3 w-3"
-                                                ></i-lucide>
+                                                ></svg>
                                             }
                                         </span>
                                     </th>
@@ -433,8 +435,8 @@
                                     (click)="onToggleFavorite(player)"
                                     [title]="t('players.favorite')"
                                 >
-                                    <i-lucide
-                                        name="star"
+                                    <svg
+                                        lucideIcon="star"
                                         class="h-3.5 w-3.5"
                                         [class.fill-warning]="
                                             isFavorite(player.id)
@@ -442,8 +444,7 @@
                                         [class.text-warning]="
                                             isFavorite(player.id)
                                         "
-                                    >
-                                    </i-lucide>
+                                    ></svg>
                                 </button>
                             </td>
                         </tr>
@@ -464,7 +465,7 @@
                     (click)="onPreviousPage()"
                     [disabled]="!hasPreviousPage()"
                 >
-                    <i-lucide name="chevron-left" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="chevron-left" class="h-4 w-4"></svg>
                     <span class="hidden xs:inline">{{
                         t('players.previous')
                     }}</span>
@@ -482,7 +483,7 @@
                     <span class="hidden xs:inline">{{
                         t('players.next')
                     }}</span>
-                    <i-lucide name="chevron-right" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="chevron-right" class="h-4 w-4"></svg>
                 </button>
             </div>
         </nav>

@@ -1,6 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { open } from '@tauri-apps/plugin-dialog';
 import { SettingsService } from '../../core/services/settings.service';
 
@@ -10,7 +10,7 @@ import { SettingsService } from '../../core/services/settings.service';
 @Component({
     selector: 'app-settings-mod-archive',
     standalone: true,
-    imports: [TranslocoDirective, LucideAngularModule],
+    imports: [TranslocoDirective, LucideDynamicIcon],
     templateUrl: './settings-mod-archive.component.html',
 })
 export class SettingsModArchiveComponent {

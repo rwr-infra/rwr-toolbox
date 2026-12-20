@@ -7,7 +7,7 @@
         <div
             class="h-14 flex items-center px-3 border-b border-base-300 shrink-0"
         >
-            <i-lucide name="box" class="h-5 w-5 shrink-0"></i-lucide>
+            <svg lucideIcon="box" class="h-5 w-5 shrink-0"></svg>
             <span class="ml-2 text-sm font-bold truncate">{{
                 t('app.title')
             }}</span>
@@ -31,10 +31,10 @@
                                 class="py-2 px-3 text-sm cursor-pointer"
                                 (click)="toggleGroup(item)"
                             >
-                                <i-lucide
-                                    [name]="item.icon"
+                                <svg
+                                    [lucideIcon]="item.icon ?? null"
                                     class="h-4 w-4"
-                                ></i-lucide>
+                                ></svg>
                                 <span class="truncate">{{
                                     t(item.label || '')
                                 }}</span>
@@ -54,10 +54,12 @@
                                             "
                                             class="py-2 px-3 text-sm"
                                         >
-                                            <i-lucide
-                                                [name]="child.icon"
+                                            <svg
+                                                [lucideIcon]="
+                                                    child.icon ?? null
+                                                "
                                                 class="h-3.5 w-3.5"
-                                            ></i-lucide>
+                                            ></svg>
                                             <span class="truncate">{{
                                                 t(child.label || '')
                                             }}</span>
@@ -76,10 +78,10 @@
                             class="flex items-center gap-2 py-2 px-3 text-sm"
                             [title]="t(item.description || '')"
                         >
-                            <i-lucide
-                                [name]="item.icon"
+                            <svg
+                                [lucideIcon]="item.icon ?? null"
                                 class="h-4 w-4 shrink-0"
-                            ></i-lucide>
+                            ></svg>
                             <span class="flex-1 truncate">{{
                                 t(item.label || '')
                             }}</span>
@@ -120,7 +122,7 @@
                     [title]="t('shortcuts.toggle_status')"
                     (click)="toggleStatusPanel()"
                 >
-                    <i-lucide name="panel-right" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="panel-right" class="h-4 w-4"></svg>
                 </button>
                 <button
                     class="btn btn-square btn-ghost btn-sm"
@@ -135,14 +137,14 @@
                     "
                     (click)="onToggleTheme()"
                 >
-                    <i-lucide name="palette" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="palette" class="h-4 w-4"></svg>
                 </button>
                 <button
                     class="btn btn-square btn-ghost btn-sm"
                     [title]="t('shortcuts.title')"
                     (click)="showShortcuts()"
                 >
-                    <i-lucide name="keyboard" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="keyboard" class="h-4 w-4"></svg>
                 </button>
             </div>
         </header>
@@ -194,7 +196,7 @@
                     class="btn btn-ghost btn-xs btn-square"
                     (click)="toggleStatusPanel()"
                 >
-                    <i-lucide name="x" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="x" class="h-4 w-4"></svg>
                 </button>
             </div>
 
@@ -294,10 +296,10 @@
                         <div class="mt-1 space-y-2">
                             <div class="flex gap-2 items-start">
                                 <div class="mt-1">
-                                    <i-lucide
-                                        name="circle-dot"
+                                    <svg
+                                        lucideIcon="circle-dot"
                                         class="h-2.5 w-2.5 text-primary"
-                                    ></i-lucide>
+                                    ></svg>
                                 </div>
                                 <div
                                     class="text-xs leading-normal text-base-content/80"

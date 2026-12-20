@@ -35,10 +35,10 @@
                         core.status === 'active' || core.status === 'installed'
                     "
                 >
-                    <i-lucide
-                        [name]="coreStatusIcon(core.status)"
+                    <svg
+                        [lucideIcon]="coreStatusIcon(core.status)"
                         class="h-3 w-3"
-                    ></i-lucide>
+                    ></svg>
                     {{ t(coreStatusKey(core.status)) }}
                 </span>
                 @if (core.rextcoreCompatVersion) {
@@ -84,7 +84,7 @@
                     (click)="update.emit()"
                     [disabled]="loading()"
                 >
-                    <i-lucide name="refresh-cw" class="h-3.5 w-3.5"></i-lucide>
+                    <svg lucideIcon="refresh-cw" class="h-3.5 w-3.5"></svg>
                     {{ t('rext.core.update') }}
                 </button>
                 @if (core.status !== 'broken') {
@@ -94,10 +94,10 @@
                             (click)="enable.emit()"
                             [disabled]="loading()"
                         >
-                            <i-lucide
-                                name="toggle-right"
+                            <svg
+                                lucideIcon="toggle-right"
                                 class="h-3.5 w-3.5"
-                            ></i-lucide>
+                            ></svg>
                             {{ t('rext.plugins.enable') }}
                         </button>
                     }
@@ -107,10 +107,10 @@
                             (click)="disable.emit()"
                             [disabled]="loading()"
                         >
-                            <i-lucide
-                                name="toggle-left"
+                            <svg
+                                lucideIcon="toggle-left"
                                 class="h-3.5 w-3.5"
-                            ></i-lucide>
+                            ></svg>
                             {{ t('rext.plugins.disable') }}
                         </button>
                     }
@@ -119,7 +119,7 @@
                         (click)="uninstall.emit()"
                         [disabled]="loading()"
                     >
-                        <i-lucide name="trash-2" class="h-3.5 w-3.5"></i-lucide>
+                        <svg lucideIcon="trash-2" class="h-3.5 w-3.5"></svg>
                         {{ t('rext.plugins.uninstall') }}
                     </button>
                 }
@@ -131,10 +131,10 @@
             }
         } @else {
             <div class="mt-2 flex items-start gap-2">
-                <i-lucide
-                    name="info"
+                <svg
+                    lucideIcon="info"
                     class="h-4 w-4 shrink-0 text-base-content/50"
-                ></i-lucide>
+                ></svg>
                 <div class="min-w-0">
                     <p class="text-sm font-medium">
                         {{ t('rext.core.notInstalled') }}
@@ -150,7 +150,7 @@
             (click)="openBackups.emit()"
             [disabled]="loading() || !core()"
         >
-            <i-lucide name="folder-open" class="h-3.5 w-3.5"></i-lucide>
+            <svg lucideIcon="folder-open" class="h-3.5 w-3.5"></svg>
             {{ t('rext.core.openBackups') }}
         </button>
     </div>

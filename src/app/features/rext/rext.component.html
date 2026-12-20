@@ -22,7 +22,7 @@
                 @if (loading()) {
                     <span class="loading loading-spinner loading-xs"></span>
                 } @else {
-                    <i-lucide name="refresh-cw" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="refresh-cw" class="h-4 w-4"></svg>
                 }
                 {{ t('rext.refresh') }}
             </button>
@@ -31,7 +31,7 @@
                 (click)="onInstallFromFile()"
                 [disabled]="loading() || !gameDir()"
             >
-                <i-lucide name="upload" class="h-4 w-4"></i-lucide>
+                <svg lucideIcon="upload" class="h-4 w-4"></svg>
                 {{ t('rext.installFromFile') }}
             </button>
         </div>
@@ -51,7 +51,7 @@
                         class="btn btn-primary btn-sm"
                         routerLink="/settings"
                     >
-                        <i-lucide name="settings" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="settings" class="h-4 w-4"></svg>
                         {{ t('rext.openSettings') }}
                     </button>
                 </app-empty-state>

@@ -1,6 +1,6 @@
 import { Component, inject, input, output } from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import {
     EmptyStateComponent,
     SectionTitleComponent,
@@ -26,7 +26,7 @@ export interface RextPluginMove {
     standalone: true,
     imports: [
         TranslocoDirective,
-        LucideAngularModule,
+        LucideDynamicIcon,
         SectionTitleComponent,
         EmptyStateComponent,
     ],

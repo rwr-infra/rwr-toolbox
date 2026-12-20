@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslocoDirective } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 
 /** Item the uninstall modal was opened for (`isCore` selects the core flow). */
 export interface RextUninstallTarget {
@@ -29,7 +29,7 @@ export interface RextUninstallOptions {
 @Component({
     selector: 'app-rext-uninstall-modal',
     standalone: true,
-    imports: [FormsModule, TranslocoDirective, LucideAngularModule],
+    imports: [FormsModule, TranslocoDirective, LucideDynamicIcon],
     templateUrl: './rext-uninstall-modal.component.html',
 })
 export class RextUninstallModalComponent implements OnInit {

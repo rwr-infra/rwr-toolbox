@@ -1,12 +1,12 @@
 import { Component, inject, OnInit } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { VersionCheckService } from '../services/version-check.service';
 
 @Component({
     selector: 'app-update-prompt',
     standalone: true,
-    imports: [LucideAngularModule],
+    imports: [LucideDynamicIcon],
     template: `
         @if (isChecking()) {
             <div class="flex items-center gap-2 text-base-content/60">
@@ -20,7 +20,7 @@ import { VersionCheckService } from '../services/version-check.service';
                     (click)="openReleasesPage()"
                     type="button"
                 >
-                    <i-lucide name="alert-triangle" class="h-3 w-3"></i-lucide>
+                    <svg lucideIcon="alert-triangle" class="h-3 w-3"></svg>
                     <span class="truncate max-w-32"
                         >v{{ updateStatus().availableVersion }}</span
                     >
@@ -41,7 +41,7 @@ import { VersionCheckService } from '../services/version-check.service';
                 [title]="updateStatus().error || ''"
                 (click)="retryCheck()"
             >
-                <i-lucide name="alert-circle" class="h-3 w-3"></i-lucide>
+                <svg lucideIcon="alert-circle" class="h-3 w-3"></svg>
             </button>
         }
     `,

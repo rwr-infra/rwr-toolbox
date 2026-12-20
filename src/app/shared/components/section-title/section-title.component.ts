@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 
 /**
  * Small heading above a card or a block inside one. Carries the whole
@@ -13,14 +13,14 @@ import { LucideAngularModule } from 'lucide-angular';
     selector: 'app-section-title',
     standalone: true,
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [LucideAngularModule, TranslocoPipe],
+    imports: [LucideDynamicIcon, TranslocoPipe],
     template: `
         <div class="flex items-center justify-between gap-2">
             <h2
                 class="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-base-content/70 uppercase"
             >
                 @if (icon()) {
-                    <i-lucide [name]="icon()" class="h-3.5 w-3.5"></i-lucide>
+                    <svg [lucideIcon]="icon()" class="h-3.5 w-3.5"></svg>
                 }
                 @if (labelKey()) {
                     {{ labelKey() | transloco }}

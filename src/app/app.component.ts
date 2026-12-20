@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 
 import { RouterLink, RouterOutlet, Router } from '@angular/router';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { open } from '@tauri-apps/plugin-dialog';
 import { MenuItem } from './shared/interfaces/menu-item.interface';
@@ -24,7 +24,7 @@ import { UpdatePromptComponent } from './core/components/update-prompt.component
     imports: [
         RouterOutlet,
         RouterLink,
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
         UpdatePromptComponent,
     ],

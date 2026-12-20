@@ -57,7 +57,7 @@
                 (click)="onRescanAll()"
                 [disabled]="scanProgressSig().state === 'scanning'"
             >
-                <i-lucide name="refresh-cw" class="h-4 w-4"></i-lucide>
+                <svg lucideIcon="refresh-cw" class="h-4 w-4"></svg>
                 {{ 'data.rescanAll' | transloco }}
             </button>
         </div>

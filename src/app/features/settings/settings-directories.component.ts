@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { open } from '@tauri-apps/plugin-dialog';
 import { DirectoryService } from './services/directory.service';
 import {
@@ -22,7 +22,7 @@ import { SettingsScanDirectoriesComponent } from './settings-scan-directories.co
     standalone: true,
     imports: [
         TranslocoDirective,
-        LucideAngularModule,
+        LucideDynamicIcon,
         SectionTitleComponent,
         SettingsScanDirectoriesComponent,
     ],

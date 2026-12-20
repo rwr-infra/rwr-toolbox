@@ -4,7 +4,7 @@
         <div
             class="alert alert-soft alert-warning items-start text-base-content"
         >
-            <i-lucide name="alert-triangle" class="h-4 w-4 shrink-0"></i-lucide>
+            <svg lucideIcon="alert-triangle" class="h-4 w-4 shrink-0"></svg>
             <div class="min-w-0">
                 <p class="text-sm font-medium">
                     {{ t('rext.warnings.title') }}
@@ -51,10 +51,7 @@
                         {{ t('rext.available.noWorkshop') }}
                     </p>
                     <button class="btn btn-ghost btn-xs" routerLink="/settings">
-                        <i-lucide
-                            name="settings"
-                            class="h-3.5 w-3.5"
-                        ></i-lucide>
+                        <svg lucideIcon="settings" class="h-3.5 w-3.5"></svg>
                         {{ t('rext.openSettings') }}
                     </button>
                 </div>
@@ -152,10 +149,10 @@
                                             loading() || !pkg.compatible
                                         "
                                     >
-                                        <i-lucide
-                                            name="download"
+                                        <svg
+                                            lucideIcon="download"
                                             class="h-3.5 w-3.5"
-                                        ></i-lucide>
+                                        ></svg>
                                         {{
                                             pkg.kind === 'core' && hasCore()
                                                 ? t('rext.core.update')
@@ -170,10 +167,10 @@
                                                 loading() || !pkg.compatible
                                             "
                                         >
-                                            <i-lucide
-                                                name="play"
+                                            <svg
+                                                lucideIcon="play"
                                                 class="h-3.5 w-3.5"
-                                            ></i-lucide>
+                                            ></svg>
                                             {{ t('rext.installAndEnable') }}
                                         </button>
                                     }
@@ -186,10 +183,10 @@
                                                 t('rext.available.removeHint')
                                             "
                                         >
-                                            <i-lucide
-                                                name="x"
+                                            <svg
+                                                lucideIcon="x"
                                                 class="h-3.5 w-3.5"
-                                            ></i-lucide>
+                                            ></svg>
                                             {{ t('rext.available.remove') }}
                                         </button>
                                     }

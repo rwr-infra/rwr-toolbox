@@ -14,7 +14,7 @@
             class="flex justify-between items-center p-4 border-b border-base-300 bg-base-200/30"
         >
             <div class="flex items-center gap-3">
-                <i-lucide name="info" class="h-5 w-5 text-primary"></i-lucide>
+                <svg lucideIcon="info" class="h-5 w-5 text-primary"></svg>
                 <h3 class="font-bold text-lg tracking-tight">
                     {{ item()!.name }}
                 </h3>
@@ -23,7 +23,7 @@
                 class="btn btn-sm btn-circle btn-ghost"
                 (click)="close.emit()"
             >
-                <i-lucide name="x" class="h-5 w-5"></i-lucide>
+                <svg lucideIcon="x" class="h-5 w-5"></svg>
             </button>
         </div>
 
@@ -37,10 +37,10 @@
                         [class.skeleton]="iconLoading()"
                     >
                         @if (iconLoading()) {
-                            <i-lucide
-                                name="loader-2"
+                            <svg
+                                lucideIcon="loader-2"
                                 class="absolute h-6 w-6 animate-spin text-base-content/50"
-                            ></i-lucide>
+                            ></svg>
                         }
                         @if (iconUrl()) {
                             <img
@@ -50,12 +50,12 @@
                                 (error)="onItemImageError()"
                             />
                         } @else if (!iconLoading()) {
-                            <i-lucide
-                                [name]="
+                            <svg
+                                [lucideIcon]="
                                     getIconForItemType(item()!.itemType || '')
                                 "
                                 class="w-16 h-16 text-primary/40"
-                            ></i-lucide>
+                            ></svg>
                         }
                     </div>
                 </div>
@@ -124,16 +124,13 @@
                             class="btn btn-ghost btn-xs btn-square"
                             (click)="openInEditor.emit(item()!)"
                         >
-                            <i-lucide
-                                name="square-pen"
-                                class="h-4 w-4"
-                            ></i-lucide>
+                            <svg lucideIcon="square-pen" class="h-4 w-4"></svg>
                         </button>
                         <button
                             class="btn btn-ghost btn-xs btn-square"
                             (click)="copyPath.emit(item()!)"
                         >
-                            <i-lucide name="copy" class="h-4 w-4"></i-lucide>
+                            <svg lucideIcon="copy" class="h-4 w-4"></svg>
                         </button>
                     </div>
                 </div>
@@ -228,15 +225,15 @@
                             }}</span
                         >
                         @if (item()!.canRespawnWith) {
-                            <i-lucide
-                                name="check-circle"
+                            <svg
+                                lucideIcon="check-circle"
                                 class="h-5 w-5 text-success"
-                            ></i-lucide>
+                            ></svg>
                         } @else {
-                            <i-lucide
-                                name="x-circle"
+                            <svg
+                                lucideIcon="x-circle"
                                 class="h-5 w-5 text-base-content/30"
-                            ></i-lucide>
+                            ></svg>
                         }
                     </div>
                     <div
@@ -247,15 +244,15 @@
                             >{{ 'weapons.details.inStock' | transloco }}</span
                         >
                         @if (item()!.inStock) {
-                            <i-lucide
-                                name="check-circle"
+                            <svg
+                                lucideIcon="check-circle"
                                 class="h-5 w-5 text-success"
-                            ></i-lucide>
+                            ></svg>
                         } @else {
-                            <i-lucide
-                                name="x-circle"
+                            <svg
+                                lucideIcon="x-circle"
                                 class="h-5 w-5 text-base-content/30"
-                            ></i-lucide>
+                            ></svg>
                         }
                     </div>
                     <div
@@ -266,15 +263,15 @@
                             >{{ 'items.columns.draggable' | transloco }}</span
                         >
                         @if (getDraggable(item()!)) {
-                            <i-lucide
-                                name="check-circle"
+                            <svg
+                                lucideIcon="check-circle"
                                 class="h-5 w-5 text-success"
-                            ></i-lucide>
+                            ></svg>
                         } @else {
-                            <i-lucide
-                                name="x-circle"
+                            <svg
+                                lucideIcon="x-circle"
                                 class="h-5 w-5 text-base-content/30"
-                            ></i-lucide>
+                            ></svg>
                         }
                     </div>
                 </div>
@@ -372,17 +369,17 @@
                                     <div
                                         class="flex items-center gap-2 text-base-content/70"
                                     >
-                                        <i-lucide
-                                            name="activity"
+                                        <svg
+                                            lucideIcon="activity"
                                             class="h-3 w-3"
-                                        ></i-lucide>
+                                        ></svg>
                                         <span>{{
                                             modifier.inputCharacterState || '?'
                                         }}</span>
-                                        <i-lucide
-                                            name="arrow-right"
+                                        <svg
+                                            lucideIcon="arrow-right"
                                             class="h-2.5 w-2.5"
-                                        ></i-lucide>
+                                        ></svg>
                                         <span>{{
                                             modifier.outputCharacterState || '?'
                                         }}</span>
@@ -391,10 +388,10 @@
                                         <span
                                             class="text-warning font-bold flex items-center gap-1"
                                         >
-                                            <i-lucide
-                                                name="trash-2"
+                                            <svg
+                                                lucideIcon="trash-2"
                                                 class="h-3 w-3"
-                                            ></i-lucide>
+                                            ></svg>
                                             CONSUMES
                                         </span>
                                     }

@@ -1,7 +1,7 @@
 import { Component, computed, inject, OnInit } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { SettingsService } from '../../../core/services/settings.service';
 import { ModService } from '../services/mod.service';
@@ -25,7 +25,7 @@ import {
         EmptyStateComponent,
         SectionTitleComponent,
         FormsModule,
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
         MarkdownPipe,
     ],

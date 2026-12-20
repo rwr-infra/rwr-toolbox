@@ -22,10 +22,10 @@
                     >
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-2">
-                                <i-lucide
-                                    name="puzzle"
+                                <svg
+                                    lucideIcon="puzzle"
                                     class="h-4 w-4 shrink-0 text-base-content/50"
-                                ></i-lucide>
+                                ></svg>
                                 <p
                                     class="truncate text-sm font-medium"
                                     [title]="plugin.name"
@@ -50,10 +50,12 @@
                                         plugin.status === 'broken'
                                     "
                                 >
-                                    <i-lucide
-                                        [name]="pluginStatusIcon(plugin.status)"
+                                    <svg
+                                        [lucideIcon]="
+                                            pluginStatusIcon(plugin.status)
+                                        "
                                         class="h-3 w-3"
-                                    ></i-lucide>
+                                    ></svg>
                                     @if (
                                         plugin.status === 'enabled' &&
                                         plugin.order !== null
@@ -109,10 +111,10 @@
                                     [title]="t('rext.plugins.moveUp')"
                                     [attr.aria-label]="t('rext.plugins.moveUp')"
                                 >
-                                    <i-lucide
-                                        name="arrow-up"
+                                    <svg
+                                        lucideIcon="arrow-up"
                                         class="h-3.5 w-3.5"
-                                    ></i-lucide>
+                                    ></svg>
                                 </button>
                                 <button
                                     class="btn btn-ghost btn-xs"
@@ -126,20 +128,20 @@
                                         t('rext.plugins.moveDown')
                                     "
                                 >
-                                    <i-lucide
-                                        name="arrow-down"
+                                    <svg
+                                        lucideIcon="arrow-down"
                                         class="h-3.5 w-3.5"
-                                    ></i-lucide>
+                                    ></svg>
                                 </button>
                                 <button
                                     class="btn btn-ghost btn-xs"
                                     (click)="onDisable(plugin)"
                                     [disabled]="loading()"
                                 >
-                                    <i-lucide
-                                        name="toggle-left"
+                                    <svg
+                                        lucideIcon="toggle-left"
                                         class="h-3.5 w-3.5"
-                                    ></i-lucide>
+                                    ></svg>
                                     {{ t('rext.plugins.disable') }}
                                 </button>
                             } @else if (plugin.status !== 'broken') {
@@ -148,10 +150,10 @@
                                     (click)="onEnable(plugin)"
                                     [disabled]="loading()"
                                 >
-                                    <i-lucide
-                                        name="toggle-right"
+                                    <svg
+                                        lucideIcon="toggle-right"
                                         class="h-3.5 w-3.5"
-                                    ></i-lucide>
+                                    ></svg>
                                     {{ t('rext.plugins.enable') }}
                                 </button>
                             }
@@ -160,10 +162,10 @@
                                 (click)="onUninstall(plugin)"
                                 [disabled]="loading()"
                             >
-                                <i-lucide
-                                    name="trash-2"
+                                <svg
+                                    lucideIcon="trash-2"
                                     class="h-3.5 w-3.5"
-                                ></i-lucide>
+                                ></svg>
                                 {{ t('rext.plugins.uninstall') }}
                             </button>
                         </div>

@@ -1,7 +1,7 @@
 import { Component, inject, OnInit } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { HotkeyService } from './services/hotkey.service';
 import { IHotkeyConfigItem } from '../../shared/models/hotkeys.models';
@@ -12,7 +12,7 @@ import { PageHeaderComponent } from '../../shared/components';
     imports: [
         PageHeaderComponent,
         FormsModule,
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
     ],
     templateUrl: './hotkeys.component.html',

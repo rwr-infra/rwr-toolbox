@@ -7,7 +7,7 @@ import {
     trigger,
 } from '@angular/animations';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import {
     GenericItem,
     getItemSlot,
@@ -33,7 +33,7 @@ interface ItemModifierView {
 @Component({
     selector: 'app-item-detail-panel',
     standalone: true,
-    imports: [TranslocoPipe, LucideAngularModule],
+    imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './item-detail-panel.component.html',
     animations: [
         trigger('slideIn', [

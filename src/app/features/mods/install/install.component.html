@@ -20,7 +20,7 @@
     <!-- Game Path Warning -->
     @if (!isGamePathConfigured) {
         <div class="alert alert-warning mb-4">
-            <i-lucide name="alert-triangle" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="alert-triangle" class="h-4 w-4"></svg>
             <div>
                 <h3 class="font-bold text-sm">
                     {{ t('mods.install.no_game_path') }}
@@ -50,10 +50,7 @@
                         (click)="scanWorkshop()"
                         [disabled]="workshopLoading()"
                     >
-                        <i-lucide
-                            name="refresh-cw"
-                            class="h-3.5 w-3.5"
-                        ></i-lucide>
+                        <svg lucideIcon="refresh-cw" class="h-3.5 w-3.5"></svg>
                         {{ t('mods.workshop.refresh') }}
                     </button>
                 </div>
@@ -128,20 +125,20 @@
                                         (click)="removeWorkshopItem(item)"
                                         [title]="t('mods.workshop.removeHint')"
                                     >
-                                        <i-lucide
-                                            name="x"
+                                        <svg
+                                            lucideIcon="x"
                                             class="h-3.5 w-3.5"
-                                        ></i-lucide>
+                                        ></svg>
                                         {{ t('mods.workshop.remove') }}
                                     </button>
                                     <button
                                         class="btn btn-ghost btn-xs"
                                         (click)="openWorkshopItem(item)"
                                     >
-                                        <i-lucide
-                                            name="folder-open"
+                                        <svg
+                                            lucideIcon="folder-open"
                                             class="h-3.5 w-3.5"
-                                        ></i-lucide>
+                                        ></svg>
                                         {{ t('mods.workshop.open') }}
                                     </button>
                                     <button
@@ -149,10 +146,10 @@
                                         (click)="installWorkshopItem(item)"
                                         [disabled]="workshopLoading()"
                                     >
-                                        <i-lucide
-                                            name="download"
+                                        <svg
+                                            lucideIcon="download"
                                             class="h-3.5 w-3.5"
-                                        ></i-lucide>
+                                        ></svg>
                                         {{ t('mods.workshop.install') }}
                                     </button>
                                 </div>
@@ -178,7 +175,7 @@
                      The pattern is the payload here, not the sentence, so it
                      keeps full strength while the sentence introduces it. -->
                 <div class="alert alert-soft alert-info mb-4">
-                    <i-lucide name="info" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="info" class="h-4 w-4"></svg>
                     <div>
                         <p class="text-sm">
                             {{ t('mods.install.file_format_note') }}
@@ -203,7 +200,7 @@
                         <span class="loading loading-spinner"></span>
                         <span>{{ t('mods.install.loading') }}</span>
                     } @else {
-                        <i-lucide name="upload" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="upload" class="h-4 w-4"></svg>
                         <span>{{ t('mods.install.select_file') }}</span>
                     }
                 </button>
@@ -270,21 +267,21 @@
                         class="btn btn-sm flex-1"
                         (click)="toggleFileList()"
                     >
-                        <i-lucide name="file-text" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="file-text" class="h-4 w-4"></svg>
                         <span>{{ t('mods.install.file_list') }}</span>
                         <span class="badge badge-neutral">{{
                             modInfo.file_entries.length
                         }}</span>
                     </button>
                     <button class="btn btn-sm flex-1" (click)="toggleReadme()">
-                        <i-lucide name="book-open" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="book-open" class="h-4 w-4"></svg>
                         <span>{{ t('mods.install.readme') }}</span>
                     </button>
                     <button
                         class="btn btn-sm flex-1"
                         (click)="toggleChangelog()"
                     >
-                        <i-lucide name="scroll-text" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="scroll-text" class="h-4 w-4"></svg>
                         <span>{{ t('mods.install.changelog') }}</span>
                     </button>
                 </div>
@@ -292,12 +289,12 @@
                 <!-- Navigation -->
                 <div class="flex justify-between mt-4">
                     <button class="btn btn-sm btn-warning" (click)="onPrev()">
-                        <i-lucide name="arrow-left" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="arrow-left" class="h-4 w-4"></svg>
                         {{ t('mods.install.back') }}
                     </button>
                     <button class="btn btn-sm btn-primary" (click)="onNext()">
                         {{ t('mods.install.next') }}
-                        <i-lucide name="arrow-right" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="arrow-right" class="h-4 w-4"></svg>
                     </button>
                 </div>
             </div>
@@ -389,10 +386,7 @@
                             <span class="loading loading-spinner"></span>
                             <span>{{ t('mods.install.installing') }}</span>
                         } @else {
-                            <i-lucide
-                                name="download"
-                                class="h-4 w-4"
-                            ></i-lucide>
+                            <svg lucideIcon="download" class="h-4 w-4"></svg>
                             <span>{{ t('mods.install.install') }}</span>
                         }
                     </button>
@@ -406,10 +400,7 @@
                         (click)="onBackup()"
                         [disabled]="loading()"
                     >
-                        <i-lucide
-                            name="shield-check"
-                            class="h-4 w-4"
-                        ></i-lucide>
+                        <svg lucideIcon="shield-check" class="h-4 w-4"></svg>
                         <span>{{ t('mods.install.backup') }}</span>
                     </button>
 
@@ -418,7 +409,7 @@
                         (click)="onRecover()"
                         [disabled]="loading()"
                     >
-                        <i-lucide name="refresh-ccw" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="refresh-ccw" class="h-4 w-4"></svg>
                         <span>{{ t('mods.install.recover') }}</span>
                     </button>
                 </div>
@@ -426,11 +417,11 @@
                 <!-- Navigation -->
                 <div class="flex justify-between mt-4">
                     <button class="btn btn-sm btn-warning" (click)="onPrev()">
-                        <i-lucide name="arrow-left" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="arrow-left" class="h-4 w-4"></svg>
                         {{ t('mods.install.back') }}
                     </button>
                     <button class="btn btn-sm btn-error" (click)="reset()">
-                        <i-lucide name="rotate-ccw" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="rotate-ccw" class="h-4 w-4"></svg>
                         {{ t('mods.install.reset') }}
                     </button>
                 </div>
@@ -573,7 +564,7 @@
     <!-- Error Alert -->
     @if (error()) {
         <div class="alert alert-error mt-4">
-            <i-lucide name="alert-circle" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="alert-circle" class="h-4 w-4"></svg>
             <span class="text-xs">{{ error() }}</span>
         </div>
     }

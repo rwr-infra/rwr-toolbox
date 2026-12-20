@@ -1,7 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TranslocoDirective } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { SteamLaunchService } from './services/steam-launch.service';
 
 /**
@@ -10,7 +10,7 @@ import { SteamLaunchService } from './services/steam-launch.service';
 @Component({
     selector: 'app-settings-steam-launch',
     standalone: true,
-    imports: [CommonModule, TranslocoDirective, LucideAngularModule],
+    imports: [CommonModule, TranslocoDirective, LucideDynamicIcon],
     templateUrl: './settings-steam-launch.component.html',
 })
 export class SettingsSteamLaunchComponent {

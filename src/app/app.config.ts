@@ -13,7 +13,7 @@ import {
     provideHttpClient,
     withInterceptorsFromDi,
 } from '@angular/common/http';
-import { LUCIDE_ICONS, LucideIconProvider } from 'lucide-angular';
+import { provideLucideIcons } from '@lucide/angular';
 import { provideAnimations } from '@angular/platform-browser/animations';
 
 import { routes } from './app.routes';
@@ -30,11 +30,7 @@ export const appConfig: ApplicationConfig = {
         provideRouter(routes, withPreloading(PreloadAllModules)),
         provideHttpClient(withInterceptorsFromDi()),
         provideAnimations(),
-        {
-            provide: LUCIDE_ICONS,
-            multi: true,
-            useValue: new LucideIconProvider(APP_ICONS),
-        },
+        provideLucideIcons(...APP_ICONS),
         provideTransloco({
             config: {
                 availableLangs: ['en', 'zh'],

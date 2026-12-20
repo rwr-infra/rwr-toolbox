@@ -15,7 +15,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { invoke } from '@tauri-apps/api/core';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { WeaponService } from './services/weapon.service';
 import { WeaponIconCacheService } from './services/weapon-icon-cache.service';
 import { DirectoryService } from '../../settings/services/directory.service';
@@ -46,7 +46,7 @@ import { WeaponDetailPanelComponent } from './weapon-detail-panel.component';
     selector: 'app-weapons',
     imports: [
         TranslocoPipe,
-        LucideAngularModule,
+        LucideDynamicIcon,
         ScrollingModule,
         EmptyStateComponent,
         PaginationComponent,

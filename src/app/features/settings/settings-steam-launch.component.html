@@ -17,7 +17,7 @@
                     class="btn btn-outline btn-sm"
                     (click)="onCopySteamArgsText()"
                 >
-                    <i-lucide name="clipboard" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="clipboard" class="h-4 w-4"></svg>
                     {{ t('settings.steamLaunch.copyArgs') }}
                 </button>
                 <button
@@ -28,7 +28,7 @@
                     @if (steamLaunchIsLaunchingSig()) {
                         <span class="loading loading-spinner loading-xs"></span>
                     }
-                    <i-lucide name="play" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="play" class="h-4 w-4"></svg>
                     {{ t('settings.steamLaunch.launch') }}
                 </button>
             </div>
@@ -100,7 +100,7 @@
                         class="btn btn-ghost btn-sm"
                         (click)="onRemoveSteamKeyValue(kv.key)"
                     >
-                        <i-lucide name="trash-2" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="trash-2" class="h-4 w-4"></svg>
                     </button>
                 </div>
             }
@@ -109,7 +109,7 @@
                 class="btn btn-outline btn-sm mt-3"
                 (click)="onAddSteamKeyValue()"
             >
-                <i-lucide name="plus" class="h-4 w-4"></i-lucide>
+                <svg lucideIcon="plus" class="h-4 w-4"></svg>
                 {{ t('settings.steamLaunch.keyValue.add') }}
             </button>
 

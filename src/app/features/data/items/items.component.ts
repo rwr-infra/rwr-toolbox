@@ -15,7 +15,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { invoke } from '@tauri-apps/api/core';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { ItemService } from './services/item.service';
 import { DirectoryService } from '../../settings/services/directory.service';
 import { GenericItem } from '../../../shared/models/items.models';
@@ -52,7 +52,7 @@ import {
     selector: 'app-items',
     imports: [
         TranslocoPipe,
-        LucideAngularModule,
+        LucideDynamicIcon,
         ScrollingModule,
         EmptyStateComponent,
         PaginationComponent,

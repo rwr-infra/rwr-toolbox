@@ -8,7 +8,7 @@
                     class="btn join-item btn-sm"
                     [title]="t('servers.column_toggle')"
                 >
-                    <i-lucide name="settings-2" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="settings-2" class="h-4 w-4"></svg>
                 </button>
                 <ul
                     tabindex="0"
@@ -41,23 +41,23 @@
                 (click)="toggleScrollingMode()"
                 [title]="'scrolling.toggleTooltip' | transloco"
             >
-                <i-lucide
-                    [name]="
+                <svg
+                    [lucideIcon]="
                         isTableOnlyMode() ? 'arrow-down-to-line' : 'maximize-2'
                     "
                     class="h-4 w-4"
-                ></i-lucide>
+                ></svg>
             </button>
             <button
                 class="btn join-item btn-sm"
                 (click)="onRefresh()"
                 [disabled]="loading()"
             >
-                <i-lucide
-                    name="refresh-cw"
+                <svg
+                    lucideIcon="refresh-cw"
                     [class.animate-spin]="loading()"
                     class="h-4 w-4"
-                ></i-lucide>
+                ></svg>
                 <span class="hidden xs:inline">{{ t('servers.refresh') }}</span>
             </button>
             <button
@@ -65,7 +65,7 @@
                 (click)="onPingServers()"
                 [disabled]="pinging() || loading()"
             >
-                <i-lucide name="activity" class="h-4 w-4"></i-lucide>
+                <svg lucideIcon="activity" class="h-4 w-4"></svg>
                 <span class="hidden xs:inline">{{
                     t('servers.ping_all')
                 }}</span>
@@ -75,14 +75,14 @@
 
     @if (error()) {
         <div class="alert alert-warning py-2 text-sm">
-            <i-lucide name="alert-triangle" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="alert-triangle" class="h-4 w-4"></svg>
             <span>{{ error() }}</span>
         </div>
     }
 
     @if (joinErrorKey()) {
         <div class="alert alert-error py-2 text-sm">
-            <i-lucide name="alert-circle" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="alert-circle" class="h-4 w-4"></svg>
             <span>{{ t(joinErrorKey()!) }}</span>
         </div>
     }
@@ -194,14 +194,14 @@
                             <span class="inline-flex items-center gap-1">
                                 {{ t('servers.column.name') }}
                                 @if (sort().field === 'name') {
-                                    <i-lucide
-                                        [name]="
+                                    <svg
+                                        [lucideIcon]="
                                             sort().direction === 'asc'
                                                 ? 'chevron-up'
                                                 : 'chevron-down'
                                         "
                                         class="h-3 w-3"
-                                    ></i-lucide>
+                                    ></svg>
                                 }
                             </span>
                         </th>
@@ -224,15 +224,15 @@
                                         >
                                             {{ t(column.i18nKey) }}
                                             @if (sort().field === column.key) {
-                                                <i-lucide
-                                                    [name]="
+                                                <svg
+                                                    [lucideIcon]="
                                                         sort().direction ===
                                                         'asc'
                                                             ? 'chevron-up'
                                                             : 'chevron-down'
                                                     "
                                                     class="h-3 w-3"
-                                                ></i-lucide>
+                                                ></svg>
                                             }
                                         </span>
                                     </th>
@@ -267,8 +267,8 @@
                                     (click)="onToggleFavorite(server)"
                                     [title]="t('servers.favorite')"
                                 >
-                                    <i-lucide
-                                        name="star"
+                                    <svg
+                                        lucideIcon="star"
                                         class="h-3.5 w-3.5"
                                         [class.fill-warning]="
                                             isFavorite(server.id)
@@ -276,8 +276,7 @@
                                         [class.text-warning]="
                                             isFavorite(server.id)
                                         "
-                                    >
-                                    </i-lucide>
+                                    ></svg>
                                 </button>
                             </td>
                             <!-- Left sticky: Name -->
@@ -594,10 +593,10 @@
                                             class="loading loading-spinner loading-xs"
                                         ></span>
                                     } @else {
-                                        <i-lucide
-                                            name="external-link"
+                                        <svg
+                                            lucideIcon="external-link"
                                             class="h-3 w-3"
-                                        ></i-lucide>
+                                        ></svg>
                                     }
                                     <span class="hidden xs:inline">{{
                                         t('servers.join')

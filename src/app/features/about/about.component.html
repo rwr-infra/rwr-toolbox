@@ -11,14 +11,14 @@
             rel="noreferrer"
             class="btn btn-primary btn-sm gap-2"
         >
-            <i-lucide name="github" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="github" class="h-4 w-4"></svg>
             {{ t('about_page.github_button') }}
         </a>
     </app-page-header>
 
     @if (updateStatus().isAvailable) {
         <div class="alert alert-soft alert-info">
-            <i-lucide name="download" class="h-4 w-4 shrink-0"></i-lucide>
+            <svg lucideIcon="download" class="h-4 w-4 shrink-0"></svg>
             <span class="flex-1 text-sm font-semibold">
                 {{
                     t('about_page.updateAvailable', {
@@ -31,7 +31,7 @@
                 (click)="onDownloadRelease()"
             >
                 {{ t('about_page.downloadRelease') }}
-                <i-lucide name="external-link" class="h-4 w-4"></i-lucide>
+                <svg lucideIcon="external-link" class="h-4 w-4"></svg>
             </button>
         </div>
     }

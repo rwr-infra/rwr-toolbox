@@ -15,7 +15,7 @@
             @if (loading()) {
                 <span class="loading loading-spinner"></span>
             }
-            <i-lucide name="package" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="package" class="h-4 w-4"></svg>
             <span>{{ t('mods.bundle.bundle') }}</span>
         </button>
 
@@ -27,7 +27,7 @@
             @if (loading()) {
                 <span class="loading loading-spinner"></span>
             }
-            <i-lucide name="file-text" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="file-text" class="h-4 w-4"></svg>
             <span>{{ t('mods.bundle.generate_config') }}</span>
         </button>
     </div>
@@ -40,40 +40,31 @@
             </h2>
             <ul class="text-sm space-y-1">
                 <li class="flex items-center gap-2">
-                    <i-lucide
-                        name="folder"
-                        class="h-4 w-4 text-primary"
-                    ></i-lucide>
+                    <svg lucideIcon="folder" class="h-4 w-4 text-primary"></svg>
                     <code class="text-xs">media/</code>
                     <span class="text-xs text-base-content/70">{{
                         t('mods.bundle.media_folder')
                     }}</span>
                 </li>
                 <li class="flex items-center gap-2">
-                    <i-lucide
-                        name="file"
-                        class="h-4 w-4 text-secondary"
-                    ></i-lucide>
+                    <svg lucideIcon="file" class="h-4 w-4 text-secondary"></svg>
                     <code class="text-xs">README.md</code>
                     <span class="text-xs text-base-content/70">{{
                         t('mods.bundle.readme_file')
                     }}</span>
                 </li>
                 <li class="flex items-center gap-2">
-                    <i-lucide
-                        name="file"
-                        class="h-4 w-4 text-secondary"
-                    ></i-lucide>
+                    <svg lucideIcon="file" class="h-4 w-4 text-secondary"></svg>
                     <code class="text-xs">CHANGELOG.md</code>
                     <span class="text-xs text-base-content/70">{{
                         t('mods.bundle.changelog_file')
                     }}</span>
                 </li>
                 <li class="flex items-center gap-2">
-                    <i-lucide
-                        name="file-code"
+                    <svg
+                        lucideIcon="file-code"
                         class="h-4 w-4 text-accent"
-                    ></i-lucide>
+                    ></svg>
                     <code class="text-xs">config.json</code>
                     <span class="text-xs text-base-content/70">{{
                         t('mods.bundle.config_file')
@@ -145,7 +136,7 @@
     <!-- Error Alert -->
     @if (error()) {
         <div class="alert alert-error mt-4">
-            <i-lucide name="alert-circle" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="alert-circle" class="h-4 w-4"></svg>
             <span class="text-xs">{{ error() }}</span>
         </div>
     }

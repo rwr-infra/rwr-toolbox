@@ -1,6 +1,6 @@
 import { Component, inject, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective } from '@jsverse/transloco';
 import {
@@ -15,7 +15,7 @@ import { DashboardService, Activity } from './services/dashboard.service';
     selector: 'app-dashboard',
     imports: [
         CommonModule,
-        LucideAngularModule,
+        LucideDynamicIcon,
         RouterLink,
         TranslocoDirective,
         EmptyStateComponent,

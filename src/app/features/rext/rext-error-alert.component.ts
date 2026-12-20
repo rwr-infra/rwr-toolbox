@@ -1,6 +1,6 @@
 import { Component, inject, input, output } from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { RextError } from '../../shared/models/rext.models';
 import {
     dependentNames as extractDependentNames,
@@ -15,7 +15,7 @@ import {
 @Component({
     selector: 'app-rext-error-alert',
     standalone: true,
-    imports: [TranslocoDirective, LucideAngularModule],
+    imports: [TranslocoDirective, LucideDynamicIcon],
     templateUrl: './rext-error-alert.component.html',
 })
 export class RextErrorAlertComponent {

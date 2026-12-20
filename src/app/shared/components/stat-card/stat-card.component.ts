@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 
 /**
  * A single headline number with its label and an optional status line.
@@ -14,7 +14,7 @@ import { LucideAngularModule } from 'lucide-angular';
     selector: 'app-stat-card',
     standalone: true,
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [LucideAngularModule, TranslocoPipe],
+    imports: [LucideDynamicIcon, TranslocoPipe],
     template: `
         <div class="rounded-box border border-base-300 bg-base-100 p-4">
             <div class="flex items-start justify-between gap-2">
@@ -24,10 +24,10 @@ import { LucideAngularModule } from 'lucide-angular';
                     {{ labelKey() | transloco }}
                 </span>
                 @if (icon()) {
-                    <i-lucide
-                        [name]="icon()"
+                    <svg
+                        [lucideIcon]="icon()"
                         class="h-5 w-5 shrink-0 text-base-content/30"
-                    ></i-lucide>
+                    ></svg>
                 } @else {
                     <ng-content select="[figure]" />
                 }

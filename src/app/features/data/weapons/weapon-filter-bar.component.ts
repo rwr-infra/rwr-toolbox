@@ -14,7 +14,7 @@ import {
     trigger,
 } from '@angular/animations';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { WeaponService } from './services/weapon.service';
 import { DirectoryService } from '../../settings/services/directory.service';
 import { ScrollingModeService } from '../../shared/services/scrolling-mode.service';
@@ -33,7 +33,7 @@ import type {
 @Component({
     selector: 'app-weapon-filter-bar',
     standalone: true,
-    imports: [TranslocoPipe, LucideAngularModule],
+    imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './weapon-filter-bar.component.html',
     animations: [
         trigger('expandCollapse', [

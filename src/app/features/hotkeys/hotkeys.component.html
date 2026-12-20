@@ -8,7 +8,7 @@
             [class.tab-active]="activeTab === 'read'"
             (click)="switchTab('read')"
         >
-            <i-lucide name="book-open" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="book-open" class="h-4 w-4"></svg>
             <span class="hidden sm:inline">{{ t('hotkeys.tab_read') }}</span>
         </button>
         <button
@@ -16,7 +16,7 @@
             [class.tab-active]="activeTab === 'profiles'"
             (click)="switchTab('profiles')"
         >
-            <i-lucide name="layers" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="layers" class="h-4 w-4"></svg>
             <span class="hidden sm:inline">{{
                 t('hotkeys.tab_profiles')
             }}</span>
@@ -59,10 +59,10 @@
                                 <span class="loading loading-spinner"></span>
                                 <span>{{ t('hotkeys.loading') }}</span>
                             } @else {
-                                <i-lucide
-                                    name="download"
+                                <svg
+                                    lucideIcon="download"
                                     class="h-4 w-4"
-                                ></i-lucide>
+                                ></svg>
                                 <span>{{ t('hotkeys.read_from_game') }}</span>
                             }
                         </button>
@@ -70,10 +70,10 @@
                             class="btn btn-secondary flex-1"
                             (click)="onOpenInEditor()"
                         >
-                            <i-lucide
-                                name="external-link"
+                            <svg
+                                lucideIcon="external-link"
                                 class="h-4 w-4"
-                            ></i-lucide>
+                            ></svg>
                             <span>{{ t('hotkeys.open_in_editor') }}</span>
                         </button>
                     </div>
@@ -131,21 +131,21 @@
                     class="btn btn-sm btn-primary flex-1"
                     (click)="openCreateModal()"
                 >
-                    <i-lucide name="plus" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="plus" class="h-4 w-4"></svg>
                     {{ t('hotkeys.create_profile') }}
                 </button>
                 <button
                     class="btn btn-sm btn-secondary flex-1"
                     (click)="onImportProfile()"
                 >
-                    <i-lucide name="upload" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="upload" class="h-4 w-4"></svg>
                     {{ t('hotkeys.import_profile') }}
                 </button>
                 <button
                     class="btn btn-sm btn-accent flex-1"
                     (click)="onImportFromClipboard()"
                 >
-                    <i-lucide name="clipboard" class="h-4 w-4"></i-lucide>
+                    <svg lucideIcon="clipboard" class="h-4 w-4"></svg>
                     <span class="hidden sm:inline">{{
                         t('hotkeys.import_from_clipboard')
                     }}</span>
@@ -182,10 +182,10 @@
                                         tabindex="0"
                                         class="btn btn-xs btn-ghost"
                                     >
-                                        <i-lucide
-                                            name="more-vertical"
+                                        <svg
+                                            lucideIcon="more-vertical"
                                             class="h-3 w-3"
-                                        ></i-lucide>
+                                        ></svg>
                                     </button>
                                     <ul
                                         tabindex="0"
@@ -199,10 +199,10 @@
                                                     )
                                                 "
                                             >
-                                                <i-lucide
-                                                    name="edit-2"
+                                                <svg
+                                                    lucideIcon="edit-2"
                                                     class="h-3 w-3"
-                                                ></i-lucide>
+                                                ></svg>
                                                 {{ t('hotkeys.edit') }}
                                             </a>
                                         </li>
@@ -212,10 +212,10 @@
                                                     onApplyProfile(profile.id)
                                                 "
                                             >
-                                                <i-lucide
-                                                    name="play"
+                                                <svg
+                                                    lucideIcon="play"
                                                     class="h-3 w-3"
-                                                ></i-lucide>
+                                                ></svg>
                                                 {{ t('hotkeys.apply_to_game') }}
                                             </a>
                                         </li>
@@ -225,10 +225,10 @@
                                                     onExportProfile(profile.id)
                                                 "
                                             >
-                                                <i-lucide
-                                                    name="download"
+                                                <svg
+                                                    lucideIcon="download"
                                                     class="h-3 w-3"
-                                                ></i-lucide>
+                                                ></svg>
                                                 {{ t('hotkeys.export') }}
                                             </a>
                                         </li>
@@ -238,10 +238,10 @@
                                                     onShareProfile(profile.id)
                                                 "
                                             >
-                                                <i-lucide
-                                                    name="share-2"
+                                                <svg
+                                                    lucideIcon="share-2"
                                                     class="h-3 w-3"
-                                                ></i-lucide>
+                                                ></svg>
                                                 {{ t('hotkeys.share') }}
                                             </a>
                                         </li>
@@ -253,10 +253,10 @@
                                                 "
                                                 class="text-error"
                                             >
-                                                <i-lucide
-                                                    name="trash-2"
+                                                <svg
+                                                    lucideIcon="trash-2"
                                                     class="h-3 w-3"
-                                                ></i-lucide>
+                                                ></svg>
                                                 {{ t('hotkeys.delete') }}
                                             </a>
                                         </li>
@@ -268,10 +268,10 @@
                 </div>
             } @empty {
                 <div class="text-center py-8 text-base-content/70">
-                    <i-lucide
-                        name="folder-open"
+                    <svg
+                        lucideIcon="folder-open"
                         class="h-12 w-12 mx-auto mb-2"
-                    ></i-lucide>
+                    ></svg>
                     <p class="text-sm">{{ t('hotkeys.no_profiles') }}</p>
                 </div>
             }
@@ -328,10 +328,7 @@
                                 class="btn btn-xs btn-primary"
                                 (click)="onAddHotkey()"
                             >
-                                <i-lucide
-                                    name="plus"
-                                    class="h-3 w-3"
-                                ></i-lucide>
+                                <svg lucideIcon="plus" class="h-3 w-3"></svg>
                                 {{ t('hotkeys.add_hotkey') }}
                             </button>
                         </div>
@@ -387,10 +384,10 @@
                                                 (click)="onRemoveHotkey($index)"
                                                 [title]="t('hotkeys.delete')"
                                             >
-                                                <i-lucide
-                                                    name="trash-2"
+                                                <svg
+                                                    lucideIcon="trash-2"
                                                     class="h-3.5 w-3.5"
-                                                ></i-lucide>
+                                                ></svg>
                                             </button>
                                         </div>
                                     }
@@ -400,10 +397,10 @@
                             <div
                                 class="text-center py-8 text-base-content/70 bg-base-200/30 rounded-box border border-base-200 border-dashed"
                             >
-                                <i-lucide
-                                    name="keyboard"
+                                <svg
+                                    lucideIcon="keyboard"
                                     class="h-8 w-8 mx-auto mb-2 text-base-content/30"
-                                ></i-lucide>
+                                ></svg>
                                 <p class="text-sm">
                                     {{ t('hotkeys.no_hotkeys_yet') }}
                                 </p>
@@ -508,10 +505,10 @@
             <div class="modal-box">
                 @if (clipboardImportSuccess) {
                     <div class="text-center py-4">
-                        <i-lucide
-                            name="check-circle"
+                        <svg
+                            lucideIcon="check-circle"
                             class="h-12 w-12 mx-auto mb-2 text-success"
-                        ></i-lucide>
+                        ></svg>
                         <h3 class="font-bold text-lg text-success">
                             {{ t('hotkeys.import_success') }}
                         </h3>
@@ -551,10 +548,10 @@
         <div class="modal modal-open">
             <div class="modal-box">
                 <div class="text-center py-4">
-                    <i-lucide
-                        name="check-circle"
+                    <svg
+                        lucideIcon="check-circle"
                         class="h-12 w-12 mx-auto mb-2 text-success"
-                    ></i-lucide>
+                    ></svg>
                     <h3 class="font-bold text-lg text-success">
                         {{ t('hotkeys.share_success') }}
                     </h3>
@@ -573,7 +570,7 @@
     <!-- Share Error Alert -->
     @if (shareError) {
         <div class="alert alert-error mt-4">
-            <i-lucide name="alert-circle" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="alert-circle" class="h-4 w-4"></svg>
             <span class="text-xs">{{ shareError }}</span>
             <button class="btn btn-ghost btn-xs" (click)="shareError = null">
                 ✕
@@ -584,7 +581,7 @@
     <!-- Error Alert -->
     @if (error()) {
         <div class="alert alert-error mt-4">
-            <i-lucide name="alert-circle" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="alert-circle" class="h-4 w-4"></svg>
             <span class="text-xs">{{ getDisplayText(error()) }}</span>
         </div>
     }

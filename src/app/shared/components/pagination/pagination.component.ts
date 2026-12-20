@@ -6,7 +6,7 @@ import {
     output,
 } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 
 /** Sentinel returned by pageNumbers() for a gap in the page list. */
 const ELLIPSIS = -1;
@@ -22,7 +22,7 @@ const ELLIPSIS = -1;
     selector: 'app-pagination',
     standalone: true,
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [LucideAngularModule, TranslocoPipe],
+    imports: [LucideDynamicIcon, TranslocoPipe],
     template: `
         @if (totalPages() > 1 || hasInfo()) {
             <nav
@@ -42,10 +42,10 @@ const ELLIPSIS = -1;
                             [attr.aria-label]="'pagination.prev' | transloco"
                             (click)="goTo(currentPage() - 1)"
                         >
-                            <i-lucide
-                                name="chevron-left"
+                            <svg
+                                lucideIcon="chevron-left"
                                 class="h-4 w-4"
-                            ></i-lucide>
+                            ></svg>
                         </button>
 
                         @for (page of pageNumbers(); track $index) {
@@ -78,10 +78,10 @@ const ELLIPSIS = -1;
                             [attr.aria-label]="'pagination.next' | transloco"
                             (click)="goTo(currentPage() + 1)"
                         >
-                            <i-lucide
-                                name="chevron-right"
+                            <svg
+                                lucideIcon="chevron-right"
                                 class="h-4 w-4"
-                            ></i-lucide>
+                            ></svg>
                         </button>
                     </div>
                 }
