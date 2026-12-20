@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { PageHeaderComponent } from '../../shared/components';
 import { SettingsDirectoriesComponent } from './settings-directories.component';
@@ -23,6 +23,7 @@ import { SettingsSteamLaunchComponent } from './settings-steam-launch.component'
         SettingsGameLogComponent,
         SettingsDirectoriesComponent,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './settings.component.html',
 })
 export class SettingsComponent {}

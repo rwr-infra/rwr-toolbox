@@ -1,4 +1,11 @@
-import { Component, inject, OnInit, computed, signal } from '@angular/core';
+import {
+    Component,
+    inject,
+    OnInit,
+    computed,
+    signal,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 
@@ -42,6 +49,7 @@ import { HighlightPipe } from '../../shared/pipes/highlight.pipe';
         PaginationComponent,
         HighlightPipe,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './servers.component.html',
 })
 export class ServersComponent implements OnInit {

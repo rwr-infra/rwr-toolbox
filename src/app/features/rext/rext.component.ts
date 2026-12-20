@@ -5,6 +5,7 @@ import {
     computed,
     inject,
     signal,
+    ChangeDetectionStrategy,
 } from '@angular/core';
 import { Observable } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -69,6 +70,7 @@ const PROGRESS_LABELS: Record<RextProgressStep, string> = {
         RextAvailablePanelComponent,
         RextUninstallModalComponent,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext.component.html',
 })
 export class RextComponent implements OnInit {

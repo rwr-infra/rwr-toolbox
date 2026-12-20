@@ -7,6 +7,7 @@ import {
     AfterViewInit,
     ViewChild,
     DestroyRef,
+    ChangeDetectionStrategy,
 } from '@angular/core';
 import {
     CdkVirtualScrollViewport,
@@ -62,6 +63,7 @@ import {
     ],
     templateUrl: './items.component.html',
     styleUrl: './items.component.scss',
+    changeDetection: ChangeDetectionStrategy.Eager,
     providers: [ItemIconCacheService],
 })
 export class ItemsComponent implements AfterViewInit {

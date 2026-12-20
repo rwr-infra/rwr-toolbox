@@ -1,4 +1,10 @@
-import { Component, inject, input, output } from '@angular/core';
+import {
+    Component,
+    inject,
+    input,
+    output,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
@@ -36,6 +42,7 @@ export interface RextPackageInstall {
         EmptyStateComponent,
         RextPreviewComponent,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext-available-panel.component.html',
 })
 export class RextAvailablePanelComponent {

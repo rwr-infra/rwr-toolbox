@@ -1,4 +1,11 @@
-import { Component, inject, OnInit, computed, signal } from '@angular/core';
+import {
+    Component,
+    inject,
+    OnInit,
+    computed,
+    signal,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 
 import { LucideDynamicIcon } from '@lucide/angular';
 import {
@@ -40,6 +47,7 @@ import { HighlightPipe } from '../../shared/pipes/highlight.pipe';
         PageHeaderComponent,
         HighlightPipe,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './players.component.html',
 })
 export class PlayersComponent implements OnInit {

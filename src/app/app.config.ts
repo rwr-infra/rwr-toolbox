@@ -12,6 +12,7 @@ import {
 import {
     provideHttpClient,
     withInterceptorsFromDi,
+    withXhr,
 } from '@angular/common/http';
 import { provideLucideIcons } from '@lucide/angular';
 import { provideAnimations } from '@angular/platform-browser/animations';
@@ -28,7 +29,7 @@ export const appConfig: ApplicationConfig = {
             await inject(SettingsService).initialize();
         }),
         provideRouter(routes, withPreloading(PreloadAllModules)),
-        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClient(withXhr(), withInterceptorsFromDi()),
         provideAnimations(),
         provideLucideIcons(...APP_ICONS),
         provideTransloco({

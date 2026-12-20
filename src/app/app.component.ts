@@ -5,6 +5,7 @@ import {
     computed,
     inject,
     OnInit,
+    ChangeDetectionStrategy,
 } from '@angular/core';
 
 import { RouterLink, RouterOutlet, Router } from '@angular/router';
@@ -28,6 +29,7 @@ import { UpdatePromptComponent } from './core/components/update-prompt.component
         TranslocoDirective,
         UpdatePromptComponent,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './app.component.html',
 })
 export class AppComponent implements OnInit {

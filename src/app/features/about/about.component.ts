@@ -1,4 +1,11 @@
-import { Component, OnInit, signal, inject, computed } from '@angular/core';
+import {
+    Component,
+    OnInit,
+    signal,
+    inject,
+    computed,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { invoke } from '@tauri-apps/api/core';
@@ -25,6 +32,7 @@ interface ChangelogEntry {
         SectionTitleComponent,
     ],
     templateUrl: './about.component.html',
+    changeDetection: ChangeDetectionStrategy.Eager,
     styleUrl: './about.component.css',
 })
 export class AboutComponent implements OnInit {

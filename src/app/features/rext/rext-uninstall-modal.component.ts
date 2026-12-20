@@ -5,6 +5,7 @@ import {
     input,
     output,
     viewChild,
+    ChangeDetectionStrategy,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslocoDirective } from '@jsverse/transloco';
@@ -30,6 +31,7 @@ export interface RextUninstallOptions {
     selector: 'app-rext-uninstall-modal',
     standalone: true,
     imports: [FormsModule, TranslocoDirective, LucideDynamicIcon],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext-uninstall-modal.component.html',
 })
 export class RextUninstallModalComponent implements OnInit {

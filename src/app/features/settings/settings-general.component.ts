@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import {
     SupportedLocale,
@@ -14,6 +14,7 @@ import { ThemeService } from '../../shared/services/theme.service';
     selector: 'app-settings-general',
     standalone: true,
     imports: [TranslocoDirective],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './settings-general.component.html',
 })
 export class SettingsGeneralComponent {

@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideDynamicIcon } from '@lucide/angular';
@@ -27,6 +27,7 @@ const CONFIG_EXAMPLE: ModBundleInfo = {
         LucideDynamicIcon,
         TranslocoDirective,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './bundle.component.html',
 })
 export class BundleComponent {

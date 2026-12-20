@@ -1,4 +1,10 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+    Component,
+    DestroyRef,
+    inject,
+    signal,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import {
     Router,
     RouterLink,
@@ -11,6 +17,7 @@ import { TranslocoDirective } from '@jsverse/transloco';
 @Component({
     selector: 'app-mods-layout',
     imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslocoDirective],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './mods-layout.component.html',
 })
 export class ModsLayoutComponent {

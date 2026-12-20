@@ -7,6 +7,7 @@ import {
     AfterViewInit,
     ViewChild,
     DestroyRef,
+    ChangeDetectionStrategy,
 } from '@angular/core';
 import {
     CdkVirtualScrollViewport,
@@ -56,6 +57,7 @@ import { WeaponDetailPanelComponent } from './weapon-detail-panel.component';
     ],
     templateUrl: './weapons.component.html',
     styleUrl: './weapons.component.scss',
+    changeDetection: ChangeDetectionStrategy.Eager,
     providers: [WeaponIconCacheService],
 })
 export class WeaponsComponent implements AfterViewInit {

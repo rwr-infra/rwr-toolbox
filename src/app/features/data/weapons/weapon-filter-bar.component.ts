@@ -5,6 +5,7 @@ import {
     input,
     output,
     signal,
+    ChangeDetectionStrategy,
 } from '@angular/core';
 import {
     animate,
@@ -35,6 +36,7 @@ import type {
     standalone: true,
     imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './weapon-filter-bar.component.html',
+    changeDetection: ChangeDetectionStrategy.Eager,
     animations: [
         trigger('expandCollapse', [
             state(

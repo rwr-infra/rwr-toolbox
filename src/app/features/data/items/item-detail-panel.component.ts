@@ -1,4 +1,11 @@
-import { Component, computed, inject, input, output } from '@angular/core';
+import {
+    Component,
+    computed,
+    inject,
+    input,
+    output,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import {
     animate,
     state,
@@ -35,6 +42,7 @@ interface ItemModifierView {
     standalone: true,
     imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './item-detail-panel.component.html',
+    changeDetection: ChangeDetectionStrategy.Eager,
     animations: [
         trigger('slideIn', [
             transition(':enter', [

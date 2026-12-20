@@ -1,4 +1,10 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import {
+    Component,
+    inject,
+    OnInit,
+    signal,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 
 import { Router, RouterLink } from '@angular/router';
 import { LucideDynamicIcon } from '@lucide/angular';
@@ -19,6 +25,7 @@ import { PageHeaderComponent } from '../../../shared/components';
         LucideDynamicIcon,
         TranslocoDirective,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './assets.component.html',
 })
 export class AssetsComponent implements OnInit {

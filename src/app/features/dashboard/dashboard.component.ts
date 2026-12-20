@@ -1,4 +1,10 @@
-import { Component, inject, OnInit, OnDestroy } from '@angular/core';
+import {
+    Component,
+    inject,
+    OnInit,
+    OnDestroy,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { RouterLink } from '@angular/router';
@@ -23,6 +29,7 @@ import { DashboardService, Activity } from './services/dashboard.service';
         SectionTitleComponent,
         StatCardComponent,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './dashboard.component.html',
 })
 export class DashboardComponent implements OnInit, OnDestroy {

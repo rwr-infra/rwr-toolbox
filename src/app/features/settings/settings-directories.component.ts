@@ -1,4 +1,11 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import {
+    Component,
+    OnInit,
+    computed,
+    inject,
+    signal,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -26,6 +33,7 @@ import { SettingsScanDirectoriesComponent } from './settings-scan-directories.co
         SectionTitleComponent,
         SettingsScanDirectoriesComponent,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './settings-directories.component.html',
 })
 export class SettingsDirectoriesComponent implements OnInit {

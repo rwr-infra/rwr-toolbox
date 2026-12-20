@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
@@ -11,6 +11,7 @@ import { SteamLaunchService } from './services/steam-launch.service';
     selector: 'app-settings-steam-launch',
     standalone: true,
     imports: [CommonModule, TranslocoDirective, LucideDynamicIcon],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './settings-steam-launch.component.html',
 })
 export class SettingsSteamLaunchComponent {

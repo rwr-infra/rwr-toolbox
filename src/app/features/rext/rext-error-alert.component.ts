@@ -1,4 +1,10 @@
-import { Component, inject, input, output } from '@angular/core';
+import {
+    Component,
+    inject,
+    input,
+    output,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { RextError } from '../../shared/models/rext.models';
@@ -16,6 +22,7 @@ import {
     selector: 'app-rext-error-alert',
     standalone: true,
     imports: [TranslocoDirective, LucideDynamicIcon],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext-error-alert.component.html',
 })
 export class RextErrorAlertComponent {

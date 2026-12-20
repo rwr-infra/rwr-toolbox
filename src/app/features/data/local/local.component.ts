@@ -1,4 +1,9 @@
-import { Component, signal, inject } from '@angular/core';
+import {
+    Component,
+    signal,
+    inject,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
@@ -23,6 +28,7 @@ import { SettingsService } from '../../../core/services/settings.service';
         ItemsComponent,
         RouterLink,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './local.component.html',
 })
 export class LocalComponent {

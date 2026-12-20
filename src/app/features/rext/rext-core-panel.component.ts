@@ -1,4 +1,10 @@
-import { Component, inject, input, output } from '@angular/core';
+import {
+    Component,
+    inject,
+    input,
+    output,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { SectionTitleComponent } from '../../shared/components';
@@ -17,6 +23,7 @@ import {
     selector: 'app-rext-core-panel',
     standalone: true,
     imports: [TranslocoDirective, LucideDynamicIcon, SectionTitleComponent],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext-core-panel.component.html',
 })
 export class RextCorePanelComponent {

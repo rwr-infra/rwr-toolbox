@@ -5,6 +5,7 @@ import {
     input,
     output,
     signal,
+    ChangeDetectionStrategy,
 } from '@angular/core';
 import {
     animate,
@@ -34,6 +35,7 @@ import { ScrollingModeService } from '../../shared/services/scrolling-mode.servi
     standalone: true,
     imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './item-filter-bar.component.html',
+    changeDetection: ChangeDetectionStrategy.Eager,
     animations: [
         trigger('expandCollapse', [
             state(

@@ -1,4 +1,9 @@
-import { Component, inject, OnInit } from '@angular/core';
+import {
+    Component,
+    inject,
+    OnInit,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { VersionCheckService } from '../services/version-check.service';
@@ -7,6 +12,7 @@ import { VersionCheckService } from '../services/version-check.service';
     selector: 'app-update-prompt',
     standalone: true,
     imports: [LucideDynamicIcon],
+    changeDetection: ChangeDetectionStrategy.Eager,
     template: `
         @if (isChecking()) {
             <div class="flex items-center gap-2 text-base-content/60">

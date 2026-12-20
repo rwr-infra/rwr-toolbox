@@ -1,4 +1,11 @@
-import { Component, computed, inject, input, output } from '@angular/core';
+import {
+    Component,
+    computed,
+    inject,
+    input,
+    output,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { animate, style, transition, trigger } from '@angular/animations';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
@@ -14,6 +21,7 @@ import { WeaponIconCacheService } from './services/weapon-icon-cache.service';
     standalone: true,
     imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './weapon-detail-panel.component.html',
+    changeDetection: ChangeDetectionStrategy.Eager,
     animations: [
         trigger('slideIn', [
             transition(':enter', [

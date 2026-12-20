@@ -1,4 +1,9 @@
-import { Component, inject, OnInit } from '@angular/core';
+import {
+    Component,
+    inject,
+    OnInit,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { LucideDynamicIcon } from '@lucide/angular';
@@ -15,6 +20,7 @@ import { PageHeaderComponent } from '../../shared/components';
         LucideDynamicIcon,
         TranslocoDirective,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './hotkeys.component.html',
 })
 export class HotkeysComponent implements OnInit {

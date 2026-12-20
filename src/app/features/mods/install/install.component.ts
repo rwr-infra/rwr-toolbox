@@ -1,4 +1,10 @@
-import { Component, computed, inject, OnInit } from '@angular/core';
+import {
+    Component,
+    computed,
+    inject,
+    OnInit,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { LucideDynamicIcon } from '@lucide/angular';
@@ -29,6 +35,7 @@ import {
         TranslocoDirective,
         MarkdownPipe,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './install.component.html',
 })
 export class InstallComponent implements OnInit {

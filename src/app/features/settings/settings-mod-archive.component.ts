@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -11,6 +11,7 @@ import { SettingsService } from '../../core/services/settings.service';
     selector: 'app-settings-mod-archive',
     standalone: true,
     imports: [TranslocoDirective, LucideDynamicIcon],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './settings-mod-archive.component.html',
 })
 export class SettingsModArchiveComponent {

@@ -1,4 +1,9 @@
-import { Component, computed, inject } from '@angular/core';
+import {
+    Component,
+    computed,
+    inject,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { DatePipe } from '@angular/common';
 import {
     TranslocoDirective,
@@ -18,6 +23,7 @@ import { SettingsService } from '../../core/services/settings.service';
     standalone: true,
     imports: [TranslocoDirective, TranslocoPipe, LucideDynamicIcon],
     providers: [DatePipe],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './settings-scan-directories.component.html',
 })
 export class SettingsScanDirectoriesComponent {
