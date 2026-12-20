@@ -11,113 +11,29 @@ import {
 } from '../../shared/models/common.models';
 import { DEFAULT_COLUMN_VISIBILITY } from '../../features/players/player-columns';
 import { DEFAULT_SERVER_COLUMN_VISIBILITY } from '../../features/servers/server-columns';
-import { isRecord } from '../../shared/utils/json.utils';
-
-/** Default number of transaction backup directories kept after a mutation. */
-export const REXT_BACKUP_LIMIT_DEFAULT = 20;
-/** Smallest backup retention limit the settings UI accepts. */
-export const REXT_BACKUP_LIMIT_MIN = 5;
-/** Largest backup retention limit the settings UI accepts. */
-export const REXT_BACKUP_LIMIT_MAX = 500;
-
-/**
- * Clamp a backup retention limit into the supported range.
- *
- * An empty or non-numeric input reaches this as `NaN` and falls back to the
- * default instead of being persisted; a numeric value outside the range is
- * clamped so the setting can never disable retention entirely.
- */
-export function normalizeRextBackupLimit(limit: number): number {
-    if (!Number.isFinite(limit)) {
-        return REXT_BACKUP_LIMIT_DEFAULT;
-    }
-    return Math.min(
-        REXT_BACKUP_LIMIT_MAX,
-        Math.max(REXT_BACKUP_LIMIT_MIN, Math.round(limit)),
-    );
-}
-
-/**
- * Normalize a stored REXT scan directory list.
- *
- * Non-strings and blanks are dropped, entries are trimmed, and exact
- * duplicates collapse keeping the first occurrence. Matching is exact because
- * the backend dedupes `PathBuf`s, which are case-sensitive: on such a
- * filesystem `C:/mods` and `C:/Mods` are two different directories and both
- * must stay scannable.
- */
-export function normalizeRextWorkshopDirectories(value: unknown): string[] {
-    if (!Array.isArray(value)) {
-        return [];
-    }
-    const seen = new Set<string>();
-    const directories: string[] = [];
-    for (const entry of value) {
-        if (typeof entry !== 'string') continue;
-        const trimmed = entry.trim();
-        if (trimmed === '') continue;
-        if (seen.has(trimmed)) continue;
-        seen.add(trimmed);
-        directories.push(trimmed);
-    }
-    return directories;
-}
-
-/**
- * Default application settings
- */
-const DEFAULT_SETTINGS: AppSettings = {
-    apiEndpoint: 'global',
-    gameInstallDirectory: null,
-    rextWorkshopDirectories: [],
-    disabledWorkshopItems: [],
-    workshopScanEnabled: true,
-    rextBackupLimit: REXT_BACKUP_LIMIT_DEFAULT,
-    steamLaunchBoolParams: {
-        skip_nat_server_usage: false,
-        debugmode: false,
-        no_simulation: false,
-        no_ai: false,
-        metagame_debugmode: false,
-        verbose: false,
-        opengl: false,
-        flip: false,
-        big_water: false,
-    },
-    steamLaunchKeyValueParams: {},
-    steamLaunchCustomTokens: [],
-    serverPageSize: 100,
-    playerPageSize: 100,
-    enablePing: true,
-    pingTimeout: 10000,
-    cacheEnabled: true,
-    favorites: [],
-    playerColumnVisibility: DEFAULT_COLUMN_VISIBILITY,
-    serverColumnVisibility: DEFAULT_SERVER_COLUMN_VISIBILITY,
-    modInstallHistory: [],
-    scanDirectories: [],
-    selectedDirectoryId: null,
-    modArchiveEnabled: false,
-    modArchiveDirectory: null,
-    modArchiveEntries: [],
-};
-
-/**
- * Default API endpoint (global) used when the configured key is unknown.
- */
-const DEFAULT_API_ENDPOINT: ApiEndpoint = {
-    key: 'global',
-    label: '全球',
-    host: 'robin.kreedzt.com',
-};
-
-/**
- * Available API endpoints
- */
-const AVAILABLE_ENDPOINTS: ApiEndpoint[] = [
-    { key: 'cn', label: '中国大陆', host: 'robin.kreedzt.cn' },
+import {
+    AVAILABLE_ENDPOINTS,
     DEFAULT_API_ENDPOINT,
-];
+    DEFAULT_SETTINGS,
+    DIRECTORY_ERROR_MESSAGE_KEYS,
+    normalizeRextBackupLimit,
+    normalizeRextWorkshopDirectories,
+} from './settings-config';
+import {
+    loadStoredSettings,
+    migrateStoredSettings,
+    persistMigratedSettings,
+    persistSettings,
+    type SettingsStore,
+} from './settings-storage';
+
+export {
+    REXT_BACKUP_LIMIT_DEFAULT,
+    REXT_BACKUP_LIMIT_MIN,
+    REXT_BACKUP_LIMIT_MAX,
+    normalizeRextBackupLimit,
+    normalizeRextWorkshopDirectories,
+} from './settings-config';
 
 /**
  * Settings service with Tauri Store persistence
@@ -131,17 +47,9 @@ export class SettingsService {
     private settingsState = signal<AppSettings>(DEFAULT_SETTINGS);
 
     private getDirectoryErrorMessageKey(errorCode: DirectoryErrorCode): string {
-        const messages: Record<DirectoryErrorCode, string> = {
-            path_not_found: 'settings.errors.pathNotFound',
-            not_a_directory: 'settings.errors.notADirectory',
-            access_denied: 'settings.errors.accessDenied',
-            missing_media_subdirectory:
-                'settings.errors.missingMediaSubdirectory',
-            packages_not_found: 'settings.errors.packagesNotFound',
-            duplicate_directory: 'settings.errors.duplicateDirectory',
-        };
-
-        return messages[errorCode] || 'settings.errors.unknown';
+        return (
+            DIRECTORY_ERROR_MESSAGE_KEYS[errorCode] || 'settings.errors.unknown'
+        );
     }
 
     private gameDirValidationState = signal<ValidationResult | null>(null);
@@ -164,17 +72,9 @@ export class SettingsService {
     private readonly TAURI_STORE_FILE = 'settings.json';
 
     /** Cached store instance promise */
-    private storePromise: Promise<{
-        get: (key: string) => Promise<any>;
-        set: (key: string, value: any) => Promise<void>;
-        save: () => Promise<void>;
-    } | null> | null = null;
+    private storePromise: Promise<SettingsStore | null> | null = null;
 
-    private async getTauriStore(): Promise<{
-        get: (key: string) => Promise<any>;
-        set: (key: string, value: any) => Promise<void>;
-        save: () => Promise<void>;
-    } | null> {
+    private async getTauriStore(): Promise<SettingsStore | null> {
         if (this.storePromise) return this.storePromise;
 
         this.storePromise = (async () => {
@@ -183,7 +83,7 @@ export class SettingsService {
                 const mod = await import('@tauri-apps/plugin-store');
                 // v2: Store constructor is private; use Store.load(...)
                 const store = await mod.Store.load(this.TAURI_STORE_FILE);
-                return store as any;
+                return store as unknown as SettingsStore;
             } catch {
                 return null;
             }
@@ -198,152 +98,18 @@ export class SettingsService {
     async initialize(): Promise<void> {
         // Desktop: prefer Tauri Store. Web: fallback to localStorage.
         const store = await this.getTauriStore();
-        let stored: Record<string, unknown> | null = null;
-
-        if (store) {
-            try {
-                const storedValue: unknown = await store.get(
-                    this.LOCAL_STORAGE_KEY,
-                );
-                stored = isRecord(storedValue) ? storedValue : null;
-            } catch (error) {
-                console.error(
-                    'Failed to load settings from Tauri Store:',
-                    error,
-                );
-            }
-        }
-
-        if (!stored) {
-            try {
-                const storedJson = localStorage.getItem(this.LOCAL_STORAGE_KEY);
-                const parsed: unknown = storedJson
-                    ? JSON.parse(storedJson)
-                    : null;
-                stored = isRecord(parsed) ? parsed : null;
-            } catch (error) {
-                console.error(
-                    'Failed to load settings from localStorage:',
-                    error,
-                );
-            }
-        }
+        const stored = await loadStoredSettings(store, this.LOCAL_STORAGE_KEY);
 
         if (stored) {
-            // T010: Legacy migration (pre-001-game-path-setup)
-            // Previously we used a single `gamePath` which later got migrated into `scanDirectories`.
-            // Keep this migration for backwards compatibility, but store it as `gameInstallDirectory`
-            // (the dedicated base-game setting) instead of a scan directory.
-            const legacyGamePath = stored['gamePath'];
-            if (
-                typeof legacyGamePath === 'string' &&
-                legacyGamePath.trim() !== ''
-            ) {
-                stored['gameInstallDirectory'] = legacyGamePath.trim();
-                delete stored['gamePath'];
-            }
-
-            // Keep new steam-launch settings backward compatible if missing.
-            if (!stored['steamLaunchBoolParams']) {
-                stored['steamLaunchBoolParams'] =
-                    DEFAULT_SETTINGS.steamLaunchBoolParams;
-            }
-            if (!stored['steamLaunchKeyValueParams']) {
-                stored['steamLaunchKeyValueParams'] =
-                    DEFAULT_SETTINGS.steamLaunchKeyValueParams;
-            }
-            if (!stored['steamLaunchCustomTokens']) {
-                stored['steamLaunchCustomTokens'] =
-                    DEFAULT_SETTINGS.steamLaunchCustomTokens;
-            }
-            // Keep mod archive settings backward compatible if missing.
-            if (typeof stored['modArchiveEnabled'] !== 'boolean') {
-                stored['modArchiveEnabled'] =
-                    DEFAULT_SETTINGS.modArchiveEnabled;
-            }
-            if (
-                !stored['modArchiveDirectory'] &&
-                stored['modArchiveDirectory'] !== null
-            ) {
-                stored['modArchiveDirectory'] =
-                    DEFAULT_SETTINGS.modArchiveDirectory;
-            }
-            if (!stored['modArchiveEntries']) {
-                stored['modArchiveEntries'] =
-                    DEFAULT_SETTINGS.modArchiveEntries;
-            }
-            // Migrate the single REXT scan directory (pre-multi-directory
-            // builds) into the list. The legacy key is unioned, not replaced:
-            // a user who runs an older build again can leave both keys present,
-            // and the directory configured there must survive the round trip.
-            const legacyDirectory = stored['rextWorkshopDirectory'];
-            const storedDirectories = stored['rextWorkshopDirectories'];
-            stored['rextWorkshopDirectories'] =
-                normalizeRextWorkshopDirectories([
-                    ...(typeof legacyDirectory === 'string'
-                        ? [legacyDirectory]
-                        : []),
-                    ...(Array.isArray(storedDirectories)
-                        ? storedDirectories
-                        : []),
-                ]);
-            delete stored['rextWorkshopDirectory'];
-
-            // Workshop items are imported by default; the list only records the
-            // ids a user removed, so a missing key or a non-array is an empty
-            // list (every item visible) and junk entries are dropped.
-            const storedDisabledItems = stored['disabledWorkshopItems'];
-            stored['disabledWorkshopItems'] = Array.isArray(storedDisabledItems)
-                ? storedDisabledItems
-                      .filter(
-                          (entry: unknown): entry is string =>
-                              typeof entry === 'string' && entry.trim() !== '',
-                      )
-                      .map((entry: string) => entry.trim())
-                : [...DEFAULT_SETTINGS.disabledWorkshopItems];
-
-            // Keep the REXT transaction backup limit backward compatible:
-            if (typeof stored['workshopScanEnabled'] !== 'boolean') {
-                stored['workshopScanEnabled'] =
-                    DEFAULT_SETTINGS.workshopScanEnabled;
-            }
-
-            // settings stored before the key existed (or a non-number) fall
-            // back to the default, and out-of-range values are clamped.
-            const storedBackupLimit = stored['rextBackupLimit'];
-            if (typeof storedBackupLimit !== 'number') {
-                stored['rextBackupLimit'] = DEFAULT_SETTINGS.rextBackupLimit;
-            } else {
-                stored['rextBackupLimit'] =
-                    normalizeRextBackupLimit(storedBackupLimit);
-            }
-
+            migrateStoredSettings(stored);
             this.settingsState.set({ ...DEFAULT_SETTINGS, ...stored });
 
             // Persist if we made migration changes.
-            if (store) {
-                try {
-                    await store.set(this.LOCAL_STORAGE_KEY, stored);
-                    await store.save();
-                } catch (error) {
-                    console.error(
-                        'Failed to save migrated settings to Tauri Store:',
-                        error,
-                    );
-                }
-            } else {
-                try {
-                    localStorage.setItem(
-                        this.LOCAL_STORAGE_KEY,
-                        JSON.stringify(stored),
-                    );
-                } catch (error) {
-                    console.error(
-                        'Failed to save migrated settings to localStorage:',
-                        error,
-                    );
-                }
-            }
+            await persistMigratedSettings(
+                store,
+                this.LOCAL_STORAGE_KEY,
+                stored,
+            );
         }
     }
 
@@ -356,24 +122,7 @@ export class SettingsService {
         this.settingsState.set(newSettings);
 
         const store = await this.getTauriStore();
-        if (store) {
-            try {
-                await store.set(this.LOCAL_STORAGE_KEY, newSettings);
-                await store.save();
-                return;
-            } catch (error) {
-                console.error('Failed to save settings to Tauri Store:', error);
-            }
-        }
-
-        try {
-            localStorage.setItem(
-                this.LOCAL_STORAGE_KEY,
-                JSON.stringify(newSettings),
-            );
-        } catch (error) {
-            console.error('Failed to save settings to localStorage:', error);
-        }
+        await persistSettings(store, this.LOCAL_STORAGE_KEY, newSettings);
     }
 
     /**
