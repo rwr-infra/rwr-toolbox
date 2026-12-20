@@ -1,35 +1,45 @@
 import {
     Component,
     DestroyRef,
-    ElementRef,
     OnInit,
     computed,
     inject,
     signal,
-    viewChild,
 } from '@angular/core';
 import { Observable } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideAngularModule } from 'lucide-angular';
-import { ask, open } from '@tauri-apps/plugin-dialog';
+import { open } from '@tauri-apps/plugin-dialog';
 import {
     EmptyStateComponent,
     PageHeaderComponent,
-    SectionTitleComponent,
 } from '../../shared/components';
 import {
     RextAvailableView,
     RextCoreUninstallReportView,
-    RextError,
     RextPluginView,
     RextProgressStep,
     RextUninstallReportView,
 } from '../../shared/models/rext.models';
 import { SettingsService } from '../../core/services/settings.service';
-import { RextPreviewComponent } from './rext-preview.component';
+import { RextAvailablePanelComponent } from './rext-available-panel.component';
+import { RextCorePanelComponent } from './rext-core-panel.component';
+import { promptCascadeDisable, promptOrderConflict } from './rext-dialogs';
+import { RextErrorAlertComponent } from './rext-error-alert.component';
+import { RextPluginsPanelComponent } from './rext-plugins-panel.component';
+import {
+    RextUninstallModalComponent,
+    type RextUninstallOptions,
+    type RextUninstallTarget,
+} from './rext-uninstall-modal.component';
+import {
+    dependentNames,
+    orderConflictPairs,
+    sortByName,
+    sortPlugins,
+} from './rext-view.utils';
 import { RextService } from './services/rext.service';
 
 /** i18n key of every backend progress step (`rext://progress`). */
@@ -48,14 +58,16 @@ const PROGRESS_LABELS: Record<RextProgressStep, string> = {
 @Component({
     selector: 'app-rext',
     imports: [
-        FormsModule,
         RouterLink,
         TranslocoDirective,
         LucideAngularModule,
         PageHeaderComponent,
         EmptyStateComponent,
-        SectionTitleComponent,
-        RextPreviewComponent,
+        RextErrorAlertComponent,
+        RextCorePanelComponent,
+        RextPluginsPanelComponent,
+        RextAvailablePanelComponent,
+        RextUninstallModalComponent,
     ],
     templateUrl: './rext.component.html',
 })
@@ -85,55 +97,29 @@ export class RextComponent implements OnInit {
     });
 
     /** Uninstall confirmation modal target (`isCore` selects the core flow). */
-    readonly uninstallTarget = signal<{ name: string; isCore: boolean } | null>(
-        null,
-    );
-
-    private readonly uninstallTitleRef =
-        viewChild<ElementRef<HTMLElement>>('uninstallTitle');
-
-    /** "Also delete configuration" checkbox in the uninstall modal. */
-    removeConfigOnUninstall = false;
-    /** Uninstall enabled dependents together with the target (force). */
-    cascadeUninstall = false;
+    readonly uninstallTarget = signal<RextUninstallTarget | null>(null);
 
     /** Enabled plugins in `plugins.yaml` order, then the rest by name. */
-    readonly plugins = computed(() => {
-        const view = this.scan();
-        if (!view) {
-            return [];
-        }
-        return [...view.plugins].sort((first, second) => {
-            const firstOrder = first.order ?? Number.MAX_SAFE_INTEGER;
-            const secondOrder = second.order ?? Number.MAX_SAFE_INTEGER;
-            if (firstOrder !== secondOrder) {
-                return firstOrder - secondOrder;
-            }
-            return first.name.localeCompare(second.name, undefined, {
-                sensitivity: 'base',
-            });
-        });
-    });
+    readonly plugins = computed(() => sortPlugins(this.scan()?.plugins ?? []));
 
     readonly available = computed(() =>
-        [...(this.scan()?.available ?? [])].sort((first, second) =>
-            first.name.localeCompare(second.name, undefined, {
-                sensitivity: 'base',
-            }),
-        ),
+        sortByName(this.scan()?.available ?? []),
     );
 
     readonly incompatible = computed(() =>
-        [...(this.scan()?.incompatible ?? [])].sort((first, second) =>
-            first.name.localeCompare(second.name, undefined, {
-                sensitivity: 'base',
-            }),
-        ),
+        sortByName(this.scan()?.incompatible ?? []),
     );
 
     readonly warnings = computed(() => this.scan()?.warnings ?? []);
 
     private readonly destroyRef = inject(DestroyRef);
+
+    /** Refresh after a mutation; a null/false result leaves the view alone. */
+    private readonly onMutationResult = (result: unknown): void => {
+        if (result) {
+            this.refreshAfterMutation();
+        }
+    };
 
     ngOnInit(): void {
         // A missing game directory is handled by clearing the view; the page
@@ -227,28 +213,16 @@ export class RextComponent implements OnInit {
                 if (this.scan()?.core) {
                     this.rextService
                         .updateCore(selected)
-                        .subscribe((result) => {
-                            if (result) {
-                                this.refreshAfterMutation();
-                            }
-                        });
+                        .subscribe(this.onMutationResult);
                 } else {
                     this.rextService
                         .installCore(selected)
-                        .subscribe((result) => {
-                            if (result) {
-                                this.refreshAfterMutation();
-                            }
-                        });
+                        .subscribe(this.onMutationResult);
                 }
             } else {
                 this.rextService
                     .install(selected, false)
-                    .subscribe((result) => {
-                        if (result) {
-                            this.refreshAfterMutation();
-                        }
-                    });
+                    .subscribe(this.onMutationResult);
             }
         });
     }
@@ -296,25 +270,19 @@ export class RextComponent implements OnInit {
             // as the core-card update button); there is no "install and
             // enable" for the core.
             if (this.scan()?.core) {
-                this.rextService.updateCore(pkg.path).subscribe((result) => {
-                    if (result) {
-                        this.refreshAfterMutation();
-                    }
-                });
+                this.rextService
+                    .updateCore(pkg.path)
+                    .subscribe(this.onMutationResult);
             } else {
-                this.rextService.installCore(pkg.path).subscribe((result) => {
-                    if (result) {
-                        this.refreshAfterMutation();
-                    }
-                });
+                this.rextService
+                    .installCore(pkg.path)
+                    .subscribe(this.onMutationResult);
             }
             return;
         }
-        this.rextService.install(pkg.path, enable).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService
+            .install(pkg.path, enable)
+            .subscribe(this.onMutationResult);
     }
 
     /**
@@ -333,29 +301,17 @@ export class RextComponent implements OnInit {
         if (!selected) {
             return;
         }
-        this.rextService.updateCore(selected).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.updateCore(selected).subscribe(this.onMutationResult);
     }
 
     /** Enable RExtCore by re-applying the patch (spec §9.5). */
     onEnableCore(): void {
-        this.rextService.enableCore().subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.enableCore().subscribe(this.onMutationResult);
     }
 
     /** Disable RExtCore by restoring the pristine EXE (spec §9.5). */
     onDisableCore(): void {
-        this.rextService.disableCore().subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.disableCore().subscribe(this.onMutationResult);
     }
 
     /** Move one enabled plugin up or down in the `plugins.yaml` order. */
@@ -376,7 +332,7 @@ export class RextComponent implements OnInit {
         next[to] = moving;
         this.rextService.setOrder(next, false).subscribe((result) => {
             if (result) {
-                this.refreshAfterMutation();
+                this.onMutationResult(result);
                 return;
             }
 
@@ -384,7 +340,7 @@ export class RextComponent implements OnInit {
             if (failure?.code !== 'order.dependency_conflict') {
                 return;
             }
-            const pairs = this.orderPairs(failure);
+            const pairs = orderConflictPairs(failure);
             if (pairs.length === 0) {
                 return;
             }
@@ -400,17 +356,13 @@ export class RextComponent implements OnInit {
     }
 
     onEnable(plugin: RextPluginView): void {
-        this.rextService.enable(plugin.name).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.enable(plugin.name).subscribe(this.onMutationResult);
     }
 
     onDisable(plugin: RextPluginView): void {
         this.rextService.disable(plugin.name, false).subscribe((result) => {
             if (result) {
-                this.refreshAfterMutation();
+                this.onMutationResult(result);
                 return;
             }
 
@@ -418,7 +370,7 @@ export class RextComponent implements OnInit {
             if (failure?.code !== 'installer.required_by_enabled') {
                 return;
             }
-            const dependents = this.dependentNames(failure);
+            const dependents = dependentNames(failure);
             if (dependents.length === 0) {
                 return;
             }
@@ -435,18 +387,11 @@ export class RextComponent implements OnInit {
     }
 
     openUninstall(plugin: RextPluginView): void {
-        this.removeConfigOnUninstall = false;
-        this.cascadeUninstall = false;
         this.uninstallTarget.set({ name: plugin.name, isCore: false });
-        // Focus the dialog title once the modal is rendered; Escape and the
-        // title's aria-labelledby anchor the keyboard/screen-reader path.
-        setTimeout(() => this.uninstallTitleRef()?.nativeElement.focus());
     }
 
     /** Open the uninstall modal for RExtCore (spec §9.7). */
     openCoreUninstall(): void {
-        this.removeConfigOnUninstall = false;
-        this.cascadeUninstall = false;
         this.uninstallTarget.set({
             name: this.scan()?.core?.name || 'RExtCore',
             isCore: true,
@@ -455,10 +400,9 @@ export class RextComponent implements OnInit {
 
     closeUninstall(): void {
         this.uninstallTarget.set(null);
-        this.removeConfigOnUninstall = false;
     }
 
-    confirmUninstall(): void {
+    confirmUninstall(options: RextUninstallOptions): void {
         const target = this.uninstallTarget();
         if (!target) {
             return;
@@ -467,173 +411,13 @@ export class RextComponent implements OnInit {
         const request: Observable<
             RextCoreUninstallReportView | RextUninstallReportView | null
         > = target.isCore
-            ? this.rextService.uninstallCore(this.removeConfigOnUninstall)
+            ? this.rextService.uninstallCore(options.removeConfig)
             : this.rextService.uninstall(
                   target.name,
-                  this.removeConfigOnUninstall,
-                  this.cascadeUninstall,
+                  options.removeConfig,
+                  options.cascade,
               );
-        request.subscribe((result) => {
-            this.removeConfigOnUninstall = false;
-            this.cascadeUninstall = false;
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
-    }
-
-    /** Whether the plugin is listed in `plugins.yaml` (enabled intent). */
-    protected isListed(plugin: RextPluginView): boolean {
-        return plugin.order !== null;
-    }
-
-    protected pluginBadgeKey(status: string): string {
-        if (status === 'enabled') {
-            return 'rext.plugins.badgeEnabled';
-        }
-        if (status === 'broken') {
-            return 'rext.plugins.badgeBroken';
-        }
-        return 'rext.plugins.badgeInstalled';
-    }
-
-    protected pluginStatusIcon(status: string): string {
-        if (status === 'enabled') {
-            return 'check-circle';
-        }
-        if (status === 'broken') {
-            return 'x-circle';
-        }
-        return 'circle-dot';
-    }
-
-    protected coreStatusKey(status: string): string {
-        if (status === 'active') {
-            return 'rext.status.active';
-        }
-        if (status === 'disabled') {
-            return 'rext.status.disabled';
-        }
-        if (status === 'broken') {
-            return 'rext.status.broken';
-        }
-        return 'rext.status.installed';
-    }
-
-    protected coreStatusIcon(status: string): string {
-        if (status === 'broken') {
-            return 'x-circle';
-        }
-        if (status === 'disabled') {
-            return 'circle-dot';
-        }
-        return 'check-circle';
-    }
-
-    /**
-     * Localised headline for a backend error code, when one exists.
-     *
-     * Every backend code ships a `rext.errors.<code_with_underscores>` entry;
-     * unknown codes (a JS failure, a newer backend) fall back to the raw
-     * message so nothing is hidden.
-     */
-    protected errorHeadline(error: RextError): string | null {
-        const key = `rext.errors.${error.code.replace(/\./g, '_')}`;
-        const translations = this.translocoService.getTranslation(
-            this.translocoService.getActiveLang(),
-        );
-        return translationExists(translations, key) ? key : null;
-    }
-
-    /** `{ dependent, dependency }` pairs of an order conflict. */
-    private orderPairs(
-        error: RextError,
-    ): { dependent: string; dependency: string }[] {
-        const pairs = error.details?.['pairs'];
-        if (!Array.isArray(pairs)) {
-            return [];
-        }
-        return pairs.flatMap((pair) => {
-            if (typeof pair !== 'object' || pair === null) {
-                return [];
-            }
-            const { dependent, dependency } = pair as Record<string, unknown>;
-            return typeof dependent === 'string' &&
-                typeof dependency === 'string'
-                ? [{ dependent, dependency }]
-                : [];
-        });
-    }
-
-    /**
-     * The concrete plugin/dependency names behind a dependency error.
-     *
-     * The i18n headline states the situation in the player's language; this
-     * adds which plugin and which dependency, which the generic sentence
-     * cannot express. Empty when the backend sent no names.
-     */
-    protected dependencyContext(error: RextError | null): string | null {
-        const details = error?.details;
-        if (!details) {
-            return null;
-        }
-        const text = (key: string): string | null => {
-            const value = details[key];
-            return typeof value === 'string' && value !== '' ? value : null;
-        };
-        const plugin = text('plugin');
-        const dependency = text('dependency');
-        const required = text('required');
-        const installed = text('installed');
-        const dependent = text('dependent');
-
-        if (plugin && dependency) {
-            if (required && installed) {
-                return this.translocoService.translate(
-                    'rext.errors.detail_version',
-                    { plugin, dependency, required, installed },
-                );
-            }
-            switch (error?.code) {
-                case 'installer.dependency_missing':
-                    return this.translocoService.translate(
-                        'rext.errors.detail_pair',
-                        { plugin, dependency },
-                    );
-                case 'installer.dependency_unreadable':
-                    return this.translocoService.translate(
-                        'rext.errors.detail_unreadable',
-                        { plugin, dependency },
-                    );
-                case 'installer.dependency_not_enabled':
-                    return this.translocoService.translate(
-                        'rext.errors.detail_not_enabled',
-                        { plugin, dependency },
-                    );
-                default:
-                    // Unknown code: the headline already explains the
-                    // situation; do not claim the dependency is missing.
-                    return null;
-            }
-        }
-        if (dependent && plugin && required) {
-            return this.translocoService.translate(
-                'rext.errors.detail_dependent',
-                { dependent, plugin, required },
-            );
-        }
-        return null;
-    }
-
-    /** String entries of `details.dependents`, when the backend supplied them. */
-    protected dependentNames(error: RextError | null): string[] {
-        const dependents = error?.details?.['dependents'];
-        if (!Array.isArray(dependents)) {
-            return [];
-        }
-        return dependents.filter(
-            (name): name is string => typeof name === 'string',
-        );
+        request.subscribe(this.onMutationResult);
     }
 
     /**
@@ -651,29 +435,7 @@ export class RextComponent implements OnInit {
         this.rextService.beginBusy();
         let confirmed: boolean;
         try {
-            confirmed = await ask(
-                this.translocoService.translate('rext.order.conflictConfirm', {
-                    pairs: pairs
-                        .map((pair) =>
-                            this.translocoService.translate(
-                                'rext.order.pair',
-                                pair,
-                            ),
-                        )
-                        .join(', '),
-                }),
-                {
-                    title: this.translocoService.translate(
-                        'rext.order.conflictTitle',
-                    ),
-                    kind: 'warning',
-                    okLabel: this.translocoService.translate(
-                        'rext.order.conflictOk',
-                    ),
-                    cancelLabel:
-                        this.translocoService.translate('common.cancel'),
-                },
-            );
+            confirmed = await promptOrderConflict(this.translocoService, pairs);
         } catch (error) {
             console.error('REXT order conflict confirmation failed:', error);
             return;
@@ -685,11 +447,7 @@ export class RextComponent implements OnInit {
             return;
         }
 
-        this.rextService.setOrder(names, true).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.setOrder(names, true).subscribe(this.onMutationResult);
     }
 
     private async confirmCascadeDisable(
@@ -703,22 +461,10 @@ export class RextComponent implements OnInit {
         this.rextService.beginBusy();
         let confirmed: boolean;
         try {
-            confirmed = await ask(
-                this.translocoService.translate('rext.plugins.cascadeConfirm', {
-                    name,
-                    dependents: dependents.join(', '),
-                }),
-                {
-                    title: this.translocoService.translate(
-                        'rext.plugins.cascadeTitle',
-                    ),
-                    kind: 'warning',
-                    okLabel: this.translocoService.translate(
-                        'rext.plugins.cascadeOk',
-                    ),
-                    cancelLabel:
-                        this.translocoService.translate('common.cancel'),
-                },
+            confirmed = await promptCascadeDisable(
+                this.translocoService,
+                name,
+                dependents,
             );
         } catch (error) {
             console.error('REXT cascade confirmation failed:', error);
@@ -731,25 +477,6 @@ export class RextComponent implements OnInit {
             return;
         }
 
-        this.rextService.disable(name, true).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.disable(name, true).subscribe(this.onMutationResult);
     }
-}
-
-/** Whether a dotted translation key resolves to a string in `translations`. */
-function translationExists(
-    translations: Record<string, unknown>,
-    key: string,
-): boolean {
-    let node: unknown = translations;
-    for (const part of key.split('.')) {
-        if (typeof node !== 'object' || node === null) {
-            return false;
-        }
-        node = (node as Record<string, unknown>)[part];
-    }
-    return typeof node === 'string';
 }

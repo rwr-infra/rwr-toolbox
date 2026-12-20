@@ -1,0 +1,44 @@
+<div class="alert alert-error items-start" role="alert" *transloco="let t">
+    <i-lucide name="alert-circle" class="h-4 w-4 shrink-0"></i-lucide>
+    <div class="min-w-0">
+        <p class="text-sm font-semibold">
+            {{ t('rext.error.title') }}
+        </p>
+        @if (errorHeadline(error()); as headlineKey) {
+            <p class="mt-1 text-sm">{{ t(headlineKey) }}</p>
+            @if (dependencyContext(error()); as context) {
+                <p class="mt-0.5 text-sm text-error-content/70">
+                    {{ context }}
+                </p>
+            }
+        }
+        <p class="mt-1 font-mono text-xs break-all text-error-content/70">
+            {{ error().code }}
+            @if (error().specRef) {
+                <span> &middot; {{ error().specRef }}</span>
+            }
+        </p>
+        @if (error().message) {
+            <p class="mt-0.5 text-xs break-all text-error-content/70">
+                {{ error().message }}
+            </p>
+        }
+        @if (dependentNames(error()).length > 0) {
+            <p class="mt-1 text-xs break-all">
+                {{
+                    t('rext.error.dependents', {
+                        names: dependentNames(error()).join(', '),
+                    })
+                }}
+            </p>
+        }
+    </div>
+    <button
+        type="button"
+        class="btn btn-ghost btn-xs btn-square shrink-0 text-error-content"
+        (click)="dismiss.emit()"
+        [attr.aria-label]="t('common.close')"
+    >
+        <i-lucide name="x" class="h-4 w-4"></i-lucide>
+    </button>
+</div>
