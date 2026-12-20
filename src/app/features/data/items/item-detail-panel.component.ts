@@ -155,16 +155,6 @@ export class ItemDetailPanelComponent {
         );
     }
 
-    /** Helper to safely get capacity */
-    getCapacity(item: GenericItem): any {
-        return item.capacity;
-    }
-
-    /** Helper to safely get commonness */
-    getCommonness(item: GenericItem): any {
-        return item.commonness;
-    }
-
     /** Helper to safely get modifiers */
     getModifiers(item: GenericItem): ItemModifierView[] {
         return item.modifiers || [];
@@ -184,7 +174,4 @@ export class ItemDetailPanelComponent {
     getDraggable(item: GenericItem): boolean | undefined {
         return isCarryItem(item) ? item.draggable : undefined;
     }
-
-    /** Type guard to check if item is a CarryItem (exposed for template) */
-    readonly isCarryItem = isCarryItem;
 }
