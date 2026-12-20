@@ -133,6 +133,22 @@
             </select>
         </label>
 
+        <label class="flex flex-col gap-1">
+            <span class="text-sm text-base-content/70">{{
+                t('servers.server_type')
+            }}</span>
+            <select
+                class="select select-sm w-full"
+                [value]="filter().serverType || ''"
+                (change)="onServerTypeChange($event)"
+            >
+                <option value="">{{ t('servers.all_types') }}</option>
+                <option value="official">{{ t('servers.type_official') }}</option>
+                <option value="mod">{{ t('servers.type_mod') }}</option>
+                <option value="other">{{ t('servers.type_other') }}</option>
+            </select>
+        </label>
+
         <label class="flex cursor-pointer items-center gap-2 pb-2">
             <input
                 type="checkbox"
@@ -483,20 +499,33 @@
                                                 </span>
                                             }
                                             @case ('steamLink') {
-                                                <button
-                                                    type="button"
-                                                    class="link link-primary inline-block max-w-[220px] truncate text-xs"
-                                                    [title]="t('servers.join')"
-                                                    [disabled]="
-                                                        joinLaunchingServerId() ===
-                                                        server.id
-                                                    "
-                                                    (click)="
-                                                        onJoinServer(server)
-                                                    "
-                                                >
-                                                    {{ t('servers.join') }}
-                                                </button>
+                                                @if (server.steamLink) {
+                                                    <button
+                                                        type="button"
+                                                        class="link link-primary inline-block max-w-[220px] truncate text-xs"
+                                                        [title]="server.steamLink"
+                                                        (click)="
+                                                            onOpenServerUrl(
+                                                                server
+                                                            )
+                                                        "
+                                                    >
+                                                        <span
+                                                            [innerHTML]="
+                                                                server.steamLink
+                                                                    | highlight
+                                                                        : filter()
+                                                                              .search ||
+                                                                              ''
+                                                            "
+                                                        ></span>
+                                                    </button>
+                                                } @else {
+                                                    <span
+                                                        class="text-base-content/50"
+                                                        >-</span
+                                                    >
+                                                }
                                             }
                                             @case ('version') {
                                                 <span

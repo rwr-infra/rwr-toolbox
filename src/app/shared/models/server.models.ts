@@ -79,6 +79,14 @@ export interface ServerListResponse {
 }
 
 /**
+ * Server type classification
+ * - official: realm is non-blank
+ * - mod: non-official and mod flag is true
+ * - other: neither official nor mod
+ */
+export type ServerType = 'official' | 'mod' | 'other';
+
+/**
  * Server filter criteria
  */
 export interface ServerFilter {
@@ -88,6 +96,9 @@ export interface ServerFilter {
     country?: string;
     /** Filter by map */
     map?: string;
+    /** Filter by server type (official: realm non-empty; mod: non-official && mod=true; other: rest) */
+    serverType?: ServerType;
+
     /** Minimum player count */
     minPlayers?: number;
     /** Maximum player count */

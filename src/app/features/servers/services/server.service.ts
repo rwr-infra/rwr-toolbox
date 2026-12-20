@@ -12,6 +12,7 @@ import {
     ServerSort,
 } from '../../../shared/models/server.models';
 import { HttpParams } from '@angular/common/http';
+import { getServerType } from '../server-type';
 
 /**
  * Service for fetching and managing server data
@@ -247,6 +248,14 @@ export class ServerService {
 
             // Map filter
             if (filter.map && server.map !== filter.map) {
+                return false;
+            }
+
+            // Server type filter
+            if (
+                filter.serverType &&
+                getServerType(server) !== filter.serverType
+            ) {
                 return false;
             }
 

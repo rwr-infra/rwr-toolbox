@@ -1,5 +1,6 @@
 import { Component, inject, OnInit, computed, signal } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { CommonModule } from '@angular/common';
 import { LucideAngularModule } from 'lucide-angular';
 import { TranslocoDirective, TranslocoPipe } from '@jsverse/transloco';
@@ -159,6 +160,16 @@ export class ServersComponent implements OnInit {
     }
 
     /**
+     * Handle server type filter change
+     */
+    onServerTypeChange(event: Event) {
+        const value = (event.target as HTMLSelectElement).value;
+        this.onFilterChange({
+            serverType: (value || undefined) as ServerFilter['serverType'],
+        });
+    }
+
+    /**
      * Handle search input change
      */
     onSearchChange(event: Event) {
@@ -238,6 +249,20 @@ export class ServersComponent implements OnInit {
     onRefresh() {
         this.serverService.clearCache();
         this.loadData();
+    }
+
+    /**
+     * Open server URL in the system browser
+     */
+    async onOpenServerUrl(server: Server): Promise<void> {
+        if (!server.steamLink) {
+            return;
+        }
+        try {
+            await openUrl(server.steamLink);
+        } catch (error) {
+            console.error('Failed to open server URL:', error);
+        }
     }
 
     async onJoinServer(server: Server): Promise<void> {
