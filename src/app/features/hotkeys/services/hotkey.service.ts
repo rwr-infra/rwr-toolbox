@@ -17,6 +17,7 @@ import {
     transformShareToProfile,
     validateShareFormat,
     serializeShareItem,
+    toValidTimestamp,
 } from '../../../shared/utils/hotkey-share.utils';
 
 /**
@@ -311,27 +312,35 @@ export class HotkeyService {
      * Import profile
      */
     async importProfile(): Promise<void> {
-        const filePath = await open({
-            filters: [
-                {
-                    name: 'RWR Hotkey Profile',
-                    extensions: ['json'],
-                },
-            ],
-        });
+        this.errorState.set(null);
 
-        if (filePath) {
+        try {
+            const filePath = await open({
+                filters: [
+                    {
+                        name: 'RWR Hotkey Profile',
+                        extensions: ['json'],
+                    },
+                ],
+            });
+
+            if (!filePath) {
+                return;
+            }
+
             const profileJson = await invoke<string>('import_profile', {
                 filePath,
             });
             const profile: IHotkeyProfile = JSON.parse(profileJson);
 
-            // Generate new ID to avoid conflicts
+            const now = Date.now();
+            // Generate new ID to avoid conflicts, keeping exported timestamps
             const newProfile: IHotkeyProfile = {
-                ...profile,
                 id: this.generateId(),
-                createdAt: Date.now(),
-                updatedAt: Date.now(),
+                title: profile.title,
+                config: profile.config,
+                createdAt: toValidTimestamp(profile.createdAt) ?? now,
+                updatedAt: toValidTimestamp(profile.updatedAt) ?? now,
             };
 
             const current = this.profilesState();
@@ -341,6 +350,9 @@ export class HotkeyService {
             };
 
             await this.saveProfiles(updated).toPromise();
+        } catch (error) {
+            this.errorState.set('hotkeys.import_failed');
+            throw error;
         }
     }
 
@@ -513,12 +525,13 @@ export class HotkeyService {
         }
 
         const profileData = transformShareToProfile(shareItem);
+        const now = Date.now();
         const newProfile: IHotkeyProfile = {
             id: this.generateId(),
             title: `${profileData.title} (Imported)`,
             config: profileData.config,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
+            createdAt: profileData.createdAt ?? now,
+            updatedAt: profileData.updatedAt ?? now,
         };
 
         const current = this.profilesState();

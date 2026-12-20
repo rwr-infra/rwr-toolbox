@@ -75,10 +75,14 @@ export interface IHotkeyConflict {
 
 /**
  * Share format for profile (portable, without id)
+ * Timestamps are optional to keep compatibility with older share payloads.
  */
 export interface IShareProfileItem {
     type: 'profile';
-    value: Omit<IHotkeyProfile, 'id'>;
+    value: Omit<IHotkeyProfile, 'id' | 'createdAt' | 'updatedAt'> & {
+        createdAt?: number;
+        updatedAt?: number;
+    };
 }
 
 /**
