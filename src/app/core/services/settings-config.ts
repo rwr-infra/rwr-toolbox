@@ -1,4 +1,7 @@
-import type { DirectoryErrorCode } from '../../shared/models/directory.models';
+import type {
+    DirectoryErrorCode,
+    InstallSource,
+} from '../../shared/models/directory.models';
 import { AppSettings, ApiEndpoint } from '../../shared/models/common.models';
 import { DEFAULT_COLUMN_VISIBILITY } from '../../features/players/player-columns';
 import { DEFAULT_SERVER_COLUMN_VISIBILITY } from '../../features/servers/server-columns';
@@ -59,6 +62,7 @@ export function normalizeRextWorkshopDirectories(value: unknown): string[] {
 export const DEFAULT_SETTINGS: AppSettings = {
     apiEndpoint: 'global',
     gameInstallDirectory: null,
+    gameInstallDirectorySource: null,
     rextWorkshopDirectories: [],
     disabledWorkshopItems: [],
     workshopScanEnabled: true,
@@ -104,6 +108,17 @@ export const DIRECTORY_ERROR_MESSAGE_KEYS: Record<DirectoryErrorCode, string> =
         packages_not_found: 'settings.errors.packagesNotFound',
         duplicate_directory: 'settings.errors.duplicateDirectory',
     };
+
+/**
+ * i18n label keys for detected install sources.
+ */
+export const DETECT_SOURCE_LABEL_KEYS: Record<InstallSource, string> = {
+    uninstall: 'settings.detect.source.uninstall',
+    steamPath: 'settings.detect.source.steamPath',
+    manifest: 'settings.detect.source.manifest',
+    wellKnown: 'settings.detect.source.wellKnown',
+    envFallback: 'settings.detect.source.envFallback',
+};
 
 /**
  * Default API endpoint (global) used when the configured key is unknown.

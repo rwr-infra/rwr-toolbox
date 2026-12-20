@@ -231,6 +231,19 @@
         },
         "rextBackupLimit": "REXT 备份保留数量",
         "rextBackupLimitHint": "超过该数量的旧事务备份目录会在每次操作后删除；backups/original 永不清理。",
+        "detect": {
+            "button": "自动检测",
+            "detecting": "检测中...",
+            "notFound": "未找到 Running With Rifles 的 Steam 安装目录，请手动选择目录。",
+            "autoDetected": "已从 {{ source }} 自动检测",
+            "source": {
+                "uninstall": "Windows 卸载记录",
+                "steamPath": "Steam 配置",
+                "manifest": "Steam 应用清单",
+                "wellKnown": "Steam 默认位置",
+                "envFallback": "环境变量回退"
+            }
+        },
         "gameLog": {
             "title": "游戏日志",
             "description": "在文件管理器中打开 rwr_game.log（Running with rifles）所在位置",

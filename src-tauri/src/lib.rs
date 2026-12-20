@@ -7,8 +7,10 @@ mod localization;
 mod ping;
 pub mod rext;
 mod rwrmi;
+mod steam_detect;
 mod steam_launch;
 pub mod steam_library;
+mod steam_registry;
 mod utils;
 mod version_check;
 mod weapons;
@@ -431,6 +433,7 @@ pub fn run() {
             rext::commands::rext_update_core,
             steam_launch::steam_check_rwr_available,
             steam_launch::steam_launch_rwr,
+            steam_detect::detect_rwr_install,
             version_check::get_update_status,
             version_check::trigger_version_check,
             version_check::dismiss_update,

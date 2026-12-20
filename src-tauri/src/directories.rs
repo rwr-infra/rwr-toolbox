@@ -142,7 +142,7 @@ pub fn validate_directory(path: String) -> DirectoryValidationResult {
 }
 
 /// Count immediate subdirectories.
-fn count_subdirs(path: &Path) -> usize {
+pub(crate) fn count_subdirs(path: &Path) -> usize {
     match std::fs::read_dir(path) {
         Ok(entries) => entries
             .filter_map(|entry| entry.ok())
@@ -153,7 +153,7 @@ fn count_subdirs(path: &Path) -> usize {
 }
 
 /// Check if a path is readable (platform-specific)
-fn candidate_packages_dirs(base: &Path) -> Vec<std::path::PathBuf> {
+pub(crate) fn candidate_packages_dirs(base: &Path) -> Vec<std::path::PathBuf> {
     use std::path::PathBuf;
 
     if base.ends_with("packages") {

@@ -231,6 +231,19 @@
         },
         "rextBackupLimit": "REXT backup retention (transactions)",
         "rextBackupLimitHint": "Old transaction backup folders beyond this count are deleted after each operation. backups/original is never removed.",
+        "detect": {
+            "button": "Auto-detect",
+            "detecting": "Detecting...",
+            "notFound": "No Steam installation of Running With Rifles was found. Select the directory manually.",
+            "autoDetected": "Auto-detected from {{ source }}",
+            "source": {
+                "uninstall": "Windows uninstall record",
+                "steamPath": "Steam configuration",
+                "manifest": "Steam app manifest",
+                "wellKnown": "Default Steam location",
+                "envFallback": "Environment variable fallback"
+            }
+        },
         "gameLog": {
             "title": "Game Log",
             "description": "Open the location of rwr_game.log (Running with rifles) in your file manager",

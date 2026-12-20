@@ -4,6 +4,7 @@
 //! the `steamapps/libraryfolders.vdf` `"path"` parser, and Workshop content
 //! directory layout.
 
+use crate::steam_registry::{Hive, RegView, RegistryReader};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
@@ -36,54 +37,297 @@ pub enum WorkshopItemKind {
     Other,
 }
 
-fn serialize_path<S: serde::Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn serialize_path<S: serde::Serializer>(
+    path: &Path,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(&path.to_string_lossy())
 }
 
-/// Candidate Steam installation roots for the current platform, sorted and
-/// deduplicated.
-pub fn steam_roots() -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = Vec::new();
+/// Where a candidate Steam root came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SteamRootSource {
+    Registry,
+    Env,
+    WellKnown,
+}
 
-    // macOS
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(home) = dirs::home_dir() {
-            roots.push(home.join("Library/Application Support/Steam"));
+/// A candidate Steam installation root and where it was discovered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SteamRoot {
+    pub path: PathBuf,
+    pub source: SteamRootSource,
+}
+
+/// Environment inputs for Steam root discovery. Injected so tests never read
+/// the real machine environment.
+#[derive(Debug, Clone, Default)]
+pub struct SteamEnv {
+    pub program_files: Option<PathBuf>,
+    pub program_files_x86: Option<PathBuf>,
+    pub home: Option<PathBuf>,
+    pub xdg_data_home: Option<PathBuf>,
+    pub snap_user_data: Option<PathBuf>,
+}
+
+impl SteamEnv {
+    pub fn current() -> Self {
+        Self {
+            program_files: non_empty_env("PROGRAMFILES"),
+            program_files_x86: non_empty_env("PROGRAMFILES(X86)"),
+            home: dirs::home_dir(),
+            xdg_data_home: non_empty_env("XDG_DATA_HOME"),
+            snap_user_data: non_empty_env("SNAP_USER_DATA"),
         }
     }
 
-    // Linux
-    #[cfg(target_os = "linux")]
+    pub fn empty() -> Self {
+        Self::default()
+    }
+}
+
+fn non_empty_env(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+fn push_root(roots: &mut Vec<SteamRoot>, path: PathBuf, source: SteamRootSource) {
+    if !path.as_os_str().is_empty() {
+        roots.push(SteamRoot { path, source });
+    }
+}
+
+const STEAM_HKCU_KEY: &str = r"Software\Valve\Steam";
+const STEAM_HKLM_KEY: &str = r"SOFTWARE\Valve\Steam";
+const STEAM_HKLM_WOW6432_KEY: &str = r"SOFTWARE\WOW6432Node\Valve\Steam";
+
+/// Read one registry string, trying the native view plus both WOW64 views.
+fn read_registry_string(
+    registry: &dyn RegistryReader,
+    hive: Hive,
+    key: &str,
+    value: &str,
+) -> Option<String> {
+    [RegView::Default, RegView::View64, RegView::View32]
+        .into_iter()
+        .find_map(|view| {
+            registry
+                .read_string(hive, view, key, value)
+                .map(|raw| raw.trim().to_string())
+                .filter(|raw| !raw.is_empty())
+        })
+}
+
+/// Windows Steam root candidates from the registry and environment.
+pub fn windows_steam_roots(registry: &dyn RegistryReader, env: &SteamEnv) -> Vec<SteamRoot> {
+    let mut roots = Vec::new();
+
+    if let Some(raw) = read_registry_string(registry, Hive::Hkcu, STEAM_HKCU_KEY, "SteamPath") {
+        push_root(&mut roots, PathBuf::from(raw), SteamRootSource::Registry);
+    }
+    if let Some(raw) = read_registry_string(registry, Hive::Hklm, STEAM_HKLM_KEY, "InstallPath")
+        .or_else(|| {
+            read_registry_string(registry, Hive::Hklm, STEAM_HKLM_WOW6432_KEY, "InstallPath")
+        })
     {
-        if let Some(home) = dirs::home_dir() {
-            roots.push(home.join(".local/share/Steam"));
-            roots.push(home.join(".steam/steam"));
-        }
+        push_root(&mut roots, PathBuf::from(raw), SteamRootSource::Registry);
     }
 
-    // Windows
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(pfx86) = std::env::var("PROGRAMFILES(X86)") {
-            roots.push(PathBuf::from(pfx86).join("Steam"));
-        }
-        if let Ok(pf) = std::env::var("PROGRAMFILES") {
-            roots.push(PathBuf::from(pf).join("Steam"));
-        }
+    if let Some(pfx86) = &env.program_files_x86 {
+        push_root(&mut roots, pfx86.join("Steam"), SteamRootSource::Env);
+    }
+    if let Some(pf) = &env.program_files {
+        push_root(&mut roots, pf.join("Steam"), SteamRootSource::Env);
     }
 
-    // Dedupe
-    roots.sort();
-    roots.dedup();
     roots
 }
 
+/// Linux Steam root candidates: native, Flatpak and Snap layouts.
+pub fn linux_steam_roots(env: &SteamEnv) -> Vec<SteamRoot> {
+    let mut roots = Vec::new();
+
+    let data_dir = match &env.xdg_data_home {
+        Some(xdg) if !xdg.as_os_str().is_empty() => Some(xdg.clone()),
+        _ => env.home.as_ref().map(|home| home.join(".local/share")),
+    };
+    if let Some(data_dir) = data_dir {
+        push_root(
+            &mut roots,
+            data_dir.join("Steam"),
+            SteamRootSource::WellKnown,
+        );
+    }
+
+    if let Some(home) = &env.home {
+        for relative in [".steam/steam", ".steam/root", ".steam/debian-installation"] {
+            push_root(&mut roots, home.join(relative), SteamRootSource::WellKnown);
+        }
+
+        let flatpak = home.join(".var/app/com.valvesoftware.Steam");
+        for relative in [".local/share/Steam", ".steam/steam", ".steam/root"] {
+            push_root(
+                &mut roots,
+                flatpak.join(relative),
+                SteamRootSource::WellKnown,
+            );
+        }
+    }
+
+    let snap_base = env
+        .snap_user_data
+        .as_ref()
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(|path| path.join("steam").join("common"))
+        .or_else(|| {
+            env.home
+                .as_ref()
+                .map(|home| home.join("snap").join("steam").join("common"))
+        });
+    if let Some(base) = snap_base {
+        for relative in [".local/share/Steam", ".steam/steam", ".steam/root"] {
+            push_root(&mut roots, base.join(relative), SteamRootSource::WellKnown);
+        }
+    }
+
+    roots
+}
+
+/// macOS Steam root candidates: native, CrossOver and Whisky bottles.
+pub fn macos_steam_roots(env: &SteamEnv) -> Vec<SteamRoot> {
+    let mut roots = Vec::new();
+    let Some(home) = &env.home else {
+        return roots;
+    };
+
+    let app_support = home.join("Library/Application Support");
+    push_root(
+        &mut roots,
+        app_support.join("Steam"),
+        SteamRootSource::WellKnown,
+    );
+
+    for bottles_dir in [
+        app_support.join("CrossOver").join("Bottles"),
+        app_support.join("Whisky").join("Bottles"),
+    ] {
+        let mut bottles: Vec<PathBuf> = fs::read_dir(&bottles_dir)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.is_dir())
+                    .collect()
+            })
+            .unwrap_or_default();
+        bottles.sort();
+        for bottle in bottles {
+            let drive_c = bottle.join("drive_c");
+            push_root(
+                &mut roots,
+                drive_c.join("Program Files (x86)").join("Steam"),
+                SteamRootSource::WellKnown,
+            );
+            push_root(
+                &mut roots,
+                drive_c.join("Program Files").join("Steam"),
+                SteamRootSource::WellKnown,
+            );
+        }
+    }
+
+    roots
+}
+
+/// Canonicalize `path` when it exists and strip the Windows `\\?\` verbatim
+/// prefix; non-existing paths are returned unchanged.
+pub(crate) fn normalize_existing_path(path: &Path) -> PathBuf {
+    match fs::canonicalize(path) {
+        Ok(canonical) => strip_verbatim_prefix(canonical),
+        Err(_) => path.to_path_buf(),
+    }
+}
+
+fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path
+    }
+}
+
+fn normalized_path_key(path: &Path) -> String {
+    if cfg!(windows) {
+        path.to_string_lossy().to_lowercase()
+    } else {
+        path.to_string_lossy().into_owned()
+    }
+}
+
+/// Comparison key for path dedupe. Windows paths are case-insensitive.
+pub(crate) fn path_key(path: &Path) -> String {
+    normalized_path_key(&normalize_existing_path(path))
+}
+
+/// Normalize candidates (resolve symlinks, strip verbatim prefixes), keep only
+/// those whose `steamapps` is a directory, dedupe and preserve priority order.
+pub(crate) fn filter_existing_steam_roots(candidates: Vec<SteamRoot>) -> Vec<SteamRoot> {
+    let mut roots = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for candidate in candidates {
+        let normalized = normalize_existing_path(&candidate.path);
+        if !normalized.join("steamapps").is_dir() {
+            continue;
+        }
+        let key = normalized_path_key(&normalized);
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        roots.push(SteamRoot {
+            path: normalized,
+            source: candidate.source,
+        });
+    }
+    roots
+}
+
+/// Candidate Steam installation roots for the current platform, in priority
+/// order, normalized and deduplicated. Roots without a `steamapps` directory
+/// are filtered out.
+pub fn steam_roots() -> Vec<SteamRoot> {
+    let env = SteamEnv::current();
+    let candidates = if cfg!(target_os = "windows") {
+        windows_steam_roots(crate::steam_registry::platform_registry(), &env)
+    } else if cfg!(target_os = "macos") {
+        macos_steam_roots(&env)
+    } else if cfg!(target_os = "linux") {
+        linux_steam_roots(&env)
+    } else {
+        Vec::new()
+    };
+    filter_existing_steam_roots(candidates)
+}
+
+fn parse_vdf_string_pair(line: &str) -> Option<(String, String)> {
+    let rest = line.strip_prefix('"')?;
+    let key_end = rest.find('"')?;
+    let key = &rest[..key_end];
+    let after = rest[key_end + 1..].trim_start();
+    let value_rest = after.strip_prefix('"')?;
+    let value_end = value_rest.find('"')?;
+    let raw = &value_rest[..value_end];
+    Some((key.to_string(), raw.replace("\\\\", "\\")))
+}
+
 /// Parse every `"path" "..."` entry from `libraryfolders.vdf`, sorted and
-/// deduplicated.
+/// deduplicated. When the file uses the legacy flat format
+/// (`"1" "E:\\Gry\\Steam"`), numeric keys are read instead.
 pub fn parse_libraryfolders_paths(vdf_text: &str) -> Vec<PathBuf> {
-    // Best-effort: find all occurrences of "path" "...".
-    // This is sufficient to discover additional Steam libraries for manifest checks.
     let mut paths: Vec<PathBuf> = Vec::new();
 
     for line in vdf_text.lines() {
@@ -91,15 +335,22 @@ pub fn parse_libraryfolders_paths(vdf_text: &str) -> Vec<PathBuf> {
         if !line.starts_with('"') {
             continue;
         }
-        // Very small parser for: "path" "C:\\SteamLibrary"
-        if let Some(rest) = line.strip_prefix("\"path\"") {
-            let rest = rest.trim();
-            if let Some(start) = rest.find('"') {
-                let rest = &rest[start + 1..];
-                if let Some(end) = rest.find('"') {
-                    let raw = &rest[..end];
-                    let unescaped = raw.replace("\\\\", "\\");
-                    paths.push(PathBuf::from(unescaped));
+        if let Some((key, value)) = parse_vdf_string_pair(line) {
+            if key.eq_ignore_ascii_case("path") {
+                paths.push(PathBuf::from(value));
+            }
+        }
+    }
+
+    if paths.is_empty() {
+        for line in vdf_text.lines() {
+            let line = line.trim();
+            if !line.starts_with('"') {
+                continue;
+            }
+            if let Some((key, value)) = parse_vdf_string_pair(line) {
+                if !key.is_empty() && key.chars().all(|c| c.is_ascii_digit()) {
+                    paths.push(PathBuf::from(value));
                 }
             }
         }
@@ -110,22 +361,83 @@ pub fn parse_libraryfolders_paths(vdf_text: &str) -> Vec<PathBuf> {
     paths
 }
 
-/// All Steam library roots for one Steam installation: the root itself plus
-/// the paths listed in `steamapps/libraryfolders.vdf`, sorted and
-/// deduplicated. A missing VDF yields just the root.
-pub fn library_roots(steam_root: &Path) -> Vec<PathBuf> {
+/// Map a Windows drive path from a VDF (`D:\\SteamLibrary`) into a
+/// CrossOver/Whisky bottle: `C:` maps to `<bottle>/drive_c/...`, other drives
+/// to `<bottle>/dosdevices/<lower>:/...`.
+pub(crate) fn map_windows_drive_path(bottle_root: &Path, raw: &Path) -> Option<PathBuf> {
+    let text = raw.to_string_lossy();
+    let bytes = text.as_bytes();
+    if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
+        return None;
+    }
+    let drive = (bytes[0] as char).to_ascii_lowercase();
+    let rest = text[2..].trim_start_matches(['\\', '/']);
+    let mut mapped = bottle_root.to_path_buf();
+    if drive == 'c' {
+        mapped.push("drive_c");
+    } else {
+        mapped.push("dosdevices");
+        mapped.push(format!("{drive}:"));
+    }
+    for part in rest.split(['\\', '/']).filter(|part| !part.is_empty()) {
+        mapped.push(part);
+    }
+    Some(mapped)
+}
+
+/// Derive the bottle root from a Steam root path that has a `drive_c`
+/// ancestor.
+pub(crate) fn bottle_root_from_steam_root(steam_root: &Path) -> Option<PathBuf> {
+    for ancestor in steam_root.ancestors() {
+        if ancestor
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("drive_c"))
+        {
+            return ancestor.parent().map(Path::to_path_buf);
+        }
+    }
+    None
+}
+
+/// Like [`library_roots`] with an explicit bottle root for mapping Windows
+/// drive paths listed in `libraryfolders.vdf` into the bottle.
+pub(crate) fn library_roots_with_bottle(
+    steam_root: &Path,
+    bottle_root: Option<&Path>,
+) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = vec![steam_root.to_path_buf()];
+    let mut seen: Vec<String> = vec![path_key(steam_root)];
 
     let libraryfolders = steam_root.join("steamapps").join("libraryfolders.vdf");
     if let Ok(text) = fs::read_to_string(&libraryfolders) {
-        for p in parse_libraryfolders_paths(&text) {
-            roots.push(p);
+        for raw_path in parse_libraryfolders_paths(&text) {
+            let candidate =
+                match bottle_root.and_then(|bottle| map_windows_drive_path(bottle, &raw_path)) {
+                    Some(mapped) => mapped,
+                    None => raw_path,
+                };
+            let candidate = normalize_existing_path(&candidate);
+            let key = normalized_path_key(&candidate);
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            roots.push(candidate);
         }
     }
-
-    roots.sort();
-    roots.dedup();
     roots
+}
+
+/// All Steam library roots for one Steam installation: the root itself first,
+/// then the paths listed in `steamapps/libraryfolders.vdf`, normalized and
+/// deduplicated. A missing VDF yields just the root.
+pub fn library_roots(steam_root: &Path) -> Vec<PathBuf> {
+    let bottle_root = if cfg!(target_os = "macos") {
+        bottle_root_from_steam_root(steam_root)
+    } else {
+        None
+    };
+    library_roots_with_bottle(steam_root, bottle_root.as_deref())
 }
 
 /// Workshop content directory for one app inside a Steam library:
@@ -140,7 +452,7 @@ pub fn workshop_content_dir(library_root: &Path, app_id: &str) -> PathBuf {
 
 /// Derive the Steam library containing `game_dir` from the canonical
 /// `<lib>/steamapps/common/<Game>` layout.
-fn library_root_from_game_dir(game_dir: &Path) -> Option<PathBuf> {
+pub(crate) fn library_root_from_game_dir(game_dir: &Path) -> Option<PathBuf> {
     let common = game_dir.parent()?;
     if !common
         .file_name()
@@ -183,9 +495,7 @@ pub fn game_library_roots(game_dir: &Path) -> Vec<PathBuf> {
 
     let mut roots = library_roots(&game_library);
     for steam_root in steam_roots() {
-        if steam_root.exists() {
-            roots.extend(library_roots(&steam_root));
-        }
+        roots.extend(library_roots(&steam_root.path));
     }
     roots.sort();
     roots.dedup();
@@ -471,6 +781,38 @@ fn tokenize_acf(text: &str) -> Vec<AcfToken> {
         }
     }
     tokens
+}
+
+/// Read a top-level value from an ACF/VDF block (for example `installdir` or
+/// `StateFlags` from `appmanifest_<id>.acf`). Keys are matched
+/// case-insensitively.
+pub(crate) fn acf_value(text: &str, wanted: &str) -> Option<String> {
+    let tokens = tokenize_acf(text);
+    let mut block_path: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        match &tokens[i] {
+            AcfToken::Str(key) => match tokens.get(i + 1) {
+                Some(AcfToken::Open) => {
+                    block_path.push(key.clone());
+                    i += 2;
+                }
+                Some(AcfToken::Str(value)) => {
+                    if block_path.len() == 1 && key.eq_ignore_ascii_case(wanted) {
+                        return Some(value.clone());
+                    }
+                    i += 2;
+                }
+                _ => i += 1,
+            },
+            AcfToken::Close => {
+                block_path.pop();
+                i += 1;
+            }
+            AcfToken::Open => i += 1,
+        }
+    }
+    None
 }
 
 fn parse_updated_times(text: &str) -> HashMap<String, u64> {

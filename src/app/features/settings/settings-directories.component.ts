@@ -17,6 +17,8 @@ import {
     SettingsService,
 } from '../../core/services/settings.service';
 import { SectionTitleComponent } from '../../shared/components';
+import type { InstallSource } from '../../shared/models/directory.models';
+import { DETECT_SOURCE_LABEL_KEYS } from '../../core/services/settings-config';
 import { SettingsScanDirectoriesComponent } from './settings-scan-directories.component';
 
 /**
@@ -47,9 +49,20 @@ export class SettingsDirectoriesComponent implements OnInit {
     private readonly validatingGameInstallDir = signal(false);
     readonly validatingGameInstallDirSig =
         this.validatingGameInstallDir.asReadonly();
+    private pendingGameDirValidation = false;
+
+    private readonly detectingGameInstallDirs = signal(false);
+    readonly detectingGameInstallDirsSig =
+        this.detectingGameInstallDirs.asReadonly();
+
+    private readonly detectNotFound = signal(false);
+    readonly detectNotFoundSig = this.detectNotFound.asReadonly();
 
     readonly gameInstallDirectorySig = computed(
         () => this.settingsService.settings().gameInstallDirectory,
+    );
+    readonly gameInstallDirectorySourceSig = computed(
+        () => this.settingsService.settings().gameInstallDirectorySource,
     );
     readonly gameInstallDirectoryValidationSig =
         this.settingsService.gameInstallDirectoryValidation;
@@ -91,7 +104,7 @@ export class SettingsDirectoriesComponent implements OnInit {
                 return;
             }
 
-            await this.settingsService.setGameInstallDirectory(selected);
+            await this.settingsService.setGameInstallDirectory(selected, null);
             await this.onValidateGameInstallDirectory();
         } catch (e) {
             console.error('Failed to select game install directory:', e);
@@ -99,18 +112,54 @@ export class SettingsDirectoriesComponent implements OnInit {
     }
 
     async onClearGameInstallDirectory(): Promise<void> {
-        await this.settingsService.setGameInstallDirectory(null);
+        await this.settingsService.setGameInstallDirectory(null, null);
         await this.onValidateGameInstallDirectory();
     }
 
+    /** Run Steam install detection and apply the best valid result. */
+    async onDetectGameInstallDirs(): Promise<void> {
+        if (this.detectingGameInstallDirs()) return;
+
+        this.detectingGameInstallDirs.set(true);
+        this.detectNotFound.set(false);
+        try {
+            const candidates =
+                await this.settingsService.detectGameInstallDirectories();
+            const candidate = candidates.find((item) => item.valid);
+            if (!candidate) {
+                this.detectNotFound.set(true);
+                return;
+            }
+
+            await this.settingsService.setGameInstallDirectory(
+                candidate.path,
+                candidate.source,
+            );
+            await this.onValidateGameInstallDirectory();
+        } finally {
+            this.detectingGameInstallDirs.set(false);
+        }
+    }
+
+    protected detectSourceLabelKey(source: InstallSource): string {
+        return DETECT_SOURCE_LABEL_KEYS[source];
+    }
+
     async onValidateGameInstallDirectory(): Promise<void> {
-        if (this.validatingGameInstallDir()) return;
+        if (this.validatingGameInstallDir()) {
+            this.pendingGameDirValidation = true;
+            return;
+        }
 
         this.validatingGameInstallDir.set(true);
         try {
             await this.settingsService.validateGameInstallDirectory();
         } finally {
             this.validatingGameInstallDir.set(false);
+            if (this.pendingGameDirValidation) {
+                this.pendingGameDirValidation = false;
+                void this.onValidateGameInstallDirectory();
+            }
         }
     }
 

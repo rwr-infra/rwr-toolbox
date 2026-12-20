@@ -1,6 +1,8 @@
 import { Injectable, signal, computed } from '@angular/core';
 import type {
+    DetectedInstall,
     DirectoryErrorCode,
+    InstallSource,
     ValidationResult,
 } from '../../shared/models/directory.models';
 import {
@@ -43,6 +45,9 @@ export {
     providedIn: 'root',
 })
 export class SettingsService {
+    /** Upper bound on first-run auto-detection so startup never hangs. */
+    private static readonly STARTUP_DETECT_TIMEOUT_MS = 1500;
+
     // Reactive settings using signals
     private settingsState = signal<AppSettings>(DEFAULT_SETTINGS);
 
@@ -109,6 +114,58 @@ export class SettingsService {
                 store,
                 this.LOCAL_STORAGE_KEY,
                 stored,
+            );
+        }
+
+        // Best-effort first-run auto-fill; never blocks startup on failure.
+        await this.autoDetectGameInstallDirectory();
+    }
+
+    /**
+     * Auto-fill the game install directory when it is unset and Steam
+     * detection yields a valid candidate. Failures are swallowed so startup is
+     * never blocked.
+     */
+    private async autoDetectGameInstallDirectory(): Promise<void> {
+        if ((this.getGameInstallDirectory()?.trim() ?? '') !== '') {
+            return;
+        }
+
+        try {
+            let candidates: DetectedInstall[] = [];
+            let timer = 0;
+            try {
+                candidates = await Promise.race([
+                    this.detectGameInstallDirectories(),
+                    new Promise<DetectedInstall[]>((resolve) => {
+                        timer = window.setTimeout(
+                            () => resolve([]),
+                            SettingsService.STARTUP_DETECT_TIMEOUT_MS,
+                        );
+                    }),
+                ]);
+            } finally {
+                window.clearTimeout(timer);
+            }
+
+            // Re-check after the await: the user may have selected a path
+            // while detection was running.
+            if ((this.getGameInstallDirectory()?.trim() ?? '') !== '') {
+                return;
+            }
+
+            const candidate = candidates.find((item) => item.valid);
+            if (!candidate) {
+                return;
+            }
+            await this.setGameInstallDirectory(
+                candidate.path,
+                candidate.source,
+            );
+        } catch (e) {
+            console.warn(
+                '[SettingsService] autoDetectGameInstallDirectory failed:',
+                e,
             );
         }
     }
@@ -354,8 +411,42 @@ export class SettingsService {
         return this.settingsState().gameInstallDirectory;
     }
 
-    async setGameInstallDirectory(path: string | null): Promise<void> {
-        await this.updateSettings({ gameInstallDirectory: path });
+    getGameInstallDirectorySource(): InstallSource | null {
+        return this.settingsState().gameInstallDirectorySource;
+    }
+
+    /**
+     * Persist the game install directory and its detection source together.
+     * Manual selection passes no source, clearing the recorded origin.
+     */
+    async setGameInstallDirectory(
+        path: string | null,
+        source: InstallSource | null = null,
+    ): Promise<void> {
+        await this.updateSettings({
+            gameInstallDirectory: path,
+            gameInstallDirectorySource: source,
+        });
+    }
+
+    /**
+     * Read-only Steam install detection. Returns an empty list on any error
+     * (including web mode where Tauri invoke is unavailable).
+     */
+    async detectGameInstallDirectories(): Promise<DetectedInstall[]> {
+        try {
+            // Dynamic import keeps web builds working.
+            const mod = await import('@tauri-apps/api/core');
+            const raw =
+                await mod.invoke<DetectedInstall[]>('detect_rwr_install');
+            return Array.isArray(raw) ? raw : [];
+        } catch (e) {
+            console.warn(
+                '[SettingsService] detectGameInstallDirectories failed:',
+                e,
+            );
+            return [];
+        }
     }
 
     getRextWorkshopDirectories(): string[] {

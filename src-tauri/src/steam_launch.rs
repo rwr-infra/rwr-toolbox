@@ -42,13 +42,17 @@ fn is_rwr_installed() -> Result<bool, String> {
     }
 
     for root in steam_roots {
-        if !root.exists() {
-            continue;
-        }
-
-        for lib_root in steam_library::library_roots(&root) {
+        for lib_root in steam_library::library_roots(&root.path) {
             let manifest = appmanifest_path_for_root(&lib_root);
-            if manifest.exists() {
+            let Ok(text) = std::fs::read_to_string(&manifest) else {
+                continue;
+            };
+            let installdir = steam_library::acf_value(&text, "installdir")
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "RunningWithRifles".to_string());
+            let game_dir = lib_root.join("steamapps").join("common").join(installdir);
+            if crate::steam_detect::game_dir_has_packages(&game_dir) {
                 return Ok(true);
             }
         }

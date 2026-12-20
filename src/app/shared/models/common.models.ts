@@ -1,7 +1,7 @@
 import type { PlayerColumnVisibility } from './player.models';
 import type { ServerColumnVisibility } from './server.models';
 import type { ModInstallHistory, ModArchiveEntry } from './mod.models';
-import type { ScanDirectory } from './directory.models';
+import type { InstallSource, ScanDirectory } from './directory.models';
 
 // Re-export ScanDirectory for convenience
 export type { ScanDirectory };
@@ -41,6 +41,9 @@ export interface AppSettings {
 
     /** Game installation directory path (base game). */
     gameInstallDirectory: string | null;
+
+    /** Source of the game installation directory when auto-detected. */
+    gameInstallDirectorySource: InstallSource | null;
 
     /**
      * Optional Workshop directories the REXT scan reads `.rextpkg` files from.
