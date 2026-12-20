@@ -1,5 +1,6 @@
 import { Injectable, signal, computed } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ThemePreference, SystemTheme } from '../../shared/models/theme.models';
 
 @Injectable({
@@ -11,6 +12,8 @@ export class ThemeService {
         isAutoDetect: true,
         lastUpdated: Date.now(),
     });
+
+    private systemThemeListenersRegistered = false;
 
     readonly theme = this.themeSig.asReadonly();
     readonly isDarkTheme = computed(() => {
@@ -26,25 +29,21 @@ export class ThemeService {
             const stored = await invoke<ThemePreference | null>(
                 'get_theme_preference',
             );
-            if (stored) {
+            if (stored && stored.themeType !== 'auto') {
                 this.themeSig.set(stored);
-                // Apply the loaded theme to DOM
-                if (stored.themeType === 'dark') {
-                    this.applyTheme('dark');
-                } else if (stored.themeType === 'light') {
-                    this.applyTheme('light');
-                } else if (
-                    stored.themeType === 'auto' &&
-                    stored.autoDetectedTheme
-                ) {
-                    this.applyTheme(stored.autoDetectedTheme);
-                }
+                this.applyTheme(stored.themeType);
             } else {
+                // Stored auto preference always re-detects the current system
+                // theme instead of trusting the cached autoDetectedTheme.
                 await this.detectAndApplySystemTheme();
             }
         } catch (error) {
             console.error('Failed to load theme preference:', error);
             await this.detectAndApplySystemTheme();
+        } finally {
+            // Register after the initial theme is resolved so system events
+            // are not dropped while themeSig still holds its default value.
+            this.registerSystemThemeListeners();
         }
     }
 
@@ -69,23 +68,108 @@ export class ThemeService {
     }
 
     private async detectAndApplySystemTheme(): Promise<void> {
+        let detectedTheme: 'light' | 'dark';
         try {
             const systemTheme = await invoke<SystemTheme>('get_system_theme');
-            const detectedTheme = systemTheme.themeType || 'light';
-            const preference: ThemePreference = {
-                themeType: 'auto',
-                isAutoDetect: true,
-                lastUpdated: Date.now(),
-                autoDetectedTheme: detectedTheme,
-            };
-
-            this.themeSig.set(preference);
-            await invoke('set_theme_preference', { preference });
-            this.applyTheme(detectedTheme);
+            if (
+                systemTheme.themeType === 'light' ||
+                systemTheme.themeType === 'dark'
+            ) {
+                detectedTheme = systemTheme.themeType;
+            } else {
+                detectedTheme = this.prefersDarkFromBrowser()
+                    ? 'dark'
+                    : 'light';
+            }
         } catch (error) {
             console.error('Failed to detect system theme:', error);
-            this.applyTheme(this.prefersDarkFromBrowser() ? 'dark' : 'light');
+            detectedTheme = this.prefersDarkFromBrowser() ? 'dark' : 'light';
         }
+
+        const preference: ThemePreference = {
+            themeType: 'auto',
+            isAutoDetect: true,
+            lastUpdated: Date.now(),
+            autoDetectedTheme: detectedTheme,
+        };
+
+        this.themeSig.set(preference);
+        this.applyTheme(detectedTheme);
+
+        // Persisting is best-effort; failure must not affect the applied theme.
+        try {
+            await invoke('set_theme_preference', { preference });
+        } catch (error) {
+            console.error('Failed to persist theme preference:', error);
+        }
+    }
+
+    private registerSystemThemeListeners(): void {
+        if (this.systemThemeListenersRegistered) return;
+        this.systemThemeListenersRegistered = true;
+
+        if (
+            typeof window !== 'undefined' &&
+            typeof window.matchMedia === 'function'
+        ) {
+            const mediaQuery = window.matchMedia(
+                '(prefers-color-scheme: dark)',
+            );
+            if (typeof mediaQuery.addEventListener === 'function') {
+                mediaQuery.addEventListener('change', (event) => {
+                    this.applySystemThemeDetected(
+                        event.matches ? 'dark' : 'light',
+                    );
+                });
+            }
+        }
+
+        try {
+            getCurrentWindow()
+                .onThemeChanged(({ payload }) => {
+                    this.applySystemThemeDetected(
+                        payload === 'dark' ? 'dark' : 'light',
+                    );
+                })
+                .catch((error) => {
+                    console.error(
+                        'Failed to listen for window theme changes:',
+                        error,
+                    );
+                });
+        } catch (error) {
+            console.error(
+                'Failed to subscribe to window theme changes:',
+                error,
+            );
+        }
+    }
+
+    private applySystemThemeDetected(detectedTheme: 'light' | 'dark'): void {
+        const current = this.theme();
+        if (current.themeType !== 'auto') return;
+
+        // Both the matchMedia and Tauri listeners can fire for the same change;
+        // avoid redundant state/persist writes.
+        if (current.autoDetectedTheme === detectedTheme) {
+            this.applyTheme(detectedTheme);
+            return;
+        }
+
+        const preference: ThemePreference = {
+            themeType: 'auto',
+            isAutoDetect: true,
+            lastUpdated: Date.now(),
+            autoDetectedTheme: detectedTheme,
+        };
+
+        this.themeSig.set(preference);
+        this.applyTheme(detectedTheme);
+
+        // Best-effort persistence; failure is ignored.
+        invoke('set_theme_preference', { preference }).catch((error) => {
+            console.error('Failed to persist detected system theme:', error);
+        });
     }
 
     private prefersDarkFromBrowser(): boolean {
