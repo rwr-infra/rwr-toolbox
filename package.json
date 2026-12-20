@@ -12,15 +12,15 @@
   },
   "private": true,
   "dependencies": {
-    "@angular/animations": "^20.3.19",
-    "@angular/cdk": "20.2.14",
-    "@angular/common": "^20.3.19",
-    "@angular/compiler": "^20.3.19",
-    "@angular/core": "^20.3.19",
-    "@angular/forms": "^20.3.19",
-    "@angular/platform-browser": "^20.3.19",
-    "@angular/platform-browser-dynamic": "^20.3.19",
-    "@angular/router": "^20.3.19",
+    "@angular/animations": "^21.2.28",
+    "@angular/cdk": "21.2.14",
+    "@angular/common": "^21.2.28",
+    "@angular/compiler": "^21.2.28",
+    "@angular/core": "^21.2.28",
+    "@angular/forms": "^21.2.28",
+    "@angular/platform-browser": "^21.2.28",
+    "@angular/platform-browser-dynamic": "^21.2.28",
+    "@angular/router": "^21.2.28",
     "@jsverse/transloco": "8.2.0",
     "@tailwindcss/postcss": "^4.2.4",
     "@tauri-apps/api": "^2.13.0",
@@ -40,9 +40,9 @@
     "zone.js": "~0.15.1"
   },
   "devDependencies": {
-    "@angular/build": "^20.3.24",
-    "@angular/cli": "^20.3.24",
-    "@angular/compiler-cli": "^20.3.19",
+    "@angular/build": "^21.2.34",
+    "@angular/cli": "^21.2.34",
+    "@angular/compiler-cli": "^21.2.28",
     "@tauri-apps/cli": "^2.13.1",
     "@types/jasmine": "~5.1.15",
     "jasmine-core": "~5.1.2",
@@ -53,7 +53,7 @@
     "karma-jasmine-html-reporter": "~2.1.0",
     "postcss": "^8.5.3",
     "prettier": "^3.8.3",
-    "typescript": "~5.8.3"
+    "typescript": "~5.9.3"
   },
   "packageManager": "pnpm@10.33.3+sha512.a19744364a7e248b92657a4ca5973f9354d21caf982579674b1c539f32c7420c47138ad8b1254df07aba9bc782d9b3029e3db34d5dbff974326eb74dac8ff489"
 }

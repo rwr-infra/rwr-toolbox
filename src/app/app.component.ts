@@ -6,7 +6,7 @@ import {
     inject,
     OnInit,
 } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { RouterLink, RouterOutlet, Router } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 import { TranslocoDirective } from '@jsverse/transloco';
@@ -22,7 +22,6 @@ import { UpdatePromptComponent } from './core/components/update-prompt.component
 @Component({
     selector: 'app-root',
     imports: [
-        CommonModule,
         RouterOutlet,
         RouterLink,
         LucideAngularModule,

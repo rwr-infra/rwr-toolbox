@@ -1,5 +1,5 @@
 import { Component, inject, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule } from 'lucide-angular';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
@@ -11,7 +11,6 @@ import { PageHeaderComponent } from '../../shared/components';
     selector: 'app-hotkeys',
     imports: [
         PageHeaderComponent,
-        CommonModule,
         FormsModule,
         LucideAngularModule,
         TranslocoDirective,

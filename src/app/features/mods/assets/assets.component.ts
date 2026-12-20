@@ -1,5 +1,5 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { Router, RouterLink } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 import { TranslocoDirective } from '@jsverse/transloco';
@@ -15,7 +15,6 @@ import { PageHeaderComponent } from '../../../shared/components';
     selector: 'app-assets',
     imports: [
         PageHeaderComponent,
-        CommonModule,
         RouterLink,
         LucideAngularModule,
         TranslocoDirective,

@@ -1,5 +1,5 @@
 import { Component, computed, inject, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule } from 'lucide-angular';
 import { TranslocoDirective } from '@jsverse/transloco';
@@ -24,7 +24,6 @@ import {
         PageHeaderComponent,
         EmptyStateComponent,
         SectionTitleComponent,
-        CommonModule,
         FormsModule,
         LucideAngularModule,
         TranslocoDirective,
