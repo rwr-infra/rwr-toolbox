@@ -225,17 +225,21 @@ export class RextComponent implements OnInit {
                 // semantics as the dedicated update button): the backend
                 // update command handles reinstall, upgrade and downgrade.
                 if (this.scan()?.core) {
-                    this.rextService.updateCore(selected).subscribe((result) => {
-                        if (result) {
-                            this.refreshAfterMutation();
-                        }
-                    });
+                    this.rextService
+                        .updateCore(selected)
+                        .subscribe((result) => {
+                            if (result) {
+                                this.refreshAfterMutation();
+                            }
+                        });
                 } else {
-                    this.rextService.installCore(selected).subscribe((result) => {
-                        if (result) {
-                            this.refreshAfterMutation();
-                        }
-                    });
+                    this.rextService
+                        .installCore(selected)
+                        .subscribe((result) => {
+                            if (result) {
+                                this.refreshAfterMutation();
+                            }
+                        });
                 }
             } else {
                 this.rextService

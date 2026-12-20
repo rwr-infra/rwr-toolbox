@@ -50,7 +50,10 @@
                         (click)="scanWorkshop()"
                         [disabled]="workshopLoading()"
                     >
-                        <i-lucide name="refresh-cw" class="h-3.5 w-3.5"></i-lucide>
+                        <i-lucide
+                            name="refresh-cw"
+                            class="h-3.5 w-3.5"
+                        ></i-lucide>
                         {{ t('mods.workshop.refresh') }}
                     </button>
                 </div>
@@ -73,7 +76,11 @@
                         messageKey="mods.workshop.scanDisabled"
                         descriptionKey="mods.workshop.scanDisabledDesc"
                     ></app-empty-state>
-                } @else if (workshopScanned && !workshopLoading() && workshop().length === 0) {
+                } @else if (
+                    workshopScanned &&
+                    !workshopLoading() &&
+                    workshop().length === 0
+                ) {
                     <p class="mt-3 text-sm text-base-content/50">
                         {{ t('mods.workshop.empty') }}
                     </p>
@@ -82,10 +89,13 @@
                         @for (item of workshop(); track item.itemId) {
                             <li class="flex flex-wrap items-center gap-3 py-2">
                                 <div class="min-w-0 flex-1">
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <span class="truncate text-sm font-medium">{{
-                                            item.title
-                                        }}</span>
+                                    <div
+                                        class="flex flex-wrap items-center gap-2"
+                                    >
+                                        <span
+                                            class="truncate text-sm font-medium"
+                                            >{{ item.title }}</span
+                                        >
                                         <span
                                             class="badge badge-xs badge-soft badge-neutral"
                                             >{{ item.itemId }}</span
@@ -99,11 +109,17 @@
                                             >
                                         }
                                     </div>
-                                    <p class="mt-1 text-xs text-base-content/70">
-                                        {{ t('mods.workshop.meta', {
-                                            packages: item.packageCount,
-                                            size: formatSize(item.sizeBytes),
-                                        }) }}
+                                    <p
+                                        class="mt-1 text-xs text-base-content/70"
+                                    >
+                                        {{
+                                            t('mods.workshop.meta', {
+                                                packages: item.packageCount,
+                                                size: formatSize(
+                                                    item.sizeBytes
+                                                ),
+                                            })
+                                        }}
                                     </p>
                                 </div>
                                 <div class="flex shrink-0 items-center gap-1">

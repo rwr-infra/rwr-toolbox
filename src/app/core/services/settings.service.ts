@@ -280,7 +280,8 @@ export class SettingsService {
 
             // Keep the REXT transaction backup limit backward compatible:
             if (typeof stored.workshopScanEnabled !== 'boolean') {
-                stored.workshopScanEnabled = DEFAULT_SETTINGS.workshopScanEnabled;
+                stored.workshopScanEnabled =
+                    DEFAULT_SETTINGS.workshopScanEnabled;
             }
 
             // settings stored before the key existed (or a non-number) fall
@@ -607,7 +608,10 @@ export class SettingsService {
     }
 
     /** Hide (`false`) or restore (`true`) one Workshop item id. */
-    async setWorkshopItemEnabled(itemId: string, enabled: boolean): Promise<void> {
+    async setWorkshopItemEnabled(
+        itemId: string,
+        enabled: boolean,
+    ): Promise<void> {
         const current = this.getDisabledWorkshopItems();
         const next = enabled
             ? current.filter((id) => id !== itemId)

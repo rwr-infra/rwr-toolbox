@@ -195,8 +195,7 @@ export class RextService {
             invoke<RextScanView>('rext_scan', {
                 gameDir,
                 workshopDirs: this.getWorkshopDirs(),
-                disabledItems:
-                    this.settingsService.getDisabledWorkshopItems(),
+                disabledItems: this.settingsService.getDisabledWorkshopItems(),
                 // `false` runs an installed-only scan on the backend: the
                 // core and installed plugins are still refreshed while the
                 // Workshop filesystem stays untouched.
@@ -250,7 +249,10 @@ export class RextService {
                 // `loadingState` monotonic and the backend uncontended.
                 if (this.pendingScanRequests > 0) {
                     queueMicrotask(() => {
-                        if (this.pendingScanRequests > 0 && !this.loadingState()) {
+                        if (
+                            this.pendingScanRequests > 0 &&
+                            !this.loadingState()
+                        ) {
                             this.pendingScanRequests = 0;
                             this.scan().subscribe();
                         }

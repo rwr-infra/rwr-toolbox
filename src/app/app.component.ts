@@ -106,14 +106,20 @@ export class AppComponent implements OnInit {
             return false;
         }
         if (link === '/mods/install') {
-            return this.isActive('/mods/install') || this.isActive('/mods/bundle') || this.isActive('/mods/assets');
+            return (
+                this.isActive('/mods/install') ||
+                this.isActive('/mods/bundle') ||
+                this.isActive('/mods/assets')
+            );
         }
         return this.isActive(link);
     }
 
     /** True while any child route of the group is active (keeps it open). */
     hasActiveChild(item: MenuItem): boolean {
-        return (item.children ?? []).some((child: MenuItem) => this.childActive(child));
+        return (item.children ?? []).some((child: MenuItem) =>
+            this.childActive(child),
+        );
     }
 
     showShortcuts(): void {
@@ -213,7 +219,10 @@ export class AppComponent implements OnInit {
                 // Ctrl+N lands on the first entry of the group.
                 const target =
                     item.link ?? item.children?.find((c) => c.link)?.link;
-                return { label: target ? (item.label ?? '') : '', shortcut: item.shortcut! };
+                return {
+                    label: target ? (item.label ?? '') : '',
+                    shortcut: item.shortcut!,
+                };
             })
             .filter((entry) => entry.label !== '');
     }

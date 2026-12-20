@@ -4,7 +4,11 @@ import {
     provideAppInitializer,
     inject,
 } from '@angular/core';
-import { provideRouter, withPreloading, PreloadAllModules } from '@angular/router';
+import {
+    provideRouter,
+    withPreloading,
+    PreloadAllModules,
+} from '@angular/router';
 import {
     provideHttpClient,
     withInterceptorsFromDi,

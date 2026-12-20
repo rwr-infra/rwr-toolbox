@@ -369,6 +369,8 @@ export class InstallComponent implements OnInit {
             'rwrmi.unsafe_path',
         ];
         const key = code.trim();
-        return known.includes(key) ? `mods.workshop.errors.${key.replace(/\./g, '_')}` : null;
+        return known.includes(key)
+            ? `mods.workshop.errors.${key.replace(/\./g, '_')}`
+            : null;
     }
 }

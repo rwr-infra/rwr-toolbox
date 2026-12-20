@@ -143,7 +143,9 @@
                 (change)="onServerTypeChange($event)"
             >
                 <option value="">{{ t('servers.all_types') }}</option>
-                <option value="official">{{ t('servers.type_official') }}</option>
+                <option value="official">
+                    {{ t('servers.type_official') }}
+                </option>
                 <option value="mod">{{ t('servers.type_mod') }}</option>
                 <option value="other">{{ t('servers.type_other') }}</option>
             </select>
@@ -503,7 +505,9 @@
                                                     <button
                                                         type="button"
                                                         class="link link-primary inline-block max-w-[220px] truncate text-xs"
-                                                        [title]="server.steamLink"
+                                                        [title]="
+                                                            server.steamLink
+                                                        "
                                                         (click)="
                                                             onOpenServerUrl(
                                                                 server

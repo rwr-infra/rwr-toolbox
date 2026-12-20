@@ -1,5 +1,11 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet, NavigationEnd } from '@angular/router';
+import {
+    Router,
+    RouterLink,
+    RouterLinkActive,
+    RouterOutlet,
+    NavigationEnd,
+} from '@angular/router';
 import { TranslocoDirective } from '@jsverse/transloco';
 
 @Component({
