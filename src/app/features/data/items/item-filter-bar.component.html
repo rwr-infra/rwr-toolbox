@@ -1,0 +1,361 @@
+<div class="control-area">
+    <!-- Search and Filter Group -->
+    <div class="flex flex-1 gap-2 min-w-[300px]">
+        <div class="join w-full">
+            <div
+                class="join-item flex items-center bg-base-100 border border-base-300 px-3"
+            >
+                <i-lucide
+                    name="search"
+                    class="h-4 w-4 text-base-content/50"
+                ></i-lucide>
+            </div>
+            <input
+                type="text"
+                [placeholder]="'items.search' | transloco"
+                class="input input-sm join-item flex-1"
+                [value]="searchTerm()"
+                (input)="onSearch($any($event.target).value)"
+            />
+            <select
+                class="select select-sm join-item w-40"
+                (change)="onItemTypeFilter($any($event.target).value)"
+            >
+                <option value="">
+                    {{ 'items.filters.allTypes' | transloco }}
+                </option>
+                @for (type of availableItemTypes(); track type) {
+                    <option
+                        [value]="type"
+                        [selected]="selectedItemType() === type"
+                    >
+                        {{ 'items.filters.' + type | transloco }}
+                    </option>
+                }
+            </select>
+        </div>
+    </div>
+
+    <!-- Tools Group -->
+    <div class="flex items-end gap-2">
+        <!-- Page Size -->
+        <div class="flex flex-col gap-1">
+            <label class="label py-0 h-4">
+                <span
+                    class="text-xs uppercase text-base-content/70 tracking-wider"
+                    >{{ 'items.page_size' | transloco }}</span
+                >
+            </label>
+            <select
+                class="select select-sm"
+                [value]="pageSize()"
+                (change)="onPageSizeChange($any($event.target).value)"
+            >
+                @for (size of pageSizeOptions(); track size) {
+                    <option [value]="size">
+                        {{ 'items.page_size_' + size | transloco }}
+                    </option>
+                }
+            </select>
+        </div>
+
+        <!-- Column Toggle Dropdown -->
+        <div class="dropdown dropdown-end">
+            <div
+                tabindex="0"
+                role="button"
+                class="btn btn-outline btn-sm"
+                [title]="'items.column.selectColumns' | transloco"
+            >
+                <i-lucide name="settings-2" class="h-4 w-4"></i-lucide>
+            </div>
+            <ul
+                tabindex="0"
+                class="dropdown-content z-[30] menu p-2 shadow-lg bg-base-100 rounded-box w-52"
+            >
+                <li class="menu-title">
+                    <span
+                        class="text-xs uppercase text-base-content/70 tracking-wider"
+                        >{{ 'items.column.selectColumns' | transloco }}</span
+                    >
+                </li>
+                @for (col of columns(); track col.key) {
+                    <li>
+                        <label
+                            class="label cursor-pointer py-1 gap-2 justify-start"
+                        >
+                            <input
+                                type="checkbox"
+                                class="checkbox checkbox-xs checkbox-primary"
+                                [checked]="isColumnVisible(col.key)"
+                                [disabled]="isColumnDisabled(col.key)"
+                                (change)="onColumnToggle(col.key)"
+                            />
+                            <span class="text-xs">{{
+                                col.i18nKey | transloco
+                            }}</span>
+                        </label>
+                    </li>
+                }
+            </ul>
+        </div>
+
+        <!-- Scrolling Mode Toggle Button -->
+        <button
+            class="btn btn-outline btn-sm"
+            (click)="onToggleScrollingMode()"
+            [title]="'scrolling.toggleTooltip' | transloco"
+        >
+            <i-lucide
+                [name]="isTableOnlyMode() ? 'layout-list' : 'layout-grid'"
+                class="h-4 w-4"
+            ></i-lucide>
+        </button>
+
+        <!-- Refresh button -->
+        <button class="btn btn-primary btn-sm" (click)="onRefresh()">
+            @if (loading()) {
+                <span class="loading loading-spinner h-4 w-4"></span>
+            } @else {
+                <i-lucide name="refresh-cw" class="h-4 w-4"></i-lucide>
+            }
+            {{ 'items.refresh' | transloco }}
+        </button>
+    </div>
+</div>
+
+<!-- Advanced Search Panel -->
+<div
+    class="bg-base-200/50 border border-base-300 mb-4 rounded-box overflow-hidden"
+>
+    <!-- Header Trigger -->
+    <div
+        (click)="toggleAdvancedSearch()"
+        class="flex items-center justify-between p-4 cursor-pointer hover:bg-base-200/50 transition-colors"
+    >
+        <div class="text-sm font-medium flex items-center gap-2">
+            <i-lucide
+                name="layers"
+                class="h-4 w-4 text-base-content/50"
+            ></i-lucide>
+            {{ 'items.advancedSearch' | transloco }}
+        </div>
+        <i-lucide
+            name="chevron-down"
+            class="h-4 w-4 transition-transform duration-200"
+            [class.rotate-180]="showAdvancedSearch()"
+        ></i-lucide>
+    </div>
+
+    <!-- Animated Content Area -->
+    <div [@expandCollapse]="showAdvancedSearch() ? 'expanded' : 'collapsed'">
+        <div class="p-4 border-t border-base-300 overflow-visible">
+            <!-- Range Filters -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                <!-- Encumbrance Range -->
+                <div class="flex flex-col gap-1">
+                    <label class="label py-1">
+                        <span
+                            class="text-xs uppercase text-base-content/70 tracking-wider"
+                            >{{ 'items.columns.encumbrance' | transloco }}</span
+                        >
+                    </label>
+                    <div class="join w-full">
+                        <input
+                            type="number"
+                            class="input input-xs join-item w-full"
+                            placeholder="Min"
+                            [value]="filters().encumbrance?.min ?? ''"
+                            (input)="
+                                onRangeFilter(
+                                    'encumbrance',
+                                    'min',
+                                    $any($event.target).value
+                                )
+                            "
+                        />
+                        <input
+                            type="number"
+                            class="input input-xs join-item w-full"
+                            placeholder="Max"
+                            [value]="filters().encumbrance?.max ?? ''"
+                            (input)="
+                                onRangeFilter(
+                                    'encumbrance',
+                                    'max',
+                                    $any($event.target).value
+                                )
+                            "
+                        />
+                    </div>
+                </div>
+
+                <!-- Price Range -->
+                <div class="flex flex-col gap-1">
+                    <label class="label py-1">
+                        <span
+                            class="text-xs uppercase text-base-content/70 tracking-wider"
+                            >{{ 'items.columns.price' | transloco }}</span
+                        >
+                    </label>
+                    <div class="join w-full">
+                        <input
+                            type="number"
+                            class="input input-xs join-item w-full"
+                            placeholder="Min"
+                            [value]="filters().price?.min ?? ''"
+                            (input)="
+                                onRangeFilter(
+                                    'price',
+                                    'min',
+                                    $any($event.target).value
+                                )
+                            "
+                        />
+                        <input
+                            type="number"
+                            class="input input-xs join-item w-full"
+                            placeholder="Max"
+                            [value]="filters().price?.max ?? ''"
+                            (input)="
+                                onRangeFilter(
+                                    'price',
+                                    'max',
+                                    $any($event.target).value
+                                )
+                            "
+                        />
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-1">
+                    <label class="label py-1">
+                        <span
+                            class="text-xs uppercase text-base-content/70 tracking-wider"
+                            >{{ 'items.columns.timeToLive' | transloco }}</span
+                        >
+                    </label>
+                    <div class="join w-full">
+                        <input
+                            type="number"
+                            class="input input-xs join-item w-full"
+                            placeholder="Min"
+                            [value]="filters().timeToLive?.min ?? ''"
+                            (input)="
+                                onRangeFilter(
+                                    'timeToLive',
+                                    'min',
+                                    $any($event.target).value
+                                )
+                            "
+                        />
+                        <input
+                            type="number"
+                            class="input input-xs join-item w-full"
+                            placeholder="Max"
+                            [value]="filters().timeToLive?.max ?? ''"
+                            (input)="
+                                onRangeFilter(
+                                    'timeToLive',
+                                    'max',
+                                    $any($event.target).value
+                                )
+                            "
+                        />
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-1">
+                    <label class="label py-1">
+                        <span
+                            class="text-xs uppercase text-base-content/70 tracking-wider"
+                            >{{ 'items.columns.draggable' | transloco }}</span
+                        >
+                    </label>
+                    <select
+                        class="select select-xs"
+                        [value]="
+                            filters().draggable === true
+                                ? 'true'
+                                : filters().draggable === false
+                                  ? 'false'
+                                  : filters().draggable === 'missing'
+                                    ? 'missing'
+                                    : ''
+                        "
+                        (change)="
+                            onDraggableFilterChange($any($event.target).value)
+                        "
+                    >
+                        <option value="">
+                            {{ 'items.filters.allStates' | transloco }}
+                        </option>
+                        <option value="true">
+                            {{ 'common.yes' | transloco }}
+                        </option>
+                        <option value="false">
+                            {{ 'common.no' | transloco }}
+                        </option>
+                        <option value="missing">
+                            {{ 'items.filters.missing' | transloco }}
+                        </option>
+                    </select>
+                </div>
+            </div>
+
+            <div
+                class="flex flex-wrap items-center justify-between gap-4 border-t border-base-300 pt-4"
+            >
+                <!-- Exact Match Filters -->
+                <div class="flex flex-wrap gap-4">
+                    <label class="label cursor-pointer gap-2 py-0">
+                        <input
+                            type="checkbox"
+                            class="checkbox checkbox-xs checkbox-primary"
+                            [checked]="filters().canRespawnWith === true"
+                            (change)="
+                                onExactFilter(
+                                    'canRespawnWith',
+                                    $any($event.target).checked
+                                        ? true
+                                        : undefined
+                                )
+                            "
+                        />
+                        <span class="text-xs">{{
+                            'weapons.filters.canRespawnWith' | transloco
+                        }}</span>
+                    </label>
+
+                    <label class="label cursor-pointer gap-2 py-0">
+                        <input
+                            type="checkbox"
+                            class="checkbox checkbox-xs checkbox-primary"
+                            [checked]="filters().inStock === true"
+                            (change)="
+                                onExactFilter(
+                                    'inStock',
+                                    $any($event.target).checked
+                                        ? true
+                                        : undefined
+                                )
+                            "
+                        />
+                        <span class="text-xs">{{
+                            'weapons.details.inStock' | transloco
+                        }}</span>
+                    </label>
+                </div>
+
+                <!-- Clear Filters Button -->
+                <button
+                    class="btn btn-ghost btn-xs text-error"
+                    (click)="onClearFilters()"
+                >
+                    <i-lucide name="trash-2" class="h-3 w-3"></i-lucide>
+                    {{ 'items.clearFilters' | transloco }}
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
