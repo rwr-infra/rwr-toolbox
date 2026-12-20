@@ -1,0 +1,350 @@
+<!-- Drawer Overlay (click to close) -->
+@if (isOpen()) {
+    <div class="fixed inset-0 bg-black/30 z-50" (click)="close.emit()"></div>
+}
+
+<!-- Detail Side Panel -->
+@if (isOpen() && weapon()) {
+    <aside
+        @slideIn
+        class="fixed top-0 right-0 w-[75%] min-w-[400px] h-screen bg-base-100 shadow-2xl z-[100] flex flex-col"
+    >
+        <!-- Header -->
+        <div
+            class="flex justify-between items-center p-4 border-b border-base-300 bg-base-200/30"
+        >
+            <div class="flex items-center gap-3">
+                <i-lucide name="info" class="h-5 w-5 text-primary"></i-lucide>
+                <h3 class="font-bold text-lg tracking-tight">
+                    {{ weapon()!.name }}
+                </h3>
+            </div>
+            <button
+                class="btn btn-sm btn-circle btn-ghost"
+                (click)="close.emit()"
+            >
+                <i-lucide name="x" class="h-5 w-5"></i-lucide>
+            </button>
+        </div>
+
+        <!-- Content -->
+        <div class="flex-1 p-6 overflow-y-auto custom-scrollbar">
+            <!-- Template Error Warning -->
+            @if (weapon()!.templateError) {
+                <div class="alert alert-warning mb-6 py-2 px-3 text-sm">
+                    <i-lucide
+                        name="alert-triangle"
+                        class="h-5 w-5 shrink-0"
+                    ></i-lucide>
+                    <div>
+                        <h4 class="font-bold text-xs">
+                            {{ 'weapons.details.title' | transloco }} - Template
+                            Error
+                        </h4>
+                        <p class="text-xs">
+                            {{ weapon()!.templateError }}
+                        </p>
+                    </div>
+                </div>
+            }
+
+            <!-- First row: Image + Basic Info -->
+            <div class="flex gap-6 mb-8">
+                <div class="flex-shrink-0">
+                    <div
+                        class="w-32 h-32 bg-base-200 rounded-box border border-base-300 flex items-center justify-center p-4 relative"
+                        [class.skeleton]="iconLoading()"
+                    >
+                        @if (iconLoading()) {
+                            <i-lucide
+                                name="loader-2"
+                                class="absolute h-6 w-6 animate-spin text-base-content/50"
+                            ></i-lucide>
+                        }
+                        @if (iconUrl()) {
+                            <img
+                                [src]="iconUrl()"
+                                [alt]="weapon()!.name"
+                                class="max-w-full max-h-full object-contain"
+                                (error)="onWeaponImageError()"
+                            />
+                        } @else if (!iconLoading()) {
+                            <i-lucide
+                                [name]="
+                                    getIconForWeaponType(weapon()!.tag || '')
+                                "
+                                class="w-16 h-16 text-primary/40"
+                            ></i-lucide>
+                        }
+                    </div>
+                </div>
+
+                <div class="flex-1 min-w-0 grid grid-cols-1 gap-4">
+                    <div>
+                        <span
+                            class="text-xs uppercase font-semibold text-base-content/50 block mb-1 tracking-wider"
+                            >{{ 'weapons.columns.key' | transloco }}</span
+                        >
+                        <div
+                            class="font-mono text-sm bg-base-200 py-1 px-2 rounded border border-base-300 truncate"
+                        >
+                            {{ weapon()!.key || '-' }}
+                        </div>
+                    </div>
+                    <div class="flex gap-4">
+                        <div class="flex-1">
+                            <span
+                                class="text-xs uppercase font-semibold text-base-content/50 block mb-1 tracking-wider"
+                                >{{ 'weapons.columns.class' | transloco }}</span
+                            >
+                            <div class="text-sm font-medium">
+                                {{ weapon()!.tag || '-' }}
+                            </div>
+                        </div>
+                        <div class="flex-1">
+                            <span
+                                class="text-xs uppercase font-semibold text-base-content/50 block mb-1 tracking-wider"
+                                >{{
+                                    'weapons.details.package' | transloco
+                                }}</span
+                            >
+                            <div
+                                class="text-sm font-medium truncate"
+                                [title]="weapon()!.packageName"
+                            >
+                                {{ weapon()!.packageName }}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- File Path -->
+            <div
+                class="mb-8 p-3 bg-base-200 rounded-box border border-base-300"
+            >
+                <span
+                    class="text-xs uppercase font-semibold text-base-content/50 block mb-2 tracking-wider"
+                    >{{ 'weapons.columns.filePath' | transloco }}</span
+                >
+                <div class="flex items-center gap-3">
+                    <div
+                        class="text-xs font-mono break-all flex-1 text-base-content/70"
+                    >
+                        {{ weapon()!.filePath }}
+                    </div>
+                    <div class="flex gap-1">
+                        <button
+                            class="btn btn-ghost btn-xs btn-square"
+                            (click)="openInEditor.emit(weapon()!)"
+                        >
+                            <i-lucide
+                                name="square-pen"
+                                class="h-4 w-4"
+                            ></i-lucide>
+                        </button>
+                        <button
+                            class="btn btn-ghost btn-xs btn-square"
+                            (click)="copyPath.emit(weapon()!)"
+                        >
+                            <i-lucide name="copy" class="h-4 w-4"></i-lucide>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Specifications -->
+            <div class="mb-8">
+                <h4
+                    class="text-xs font-semibold uppercase text-base-content/50 mb-3 tracking-widest"
+                >
+                    {{ 'weapons.details.specifications' | transloco }}
+                </h4>
+                <div class="grid grid-cols-2 gap-x-8 gap-y-2">
+                    <div
+                        class="flex justify-between border-b border-base-300 py-2"
+                    >
+                        <span class="text-sm text-base-content/70">{{
+                            'weapons.columns.magazineSize' | transloco
+                        }}</span>
+                        <span class="font-mono font-bold">{{
+                            weapon()!.magazineSize
+                        }}</span>
+                    </div>
+                    <div
+                        class="flex justify-between border-b border-base-300 py-2"
+                    >
+                        <span class="text-sm text-base-content/70">{{
+                            'weapons.columns.killProbability' | transloco
+                        }}</span>
+                        <span class="font-mono font-bold">{{
+                            weapon()!.killProbability
+                        }}</span>
+                    </div>
+                    <div
+                        class="flex justify-between border-b border-base-300 py-2"
+                    >
+                        <span class="text-sm text-base-content/70">{{
+                            'weapons.columns.retriggerTime' | transloco
+                        }}</span>
+                        <span class="font-mono font-bold">{{
+                            weapon()!.retriggerTime
+                        }}</span>
+                    </div>
+                    @if (weapon()!.projectileSpeed) {
+                        <div
+                            class="flex justify-between border-b border-base-300 py-2"
+                        >
+                            <span class="text-sm text-base-content/70">{{
+                                'weapons.details.projectileSpeed' | transloco
+                            }}</span>
+                            <span class="font-mono font-bold">{{
+                                weapon()!.projectileSpeed
+                            }}</span>
+                        </div>
+                    }
+                    @if (weapon()!.encumbrance) {
+                        <div
+                            class="flex justify-between border-b border-base-300 py-2"
+                        >
+                            <span class="text-sm text-base-content/70">{{
+                                'weapons.filters.encumbrance' | transloco
+                            }}</span>
+                            <span class="font-mono font-bold">{{
+                                weapon()!.encumbrance
+                            }}</span>
+                        </div>
+                    }
+                    @if (weapon()!.price) {
+                        <div
+                            class="flex justify-between border-b border-base-300 py-2"
+                        >
+                            <span class="text-sm text-base-content/70">{{
+                                'weapons.filters.price' | transloco
+                            }}</span>
+                            <span class="font-mono font-bold text-success">{{
+                                weapon()!.price
+                            }}</span>
+                        </div>
+                    }
+                </div>
+
+                <div class="grid grid-cols-3 gap-4 mt-4">
+                    <div
+                        class="bg-base-200 p-3 rounded-box border border-base-300 flex flex-col items-center"
+                    >
+                        <span
+                            class="text-xs uppercase text-base-content/70 mb-1 tracking-wider"
+                            >{{
+                                'weapons.details.suppressed' | transloco
+                            }}</span
+                        >
+                        @if (weapon()!.suppressed) {
+                            <i-lucide
+                                name="check-circle"
+                                class="h-5 w-5 text-success"
+                            ></i-lucide>
+                        } @else {
+                            <i-lucide
+                                name="x-circle"
+                                class="h-5 w-5 text-base-content/30"
+                            ></i-lucide>
+                        }
+                    </div>
+                    <div
+                        class="bg-base-200 p-3 rounded-box border border-base-300 flex flex-col items-center"
+                    >
+                        <span
+                            class="text-xs uppercase text-base-content/70 mb-1 tracking-wider"
+                            >{{
+                                'weapons.details.canRespawnWith' | transloco
+                            }}</span
+                        >
+                        @if (weapon()!.canRespawnWith) {
+                            <i-lucide
+                                name="check-circle"
+                                class="h-5 w-5 text-success"
+                            ></i-lucide>
+                        } @else {
+                            <i-lucide
+                                name="x-circle"
+                                class="h-5 w-5 text-base-content/30"
+                            ></i-lucide>
+                        }
+                    </div>
+                    <div
+                        class="bg-base-200 p-3 rounded-box border border-base-300 flex flex-col items-center"
+                    >
+                        <span
+                            class="text-xs uppercase text-base-content/70 mb-1 tracking-wider"
+                            >{{ 'weapons.details.inStock' | transloco }}</span
+                        >
+                        @if (weapon()!.inStock) {
+                            <i-lucide
+                                name="check-circle"
+                                class="h-5 w-5 text-success"
+                            ></i-lucide>
+                        } @else {
+                            <i-lucide
+                                name="x-circle"
+                                class="h-5 w-5 text-base-content/30"
+                            ></i-lucide>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stance Accuracies -->
+            @if (weapon()!.stanceAccuracies.length > 0) {
+                <div class="mb-8">
+                    <h4
+                        class="text-xs font-semibold uppercase text-base-content/50 mb-3 tracking-widest"
+                    >
+                        {{ 'weapons.details.stanceAccuracies' | transloco }}
+                    </h4>
+                    <div class="grid grid-cols-2 gap-4">
+                        @for (
+                            stance of weapon()!.stanceAccuracies;
+                            track stance.stance
+                        ) {
+                            <div
+                                class="flex justify-between items-center p-3 bg-base-200/50 rounded-box border border-base-300"
+                            >
+                                <span class="text-sm font-medium">{{
+                                    'weapons.details.stances.' + stance.stance
+                                        | transloco
+                                }}</span>
+                                <span
+                                    class="font-mono font-bold text-primary"
+                                    >{{ stance.accuracy }}</span
+                                >
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <!-- Chain Variants -->
+            @if (weapon()!.chainVariants.length > 0) {
+                <div class="mb-8">
+                    <h4
+                        class="text-xs font-semibold uppercase text-base-content/50 mb-3 tracking-widest"
+                    >
+                        {{ 'weapons.details.chainVariants' | transloco }}
+                    </h4>
+                    <div class="flex flex-wrap gap-2">
+                        @for (
+                            variant of weapon()!.chainVariants;
+                            track variant
+                        ) {
+                            <span
+                                class="badge badge-outline border-base-300 px-3 py-3 text-xs"
+                                >{{ variant }}</span
+                            >
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </aside>
+}

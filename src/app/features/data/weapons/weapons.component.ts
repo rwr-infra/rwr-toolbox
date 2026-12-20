@@ -8,7 +8,6 @@ import {
     ViewChild,
     DestroyRef,
 } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import {
     CdkVirtualScrollViewport,
     ScrollingModule,
@@ -18,11 +17,16 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { invoke } from '@tauri-apps/api/core';
 import { LucideAngularModule } from 'lucide-angular';
 import { WeaponService } from './services/weapon.service';
+import { WeaponIconCacheService } from './services/weapon-icon-cache.service';
 import { DirectoryService } from '../../settings/services/directory.service';
-import { Weapon, AdvancedFilters } from '../../../shared/models/weapons.models';
-import { yieldToMain } from '../../../core/utils/performance.utils';
-import { WEAPON_COLUMNS } from './weapon-columns';
-import { ScrollingModeService } from '../../shared/services/scrolling-mode.service';
+import { Weapon } from '../../../shared/models/weapons.models';
+import {
+    WEAPON_COLUMNS,
+    getColumnWidthPx,
+    getNextSortState,
+    getTableWidthPx,
+    getVisibleColumnsForDisplay,
+} from './weapon-columns';
 import { GameTranslationService } from '../../../shared/services/game-translation.service';
 import type { PaginationState } from '../../../shared/models/common.models';
 import {
@@ -30,13 +34,8 @@ import {
     PaginationComponent,
 } from '../../../shared/components';
 import { HighlightPipe } from '../../../shared/pipes/highlight.pipe';
-import {
-    animate,
-    state,
-    style,
-    transition,
-    trigger,
-} from '@angular/animations';
+import { WeaponFilterBarComponent } from './weapon-filter-bar.component';
+import { WeaponDetailPanelComponent } from './weapon-detail-panel.component';
 
 /**
  * Weapons table component with search, filters, and column visibility
@@ -49,59 +48,21 @@ import {
         TranslocoPipe,
         LucideAngularModule,
         ScrollingModule,
-        FormsModule,
         EmptyStateComponent,
         PaginationComponent,
         HighlightPipe,
+        WeaponFilterBarComponent,
+        WeaponDetailPanelComponent,
     ],
     templateUrl: './weapons.component.html',
     styleUrl: './weapons.component.scss',
-    animations: [
-        trigger('expandCollapse', [
-            state(
-                'collapsed',
-                style({
-                    height: '0',
-                    opacity: 0,
-                    overflow: 'hidden',
-                    visibility: 'hidden',
-                }),
-            ),
-            state(
-                'expanded',
-                style({
-                    height: '*',
-                    opacity: 1,
-                    overflow: 'hidden',
-                    visibility: 'visible',
-                }),
-            ),
-            transition('collapsed <=> expanded', [
-                animate('250ms cubic-bezier(0.4, 0, 0.2, 1)'),
-            ]),
-        ]),
-        trigger('slideIn', [
-            transition(':enter', [
-                style({ transform: 'translateX(100%)' }),
-                animate(
-                    '300ms ease-out',
-                    style({ transform: 'translateX(0)' }),
-                ),
-            ]),
-            transition(':leave', [
-                animate(
-                    '250ms ease-in',
-                    style({ transform: 'translateX(100%)' }),
-                ),
-            ]),
-        ]),
-    ],
+    providers: [WeaponIconCacheService],
 })
 export class WeaponsComponent implements AfterViewInit {
     private weaponService = inject(WeaponService);
     private directoryService = inject(DirectoryService);
     private transloco = inject(TranslocoService);
-    private scrollingModeService = inject(ScrollingModeService);
+    private weaponIcons = inject(WeaponIconCacheService);
     private translationService = inject(GameTranslationService);
     private destroyRef = inject(DestroyRef);
 
@@ -121,7 +82,6 @@ export class WeaponsComponent implements AfterViewInit {
     );
 
     readonly rowHeight = 44;
-    private iconLoadToken = 0;
 
     trackByWeaponId = (_: number, weapon: Weapon) => weapon.id;
 
@@ -134,15 +94,10 @@ export class WeaponsComponent implements AfterViewInit {
 
     // UI state signals
     searchTerm = signal<string>('');
-    readonly selectedTag = signal<string | undefined>(undefined);
-    readonly showAdvancedSearch = signal<boolean>(false);
-    readonly advancedFilters = signal<AdvancedFilters>({});
     readonly selectedWeapon = signal<Weapon | null>(null);
-    readonly showWeaponDetails = signal<boolean>(false);
 
     // NEW: Detail view side panel state
     readonly isDetailPanelOpen = signal<boolean>(false);
-    readonly detailPanelPosition = signal<'side' | 'overlay'>('side');
 
     // T056: Pagination state signal (100 items per page)
     readonly pagination = signal<
@@ -155,85 +110,25 @@ export class WeaponsComponent implements AfterViewInit {
     // Table columns
     readonly columns = WEAPON_COLUMNS;
 
-    // Keep header/body column widths consistent when we render two separate tables.
-    private readonly columnWidthPxByKey: Record<string, number> = {
-        image: 56,
-        key: 220,
-        name: 240,
-        tag: 160,
-        class: 120,
-        magazineSize: 130,
-        killProbability: 130,
-        retriggerTime: 130,
-        filePath: 360,
-    };
+    readonly visibleColumnsForDisplay = computed(() =>
+        getVisibleColumnsForDisplay(this.columns, this.visibleColumns()),
+    );
 
-    readonly visibleColumnsForDisplay = computed(() => {
-        const visibilityMap = new Map(
-            this.visibleColumns().map((c) => [c.columnId, c.visible]),
-        );
-        return this.columns.filter(
-            (col) => visibilityMap.get(col.key) !== false,
-        );
-    });
-
-    readonly tableWidthPx = computed(() => {
-        // Make header/body tables the exact same width to avoid subtle drift.
-        return this.visibleColumnsForDisplay().reduce((sum, col) => {
-            const widthPx = this.getColumnWidthPx(col.key) ?? 160;
-            return sum + widthPx;
-        }, 0);
-    });
+    readonly tableWidthPx = computed(() =>
+        getTableWidthPx(this.visibleColumnsForDisplay()),
+    );
 
     readonly renderedTableWidthPx = computed(() =>
         Math.max(this.tableWidthPx(), this.viewportWidthPx()),
     );
 
-    getColumnWidthPx(columnKey: string): number | null {
-        return this.columnWidthPxByKey[columnKey] ?? null;
-    }
+    readonly getColumnWidthPx = getColumnWidthPx;
 
     // Page size options
     readonly pageSizeOptions = [25, 50, 100, 200];
 
-    // Feature 007: Icon mapping for weapon types
-    readonly WEAPON_ICONS: Record<string, string> = {
-        // Assault rifles
-        assault_rifle: 'crosshair',
-        rifle_assault: 'crosshair',
-        m4: 'crosshair',
-        ak47: 'crosshair',
-
-        // SMGs
-        smg: 'crosshair',
-        submachine_gun: 'crosshair',
-        mp5: 'crosshair',
-
-        // Pistols
-        pistol: 'crosshair',
-        sidearm: 'crosshair',
-
-        // Sniper rifles
-        sniper: 'crosshair',
-        sniper_rifle: 'crosshair',
-
-        // LMGs
-        lmg: 'zap',
-        machine_gun: 'zap',
-
-        // Shotguns
-        shotgun: 'crosshair',
-
-        // Heavy weapons
-        rpg: 'zap',
-        rocket_launcher: 'zap',
-    };
-
-    // T004: Image URL cache: weapon.key -> image URL
-    readonly weaponIconUrls = signal<Map<string, string>>(new Map());
-
     // T013: Track loading state for icons: weapon.key -> boolean
-    readonly loadingIcons = signal<Set<string>>(new Set());
+    readonly loadingIcons = this.weaponIcons.loadingIcons;
 
     // Bug fix: Track if we've already attempted loading to avoid duplicate load attempts
     private hasAttemptedLoad = signal<boolean>(false);
@@ -241,17 +136,6 @@ export class WeaponsComponent implements AfterViewInit {
     // Computed signals
     readonly weaponCount = computed(() => this.weapons().length);
     readonly hasError = computed(() => this.error() !== null);
-    readonly availableTags = computed(() => {
-        const tags = new Set<string>();
-        this.weaponService.weaponsSig().forEach((w) => {
-            if (w.tag) tags.add(w.tag);
-        });
-        return Array.from(tags).sort();
-    });
-
-    readonly isTableOnlyMode = computed(() =>
-        this.scrollingModeService.isTableOnlyMode(),
-    );
 
     // T057: Pagination computed signals
     readonly totalItems = computed(() => this.weapons().length);
@@ -309,9 +193,6 @@ export class WeaponsComponent implements AfterViewInit {
             }
         }
 
-        // NOTE: Icon loading is driven by the virtual-scroll viewport so we only
-        // request icons for visible rows (plus a small buffer).
-
         // Bug fix: Auto-load weapons when valid directories become available after initialization
         effect(() => {
             // Ensure DirectoryService initialization is kicked off (it is idempotent).
@@ -356,7 +237,11 @@ export class WeaponsComponent implements AfterViewInit {
         viewport.renderedRangeStream
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe((range) => {
-                void this.loadVisibleWeaponIcons(range.start, range.end);
+                void this.weaponIcons.loadVisible(
+                    this.paginatedWeapons(),
+                    range.start,
+                    range.end,
+                );
             });
 
         if (typeof ResizeObserver !== 'undefined') {
@@ -407,34 +292,8 @@ export class WeaponsComponent implements AfterViewInit {
         });
     }
 
-    private async loadVisibleWeaponIcons(
-        startIndex: number,
-        endIndex: number,
-    ): Promise<void> {
-        const token = ++this.iconLoadToken;
-        const weapons = this.paginatedWeapons();
-        const end = Math.min(endIndex, weapons.length);
-
-        for (let i = startIndex; i < end; i++) {
-            if (token !== this.iconLoadToken) return;
-
-            const weapon = weapons[i];
-            if (!weapon) continue;
-            await this.loadWeaponIcon(weapon);
-
-            if (i > startIndex && (i - startIndex) % 6 === 0) {
-                await yieldToMain();
-            }
-        }
-    }
-
     private scrollViewportToTop(): void {
         this.weaponsViewport?.scrollToIndex(0);
-    }
-
-    toggleScrollingMode(): void {
-        const newMode = this.isTableOnlyMode() ? 'full-page' : 'table-only';
-        this.scrollingModeService.setMode(newMode);
     }
 
     /** Load weapons from game directory */
@@ -483,125 +342,24 @@ export class WeaponsComponent implements AfterViewInit {
         this.scheduleViewportRefresh();
     }
 
-    /** Handle tag filter change */
-    onTagFilter(tag: string): void {
-        this.selectedTag.set(tag || undefined);
+    /** Handle tag filter change from the filter bar */
+    onTagFilterChange(): void {
         // T067: Reset pagination to page 1 on filter change
         this.pagination.update((p) => ({ ...p, currentPage: 1 }));
-        this.updateAdvancedFilters();
-    }
-
-    /** Update advanced filters with current tag selection */
-    private updateAdvancedFilters(): void {
-        const filters: AdvancedFilters = {
-            ...this.advancedFilters(),
-            tag: this.selectedTag(),
-        };
-        this.advancedFilters.set(filters); // Also update local signal
-        this.weaponService.setAdvancedFilters(filters);
-        // T067: Reset pagination to page 1 on filter change
-        this.pagination.update((p) => ({ ...p, currentPage: 1 }));
-    }
-
-    /** Toggle advanced search panel */
-    toggleAdvancedSearch(): void {
-        this.showAdvancedSearch.update((v) => !v);
-    }
-
-    /** Handle advanced filters change */
-    onAdvancedFiltersChange(filters: AdvancedFilters): void {
-        this.advancedFilters.set(filters);
-        this.weaponService.setAdvancedFilters(filters);
-        // T067: Reset pagination to page 1 on filter change
-        this.pagination.update((p) => ({ ...p, currentPage: 1 }));
-    }
-
-    /** Handle range filter input change */
-    onRangeFilter(
-        field: keyof AdvancedFilters,
-        type: 'min' | 'max',
-        value: string,
-    ): void {
-        const numValue = value ? parseFloat(value) : undefined;
-        const current = this.advancedFilters();
-        const range = current[field] as
-            | { min?: number; max?: number }
-            | undefined;
-
-        if (!range) {
-            // Initialize range if it doesn't exist
-            this.advancedFilters.update((filters) => ({
-                ...filters,
-                [field]: type === 'min' ? { min: numValue } : { max: numValue },
-            }));
-        } else {
-            // Update existing range
-            this.advancedFilters.update((filters) => ({
-                ...filters,
-                [field]: {
-                    ...range,
-                    [type]: numValue,
-                },
-            }));
-        }
-
-        this.weaponService.setAdvancedFilters(this.advancedFilters());
-    }
-
-    /** Handle exact filter checkbox change */
-    onExactFilter(
-        field: 'suppressed' | 'canRespawnWith',
-        value: boolean | undefined,
-    ): void {
-        this.advancedFilters.update((filters) => ({
-            ...filters,
-            [field]: value,
-        }));
-        this.weaponService.setAdvancedFilters(this.advancedFilters());
     }
 
     /** Clear all filters */
     onClearFilters(): void {
         this.searchTerm.set('');
-        this.selectedTag.set(undefined);
-        this.advancedFilters.set({});
-        this.weaponService.clearFilters();
         this.scrollViewportToTop();
         this.scheduleViewportRefresh();
     }
 
-    /** Toggle column visibility */
-    onColumnToggle(columnId: string): void {
-        const current = this.visibleColumns();
-        const updated = current.map((col) =>
-            col.columnId === columnId ? { ...col, visible: !col.visible } : col,
-        );
-        this.weaponService.setColumnVisibility(updated);
-    }
-
     /** Handle column header click - cycle through sort states */
     onColumnClick(columnKey: string): void {
-        const current = this.sortState();
-        let newDirection: 'asc' | 'desc' | null;
-
-        if (current.columnKey === columnKey) {
-            // Same column: cycle asc -> desc -> unsorted
-            if (current.direction === 'asc') {
-                newDirection = 'desc';
-            } else if (current.direction === 'desc') {
-                newDirection = null;
-            } else {
-                newDirection = 'asc';
-            }
-        } else {
-            // New column: start with asc
-            newDirection = 'asc';
-        }
-
-        this.weaponService.setSortState({
-            columnKey: newDirection ? columnKey : null,
-            direction: newDirection,
-        });
+        this.weaponService.setSortState(
+            getNextSortState(this.sortState(), columnKey),
+        );
         // T068: Reset pagination to page 1 on sort change
         this.pagination.update((p) => ({ ...p, currentPage: 1 }));
     }
@@ -612,27 +370,14 @@ export class WeaponsComponent implements AfterViewInit {
         return current.columnKey === columnKey ? current.direction : null;
     }
 
-    /** Refresh weapons from game directory */
-    async onRefresh(): Promise<void> {
-        const roots = this.directoryService.getCombinedScanRoots();
-
-        if (roots.length === 0) {
-            const errorMsg = this.transloco.translate(
-                'weapons.errors.noGamePath',
-            );
-            this.weaponService['error'].set(errorMsg);
-            return;
-        }
-
-        await this.weaponService.batchScanWeapons(roots);
+    /** Scroll to top after a refresh from the filter bar */
+    onRefreshComplete(): void {
         this.scrollViewportToTop();
         this.scheduleViewportRefresh();
     }
 
     /** Handle page size dropdown change */
-    onPageSizeChange(event: Event): void {
-        const value = (event.target as HTMLSelectElement).value;
-        const newSize = parseInt(value, 10);
+    onPageSizeChange(newSize: number): void {
         this.pagination.update((p) => ({
             ...p,
             pageSize: newSize,
@@ -641,23 +386,6 @@ export class WeaponsComponent implements AfterViewInit {
         localStorage.setItem('weapons-page-size', String(newSize));
         this.scrollViewportToTop();
         this.weaponsViewport?.checkViewportSize();
-    }
-
-    /** Handle weapon row click - show details */
-    onRowClick(weapon: Weapon): void {
-        this.selectedWeapon.set(weapon);
-        this.showWeaponDetails.set(true);
-    }
-
-    /** Close weapon details modal */
-    closeWeaponDetails(): void {
-        this.showWeaponDetails.set(false);
-        // Don't immediately clear selectedWeapon to allow animation
-        setTimeout(() => {
-            if (!this.showWeaponDetails()) {
-                this.selectedWeapon.set(null);
-            }
-        }, 300);
     }
 
     /** NEW: Select weapon and show side panel */
@@ -699,18 +427,6 @@ export class WeaponsComponent implements AfterViewInit {
         }
     }
 
-    /** Feature 007: Get icon name for weapon type (for detail panel display) */
-    getIconForWeaponType(weaponType: string): string {
-        const icon = this.WEAPON_ICONS[weaponType];
-        if (!icon) {
-            console.warn(
-                `[WeaponsComponent] No icon mapping for weapon type: "${weaponType}". Using fallback "box" icon.`,
-            );
-            return 'box';
-        }
-        return icon;
-    }
-
     /** Open weapon file in default editor */
     async onOpenInEditor(weapon: Weapon): Promise<void> {
         try {
@@ -733,7 +449,6 @@ export class WeaponsComponent implements AfterViewInit {
     async onCopyPath(weapon: Weapon): Promise<void> {
         try {
             await navigator.clipboard.writeText(weapon.sourceFile);
-            // Show success feedback (optional - could add a toast notification)
         } catch (error) {
             console.error('Failed to copy path:', error);
             const errorMsg = this.transloco.translate(
@@ -746,74 +461,14 @@ export class WeaponsComponent implements AfterViewInit {
         }
     }
 
-    /** T004: Load weapon icon URL and cache the result */
-    async loadWeaponIcon(weapon: Weapon): Promise<void> {
-        const weaponKey = weapon.key || '';
-        if (
-            !weapon.hudIcon ||
-            this.weaponIconUrls().has(weaponKey) ||
-            this.loadingIcons().has(weaponKey)
-        ) {
-            return;
-        }
-
-        this.loadingIcons.update((set) => {
-            const next = new Set(set);
-            next.add(weaponKey);
-            return next;
-        });
-
-        try {
-            const url = await this.weaponService.getIconUrl(weapon);
-            if (url) {
-                this.weaponIconUrls.update((map) => {
-                    const newMap = new Map(map);
-                    newMap.set(weaponKey, url);
-                    return newMap;
-                });
-            }
-        } catch {
-            // Icon loading failed - silently skip
-        } finally {
-            this.loadingIcons.update((set) => {
-                const next = new Set(set);
-                next.delete(weaponKey);
-                return next;
-            });
-        }
-    }
-
     /** T004: Get cached icon URL for a weapon */
     getWeaponIconUrl(weapon: Weapon): string {
-        const weaponKey = weapon.key || '';
-        return this.weaponIconUrls().get(weaponKey) || '';
+        return this.weaponIcons.getIconUrl(weapon);
     }
 
     /** T004: Handle image load error */
     onWeaponImageError(): void {
         // Image loading failed - silently ignore
-    }
-
-    /** Get visible columns for display */
-    getVisibleColumns() {
-        return this.visibleColumnsForDisplay();
-    }
-
-    /** Check if a column is visible */
-    isColumnVisible(columnKey: string): boolean {
-        const col = this.visibleColumns().find((c) => c.columnId === columnKey);
-        return col ? col.visible : true;
-    }
-
-    /** Check if column toggle should be disabled (last column protection) */
-    isColumnDisabled(columnKey: string): boolean {
-        const col = this.columns.find((c) => c.key === columnKey);
-        if (col?.alwaysVisible) return true;
-        const visibleCount = this.visibleColumns().filter(
-            (c) => c.visible,
-        ).length;
-        const isCurrentlyVisible = this.isColumnVisible(columnKey);
-        return visibleCount <= 1 && isCurrentlyVisible;
     }
 
     /** T063: Handle page changes */
@@ -828,16 +483,8 @@ export class WeaponsComponent implements AfterViewInit {
         const { currentPage, pageSize } = this.pagination();
         const totalItems = this.totalItems();
         const start = (currentPage - 1) * pageSize + 1;
-        const end = this.min(currentPage * pageSize, totalItems);
+        const end = Math.min(currentPage * pageSize, totalItems);
         return { start, end };
-    }
-
-    private min(a: number, b: number): number {
-        return a < b ? a : b;
-    }
-
-    private max(a: number, b: number): number {
-        return a > b ? a : b;
     }
 
     /**

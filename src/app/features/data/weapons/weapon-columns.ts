@@ -1,4 +1,9 @@
-import { WeaponColumn, Weapon } from '../../../shared/models/weapons.models';
+import {
+    ColumnVisibility,
+    Weapon,
+    WeaponColumn,
+} from '../../../shared/models/weapons.models';
+import { SortDirection, SortState } from '../../../shared/models/sort.models';
 
 /**
  * Weapon table column definitions
@@ -100,4 +105,69 @@ export function getVisibleColumns(
     visibilityMap: Map<string, boolean>,
 ): WeaponColumn[] {
     return WEAPON_COLUMNS.filter((col) => visibilityMap.get(col.key) !== false);
+}
+
+/**
+ * Keep header/body column widths consistent when we render two separate tables.
+ */
+export const WEAPON_COLUMN_WIDTHS: Record<string, number> = {
+    image: 56,
+    key: 220,
+    name: 240,
+    tag: 160,
+    class: 120,
+    magazineSize: 130,
+    killProbability: 130,
+    retriggerTime: 130,
+    filePath: 360,
+};
+
+export function getColumnWidthPx(columnKey: string): number | null {
+    return WEAPON_COLUMN_WIDTHS[columnKey] ?? null;
+}
+
+/** Columns displayed according to the persisted visibility map. */
+export function getVisibleColumnsForDisplay(
+    columns: WeaponColumn[],
+    visibleColumns: ColumnVisibility[],
+): WeaponColumn[] {
+    const visibilityMap = new Map(
+        visibleColumns.map((c) => [c.columnId, c.visible]),
+    );
+    return columns.filter((col) => visibilityMap.get(col.key) !== false);
+}
+
+/** Exact width shared by the header and body tables. */
+export function getTableWidthPx(columns: WeaponColumn[]): number {
+    return columns.reduce((sum, col) => {
+        const widthPx = getColumnWidthPx(col.key) ?? 160;
+        return sum + widthPx;
+    }, 0);
+}
+
+/** Cycle a column through asc -> desc -> unsorted. */
+export function getNextSortState(
+    current: SortState,
+    columnKey: string,
+): SortState {
+    let newDirection: SortDirection;
+
+    if (current.columnKey === columnKey) {
+        // Same column: cycle asc -> desc -> unsorted
+        if (current.direction === 'asc') {
+            newDirection = 'desc';
+        } else if (current.direction === 'desc') {
+            newDirection = null;
+        } else {
+            newDirection = 'asc';
+        }
+    } else {
+        // New column: start with asc
+        newDirection = 'asc';
+    }
+
+    return {
+        columnKey: newDirection ? columnKey : null,
+        direction: newDirection,
+    };
 }
