@@ -271,19 +271,36 @@ fn parse_windows_apps_use_light_theme(output: &str) -> Option<bool> {
     None
 }
 
+/// Default timeout for `proxy_fetch` when the caller passes none.
+const DEFAULT_PROXY_TIMEOUT_MS: u64 = 30_000;
+/// Smallest timeout accepted by `proxy_fetch`, in milliseconds.
+const MIN_PROXY_TIMEOUT_MS: u64 = 1;
+/// Largest timeout accepted by `proxy_fetch`, in milliseconds.
+const MAX_PROXY_TIMEOUT_MS: u64 = 120_000;
+
+/// Resolve the effective `proxy_fetch` timeout, defaulting to 30 s and
+/// clamping explicit values to `[1ms, 120s]`.
+fn proxy_timeout_ms(timeout_ms: Option<u64>) -> u64 {
+    timeout_ms
+        .unwrap_or(DEFAULT_PROXY_TIMEOUT_MS)
+        .clamp(MIN_PROXY_TIMEOUT_MS, MAX_PROXY_TIMEOUT_MS)
+}
+
+/// Parse a `proxy_fetch` URL and reject schemes other than `http`/`https`.
+fn validate_proxy_url(url: &str) -> Result<Url, String> {
+    let parsed = Url::parse(url).map_err(|e| format!("Invalid URL: {}", e))?;
+    match parsed.scheme() {
+        "http" | "https" => Ok(parsed),
+        scheme => Err(format!("Unsupported URL scheme: {}", scheme)),
+    }
+}
+
 /// Simple text fetch proxy to bypass WebView CORS.
 #[tauri::command]
 async fn proxy_fetch(url: &str, timeout_ms: Option<u64>) -> Result<String, String> {
-    let parsed = Url::parse(url).map_err(|e| format!("Invalid URL: {}", e))?;
-
-    let builder = Client::builder();
-    let builder = if let Some(ms) = timeout_ms {
-        builder.timeout(Duration::from_millis(ms))
-    } else {
-        builder
-    };
-
-    let client = builder
+    let parsed = validate_proxy_url(url)?;
+    let client = Client::builder()
+        .timeout(Duration::from_millis(proxy_timeout_ms(timeout_ms)))
         .build()
         .map_err(|e| format!("Client build error: {}", e))?;
 
@@ -291,13 +308,13 @@ async fn proxy_fetch(url: &str, timeout_ms: Option<u64>) -> Result<String, Strin
         .get(parsed)
         .send()
         .await
-        .map_err(|e| format!("Request error: {}", e))?;
+        .map_err(|e| format!("Request error: {}", e.without_url()))?;
 
     let status = res.status();
     let text = res
         .text()
         .await
-        .map_err(|e| format!("Read body error: {}", e))?;
+        .map_err(|e| format!("Read body error: {}", e.without_url()))?;
 
     if status.is_success() {
         Ok(text)
@@ -425,7 +442,10 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_windows_apps_use_light_theme, windows_theme_from_use_light};
+    use super::{
+        parse_windows_apps_use_light_theme, proxy_timeout_ms, validate_proxy_url,
+        windows_theme_from_use_light,
+    };
 
     #[test]
     fn windows_theme_from_use_light_maps_values_and_rejects_none() {
@@ -462,5 +482,33 @@ mod tests {
             parse_windows_apps_use_light_theme("    AppsUseLightTheme    REG_DWORD    0x2"),
             None
         );
+    }
+
+    #[test]
+    fn proxy_timeout_ms_defaults_and_clamps() {
+        assert_eq!(proxy_timeout_ms(None), 30_000);
+        assert_eq!(proxy_timeout_ms(Some(0)), 1);
+        assert_eq!(proxy_timeout_ms(Some(1)), 1);
+        assert_eq!(proxy_timeout_ms(Some(15_000)), 15_000);
+        assert_eq!(proxy_timeout_ms(Some(120_000)), 120_000);
+        assert_eq!(proxy_timeout_ms(Some(999_999)), 120_000);
+    }
+
+    #[test]
+    fn validate_proxy_url_rejects_unsupported_schemes() {
+        for (url, scheme) in [
+            ("file:///C:/secret.txt", "file"),
+            ("javascript:alert(1)", "javascript"),
+            ("ftp://example.com/file.txt", "ftp"),
+        ] {
+            let error = validate_proxy_url(url).expect_err("scheme must be rejected");
+            assert_eq!(error, format!("Unsupported URL scheme: {}", scheme));
+        }
+    }
+
+    #[test]
+    fn validate_proxy_url_accepts_http_and_https() {
+        assert!(validate_proxy_url("http://127.0.0.1:8080/data").is_ok());
+        assert!(validate_proxy_url("https://example.com/data").is_ok());
     }
 }

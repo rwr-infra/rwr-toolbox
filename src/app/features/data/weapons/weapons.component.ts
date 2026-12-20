@@ -418,7 +418,9 @@ export class WeaponsComponent implements AfterViewInit {
         for (let i = startIndex; i < end; i++) {
             if (token !== this.iconLoadToken) return;
 
-            await this.loadWeaponIcon(weapons[i]);
+            const weapon = weapons[i];
+            if (!weapon) continue;
+            await this.loadWeaponIcon(weapon);
 
             if (i > startIndex && (i - startIndex) % 6 === 0) {
                 await yieldToMain();
@@ -677,8 +679,9 @@ export class WeaponsComponent implements AfterViewInit {
 
         const weapons = this.paginatedWeapons();
         const index = weapons.findIndex((w) => w.key === current.key);
-        if (index < weapons.length - 1) {
-            this.selectWeapon(weapons[index + 1]);
+        const next = weapons[index + 1];
+        if (next) {
+            this.selectWeapon(next);
         }
     }
 
@@ -689,8 +692,10 @@ export class WeaponsComponent implements AfterViewInit {
 
         const weapons = this.paginatedWeapons();
         const index = weapons.findIndex((w) => w.key === current.key);
-        if (index > 0) {
-            this.selectWeapon(weapons[index - 1]);
+        if (index <= 0) return;
+        const previous = weapons[index - 1];
+        if (previous) {
+            this.selectWeapon(previous);
         }
     }
 

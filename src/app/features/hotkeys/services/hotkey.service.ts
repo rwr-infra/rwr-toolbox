@@ -229,9 +229,14 @@ export class HotkeyService {
             return throwError(() => 'Profile not found');
         }
 
+        const existing = current.profiles[profileIndex];
+        if (!existing) {
+            return throwError(() => 'Profile not found');
+        }
+
         const updatedProfiles = [...current.profiles];
         updatedProfiles[profileIndex] = {
-            ...updatedProfiles[profileIndex],
+            ...existing,
             ...updates,
             updatedAt: Date.now(),
         };
@@ -429,6 +434,7 @@ export class HotkeyService {
             (profile) => profile.title === title,
         );
 
+        const activeProfileId = existing ? existing.id : this.generateId();
         const profiles = existing
             ? current.profiles.map((profile) =>
                   profile.id === existing.id
@@ -442,17 +448,13 @@ export class HotkeyService {
             : [
                   ...current.profiles,
                   {
-                      id: this.generateId(),
+                      id: activeProfileId,
                       title,
                       config,
                       createdAt: now,
                       updatedAt: now,
                   },
               ];
-
-        const activeProfileId = existing
-            ? existing.id
-            : profiles[profiles.length - 1].id;
 
         return this.saveProfiles({
             profiles,

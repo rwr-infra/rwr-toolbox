@@ -73,8 +73,12 @@ export class AboutComponent implements OnInit {
         for (const line of markdown.split('\n')) {
             const match = line.match(versionRegex);
             if (match) {
-                current = { version: match[1], date: match[2], body: [] };
-                sections.push(current);
+                const version = match[1];
+                const date = match[2];
+                if (version !== undefined && date !== undefined) {
+                    current = { version, date, body: [] };
+                    sections.push(current);
+                }
             } else if (current) {
                 current.body.push(line);
             }

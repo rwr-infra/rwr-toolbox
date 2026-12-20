@@ -2377,9 +2377,24 @@ fn prune_backups(game_dir: &str, limit: u32) -> Result<PruneReport, SerializedEr
 /// Runs after a mutation commits and is best-effort: per-directory failures
 /// are reported in [`PruneReport::failed`] instead of failing the command, and
 /// a limit below 1 is clamped to 1 so retention can never wipe every backup.
+///
+/// `async` on purpose: the prune walks and deletes backup trees on disk; see
+/// [`rext_scan`] for why such work must run on the blocking pool instead of
+/// the IPC thread.
 #[tauri::command]
-pub fn rext_prune_backups(game_dir: String, limit: u32) -> Result<PruneReport, SerializedError> {
-    prune_backups(&game_dir, limit)
+pub async fn rext_prune_backups(
+    game_dir: String,
+    limit: u32,
+) -> Result<PruneReport, SerializedError> {
+    tauri::async_runtime::spawn_blocking(move || prune_backups(&game_dir, limit))
+        .await
+        .map_err(|error| {
+            SerializedError::new(
+                "installer.thread_join_failed",
+                "§9.12",
+                format!("prune worker failed: {error}"),
+            )
+        })?
 }
 
 /// Install one `.rextpkg` sub-plugin, optionally enabling it after the install
@@ -3975,8 +3990,11 @@ mod tests {
     fn rext_prune_backups_reports_zero_when_backups_missing() {
         let (_dir, game) = game_sandbox();
 
-        let report =
-            rext_prune_backups(game.to_string_lossy().to_string(), 20).expect("zero report");
+        let report = tauri::async_runtime::block_on(rext_prune_backups(
+            game.to_string_lossy().to_string(),
+            20,
+        ))
+        .expect("zero report");
 
         assert_eq!(
             report,

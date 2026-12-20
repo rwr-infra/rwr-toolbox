@@ -33,6 +33,21 @@ export interface HttpRequestOptions {
 }
 
 /**
+ * Error thrown when a proxy response is not valid JSON.
+ * Carries only the source hostname so request URLs and query strings are
+ * never exposed to callers or logs.
+ */
+class InvalidJsonResponseError extends Error {
+    constructor(
+        readonly host: string,
+        options?: ErrorOptions,
+    ) {
+        super(`Invalid JSON response from ${host}`, options);
+        this.name = 'InvalidJsonResponseError';
+    }
+}
+
+/**
  * HTTP client service with timeout, retry, and cache buster support
  */
 @Injectable({
@@ -57,7 +72,17 @@ export class HttpClientService {
         if (responseType === 'text') {
             return payload as unknown as T;
         }
-        return JSON.parse(payload) as T;
+        try {
+            return JSON.parse(payload) as T;
+        } catch (error) {
+            let host = 'unknown host';
+            try {
+                host = new URL(url).hostname;
+            } catch {
+                // Keep the fallback so the error never leaks the full URL.
+            }
+            throw new InvalidJsonResponseError(host, { cause: error });
+        }
     }
 
     /**
@@ -85,7 +110,6 @@ export class HttpClientService {
         const finalUrl = httpParams.keys().length
             ? `${url}?${httpParams.toString()}`
             : url;
-        console.log('GET finalUrl:', finalUrl);
 
         // Always use Tauri HTTP to avoid browser CORS
         const request$: Observable<T> = from(
@@ -100,7 +124,10 @@ export class HttpClientService {
                         if (errorCount >= retries) {
                             throw error;
                         }
-                        // Don't retry on 4xx errors
+                        // Parsing failures and 4xx responses are deterministic.
+                        if (error instanceof InvalidJsonResponseError) {
+                            throw error;
+                        }
                         if (
                             error instanceof HttpErrorResponse &&
                             error.status >= 400 &&
@@ -122,7 +149,11 @@ export class HttpClientService {
      * @param error The error to handle
      * @returns Observable that throws the error
      */
-    private handleError(error: HttpErrorResponse): Observable<never> {
+    private handleError(error: unknown): Observable<never> {
+        if (error instanceof InvalidJsonResponseError) {
+            console.error('HTTP error:', error.message);
+            return throwError(() => error);
+        }
         const isHttpError = error instanceof HttpErrorResponse;
         const errorMessage = isHttpError
             ? `Server error: ${error.status} - ${error.statusText}`

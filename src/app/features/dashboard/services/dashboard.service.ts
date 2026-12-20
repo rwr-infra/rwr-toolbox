@@ -204,8 +204,16 @@ export class DashboardService {
             if (versionMatch) {
                 const version = versionMatch[1];
                 const date = versionMatch[2];
+                const body = versionMatch[3];
+                if (
+                    version === undefined ||
+                    date === undefined ||
+                    body === undefined
+                ) {
+                    return;
+                }
                 // Extract the first few lines of description (remove markdown symbols)
-                const rawDesc = versionMatch[3].trim().split('\n')[0] || '';
+                const rawDesc = body.trim().split('\n')[0] || '';
                 const cleanDesc = rawDesc
                     .replace(/^###?\s*/, '')
                     .replace(/^-\s*/, '');

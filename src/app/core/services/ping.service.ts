@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, from, of } from 'rxjs';
+import { Observable, from, of, firstValueFrom } from 'rxjs';
 import { map, catchError } from 'rxjs/operators';
 import { SettingsService } from './settings.service';
 
@@ -77,7 +77,7 @@ export class PingService {
                 return invoke<number>('ping_server', {
                     address,
                     port,
-                    timeout: this.settingsService.settings().pingTimeout,
+                    timeoutMs: this.settingsService.settings().pingTimeout,
                 });
             }),
         ).pipe(
@@ -132,17 +132,14 @@ export class PingService {
     private pingServersTauri(
         servers: ServerToPing[],
     ): Observable<PingResult[]> {
-        const promises = servers.map((server) => {
-            return this.pingServerTauri(
-                server.address,
-                server.port,
-            ).toPromise();
-        });
+        const promises = servers.map((server) =>
+            firstValueFrom(this.pingServerTauri(server.address, server.port)),
+        );
 
         return from(Promise.all(promises)).pipe(
             map((results) => {
                 this.pingingState.set(false);
-                return results as PingResult[];
+                return results;
             }),
         );
     }

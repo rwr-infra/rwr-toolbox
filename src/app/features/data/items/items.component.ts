@@ -431,6 +431,7 @@ export class ItemsComponent implements AfterViewInit {
             if (token !== this.iconLoadToken) return;
 
             const item = items[i];
+            if (!item) continue;
             await this.loadItemIcon(item);
 
             if (i > startIndex && (i - startIndex) % 6 === 0) {
@@ -804,8 +805,9 @@ export class ItemsComponent implements AfterViewInit {
 
         const items = this.paginatedItems();
         const index = items.findIndex((i) => i.key === current.key);
-        if (index < items.length - 1) {
-            this.selectItem(items[index + 1]);
+        const next = items[index + 1];
+        if (next) {
+            this.selectItem(next);
         }
     }
 
@@ -816,8 +818,10 @@ export class ItemsComponent implements AfterViewInit {
 
         const items = this.paginatedItems();
         const index = items.findIndex((i) => i.key === current.key);
-        if (index > 0) {
-            this.selectItem(items[index - 1]);
+        if (index <= 0) return;
+        const previous = items[index - 1];
+        if (previous) {
+            this.selectItem(previous);
         }
     }
 

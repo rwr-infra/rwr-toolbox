@@ -11,6 +11,7 @@ import {
 } from '../../shared/models/common.models';
 import { DEFAULT_COLUMN_VISIBILITY } from '../../features/players/player-columns';
 import { DEFAULT_SERVER_COLUMN_VISIBILITY } from '../../features/servers/server-columns';
+import { isRecord } from '../../shared/utils/json.utils';
 
 /** Default number of transaction backup directories kept after a mutation. */
 export const REXT_BACKUP_LIMIT_DEFAULT = 20;
@@ -102,11 +103,20 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 /**
+ * Default API endpoint (global) used when the configured key is unknown.
+ */
+const DEFAULT_API_ENDPOINT: ApiEndpoint = {
+    key: 'global',
+    label: '全球',
+    host: 'robin.kreedzt.com',
+};
+
+/**
  * Available API endpoints
  */
 const AVAILABLE_ENDPOINTS: ApiEndpoint[] = [
     { key: 'cn', label: '中国大陆', host: 'robin.kreedzt.cn' },
-    { key: 'global', label: '全球', host: 'robin.kreedzt.com' },
+    DEFAULT_API_ENDPOINT,
 ];
 
 /**
@@ -188,11 +198,14 @@ export class SettingsService {
     async initialize(): Promise<void> {
         // Desktop: prefer Tauri Store. Web: fallback to localStorage.
         const store = await this.getTauriStore();
-        let stored: any = null;
+        let stored: Record<string, unknown> | null = null;
 
         if (store) {
             try {
-                stored = await store.get(this.LOCAL_STORAGE_KEY);
+                const storedValue: unknown = await store.get(
+                    this.LOCAL_STORAGE_KEY,
+                );
+                stored = isRecord(storedValue) ? storedValue : null;
             } catch (error) {
                 console.error(
                     'Failed to load settings from Tauri Store:',
@@ -204,7 +217,10 @@ export class SettingsService {
         if (!stored) {
             try {
                 const storedJson = localStorage.getItem(this.LOCAL_STORAGE_KEY);
-                stored = storedJson ? JSON.parse(storedJson) : null;
+                const parsed: unknown = storedJson
+                    ? JSON.parse(storedJson)
+                    : null;
+                stored = isRecord(parsed) ? parsed : null;
             } catch (error) {
                 console.error(
                     'Failed to load settings from localStorage:',
@@ -218,59 +234,67 @@ export class SettingsService {
             // Previously we used a single `gamePath` which later got migrated into `scanDirectories`.
             // Keep this migration for backwards compatibility, but store it as `gameInstallDirectory`
             // (the dedicated base-game setting) instead of a scan directory.
-            if (stored.gamePath && stored.gamePath.trim() !== '') {
-                stored.gameInstallDirectory = stored.gamePath.trim();
-                delete stored.gamePath;
+            const legacyGamePath = stored['gamePath'];
+            if (
+                typeof legacyGamePath === 'string' &&
+                legacyGamePath.trim() !== ''
+            ) {
+                stored['gameInstallDirectory'] = legacyGamePath.trim();
+                delete stored['gamePath'];
             }
 
             // Keep new steam-launch settings backward compatible if missing.
-            if (!stored.steamLaunchBoolParams) {
-                stored.steamLaunchBoolParams =
+            if (!stored['steamLaunchBoolParams']) {
+                stored['steamLaunchBoolParams'] =
                     DEFAULT_SETTINGS.steamLaunchBoolParams;
             }
-            if (!stored.steamLaunchKeyValueParams) {
-                stored.steamLaunchKeyValueParams =
+            if (!stored['steamLaunchKeyValueParams']) {
+                stored['steamLaunchKeyValueParams'] =
                     DEFAULT_SETTINGS.steamLaunchKeyValueParams;
             }
-            if (!stored.steamLaunchCustomTokens) {
-                stored.steamLaunchCustomTokens =
+            if (!stored['steamLaunchCustomTokens']) {
+                stored['steamLaunchCustomTokens'] =
                     DEFAULT_SETTINGS.steamLaunchCustomTokens;
             }
             // Keep mod archive settings backward compatible if missing.
-            if (typeof stored.modArchiveEnabled !== 'boolean') {
-                stored.modArchiveEnabled = DEFAULT_SETTINGS.modArchiveEnabled;
+            if (typeof stored['modArchiveEnabled'] !== 'boolean') {
+                stored['modArchiveEnabled'] =
+                    DEFAULT_SETTINGS.modArchiveEnabled;
             }
             if (
-                !stored.modArchiveDirectory &&
-                stored.modArchiveDirectory !== null
+                !stored['modArchiveDirectory'] &&
+                stored['modArchiveDirectory'] !== null
             ) {
-                stored.modArchiveDirectory =
+                stored['modArchiveDirectory'] =
                     DEFAULT_SETTINGS.modArchiveDirectory;
             }
-            if (!stored.modArchiveEntries) {
-                stored.modArchiveEntries = DEFAULT_SETTINGS.modArchiveEntries;
+            if (!stored['modArchiveEntries']) {
+                stored['modArchiveEntries'] =
+                    DEFAULT_SETTINGS.modArchiveEntries;
             }
             // Migrate the single REXT scan directory (pre-multi-directory
             // builds) into the list. The legacy key is unioned, not replaced:
             // a user who runs an older build again can leave both keys present,
             // and the directory configured there must survive the round trip.
-            stored.rextWorkshopDirectories = normalizeRextWorkshopDirectories([
-                ...(typeof stored.rextWorkshopDirectory === 'string'
-                    ? [stored.rextWorkshopDirectory]
-                    : []),
-                ...(Array.isArray(stored.rextWorkshopDirectories)
-                    ? stored.rextWorkshopDirectories
-                    : []),
-            ]);
-            delete stored.rextWorkshopDirectory;
+            const legacyDirectory = stored['rextWorkshopDirectory'];
+            const storedDirectories = stored['rextWorkshopDirectories'];
+            stored['rextWorkshopDirectories'] =
+                normalizeRextWorkshopDirectories([
+                    ...(typeof legacyDirectory === 'string'
+                        ? [legacyDirectory]
+                        : []),
+                    ...(Array.isArray(storedDirectories)
+                        ? storedDirectories
+                        : []),
+                ]);
+            delete stored['rextWorkshopDirectory'];
 
             // Workshop items are imported by default; the list only records the
             // ids a user removed, so a missing key or a non-array is an empty
             // list (every item visible) and junk entries are dropped.
-            stored.disabledWorkshopItems = Array.isArray(
-                stored.disabledWorkshopItems,
-            )
-                ? stored.disabledWorkshopItems
+            const storedDisabledItems = stored['disabledWorkshopItems'];
+            stored['disabledWorkshopItems'] = Array.isArray(storedDisabledItems)
+                ? storedDisabledItems
                       .filter(
                           (entry: unknown): entry is string =>
                               typeof entry === 'string' && entry.trim() !== '',
@@ -279,19 +303,19 @@ export class SettingsService {
                 : [...DEFAULT_SETTINGS.disabledWorkshopItems];
 
             // Keep the REXT transaction backup limit backward compatible:
-            if (typeof stored.workshopScanEnabled !== 'boolean') {
-                stored.workshopScanEnabled =
+            if (typeof stored['workshopScanEnabled'] !== 'boolean') {
+                stored['workshopScanEnabled'] =
                     DEFAULT_SETTINGS.workshopScanEnabled;
             }
 
             // settings stored before the key existed (or a non-number) fall
             // back to the default, and out-of-range values are clamped.
-            if (typeof stored.rextBackupLimit !== 'number') {
-                stored.rextBackupLimit = DEFAULT_SETTINGS.rextBackupLimit;
+            const storedBackupLimit = stored['rextBackupLimit'];
+            if (typeof storedBackupLimit !== 'number') {
+                stored['rextBackupLimit'] = DEFAULT_SETTINGS.rextBackupLimit;
             } else {
-                stored.rextBackupLimit = normalizeRextBackupLimit(
-                    stored.rextBackupLimit,
-                );
+                stored['rextBackupLimit'] =
+                    normalizeRextBackupLimit(storedBackupLimit);
             }
 
             this.settingsState.set({ ...DEFAULT_SETTINGS, ...stored });
@@ -359,7 +383,7 @@ export class SettingsService {
     getEndpoint(): string {
         const endpointKey = this.settingsState().apiEndpoint;
         const endpoint = this.endpoints.find((e) => e.key === endpointKey);
-        return endpoint?.host ?? AVAILABLE_ENDPOINTS[1].host;
+        return endpoint?.host ?? DEFAULT_API_ENDPOINT.host;
     }
 
     /**
@@ -370,7 +394,7 @@ export class SettingsService {
         const endpointKey = this.settingsState().apiEndpoint;
         return (
             this.endpoints.find((e) => e.key === endpointKey) ??
-            AVAILABLE_ENDPOINTS[1]
+            DEFAULT_API_ENDPOINT
         );
     }
 

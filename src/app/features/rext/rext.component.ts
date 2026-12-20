@@ -366,8 +366,14 @@ export class RextComponent implements OnInit {
         if (from < 0 || to < 0 || to >= order.length) {
             return;
         }
+        const moving = order[from];
+        const target = order[to];
+        if (moving === undefined || target === undefined) {
+            return;
+        }
         const next = [...order];
-        [next[from], next[to]] = [next[to], next[from]];
+        next[from] = target;
+        next[to] = moving;
         this.rextService.setOrder(next, false).subscribe((result) => {
             if (result) {
                 this.refreshAfterMutation();

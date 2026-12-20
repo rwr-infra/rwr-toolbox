@@ -490,8 +490,10 @@ export class PlayerService {
         const hoursMatch = text.match(/(\d+)h/);
         const minutesMatch = text.match(/(\d+)m/);
 
-        const hours = hoursMatch ? parseInt(hoursMatch[1]) : 0;
-        const minutes = minutesMatch ? parseInt(minutesMatch[1]) : 0;
+        const hoursValue = hoursMatch?.[1];
+        const minutesValue = minutesMatch?.[1];
+        const hours = hoursValue !== undefined ? parseInt(hoursValue) : 0;
+        const minutes = minutesValue !== undefined ? parseInt(minutesValue) : 0;
 
         return hours * 3600 + minutes * 60;
     }
@@ -501,11 +503,13 @@ export class PlayerService {
         const kmMatch = text.match(/([\d.]+)\s*km/i);
         const mMatch = text.match(/([\d.]+)\s*m/i);
 
-        if (kmMatch) {
-            return parseFloat(kmMatch[1]) * 1000;
+        const kmValue = kmMatch?.[1];
+        if (kmValue !== undefined) {
+            return parseFloat(kmValue) * 1000;
         }
-        if (mMatch) {
-            return parseFloat(mMatch[1]);
+        const mValue = mMatch?.[1];
+        if (mValue !== undefined) {
+            return parseFloat(mValue);
         }
 
         return 0;
