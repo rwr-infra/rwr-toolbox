@@ -2,7 +2,38 @@
     "app": {
         "title": "RWR 工具箱",
         "copyright": "© {{ year }} RWR 工具箱",
-        "welcome": "欢迎使用 RWR 工具箱"
+        "welcome": "欢迎使用 RWR 工具箱",
+        "sidebar": {
+            "collapse": "折叠侧边栏",
+            "expand": "展开侧边栏"
+        },
+        "breadcrumb": {
+            "root": "工作台"
+        },
+        "palette": {
+            "title": "全局命令面板",
+            "placeholder": "搜索页面、操作…",
+            "no_results": "未找到匹配结果",
+            "type_page": "页面",
+            "type_action": "操作",
+            "action_launch": "启动游戏",
+            "action_theme": "切换主题（自动 / 浅色 / 深色）",
+            "action_open_settings": "打开设置目录",
+            "action_toggle_drawer": "切换状态抽屉",
+            "action_shortcuts": "快捷键参考"
+        },
+        "cta": {
+            "join_selected_server": "加入选中服务器",
+            "game_path_invalid": "游戏目录无效",
+            "launch_failed": "启动失败"
+        },
+        "drawer": {
+            "selected_server": "选中服务器"
+        },
+        "update": {
+            "checking": "检查中…",
+            "dismiss": "忽略此更新"
+        }
     },
     "menu": {
         "dashboard": "仪表盘",
@@ -37,7 +68,11 @@
         "mods_rwrmi": "RWRMI 模组",
         "mods_rwrmi_desc": "安装与打包 RWRMI 模组",
         "mods_rext": "REXT 插件",
-        "mods_rext_desc": "管理 REXT 插件包"
+        "mods_rext_desc": "管理 REXT 插件包",
+        "mods_rwrmi_short": "RWRMI",
+        "mods_rext_short": "REXT",
+        "mods_bundle": "打包工坊",
+        "mods_assets": "归档资产"
     },
     "dashboard": {
         "gameDirMissingTitle": "未配置游戏安装目录",
@@ -47,18 +82,24 @@
         "statusOffline": "离线",
         "playersScope": "全局",
         "localModsTitle": "本地模组",
-        "localModsDesc": "已安装",
+        "localModsDesc": "扫描目录中的包",
         "quickActions": "快捷操作",
         "dataSyncTitle": "数据同步",
         "dataSyncDesc": "强制手动刷新",
         "refresh": "刷新",
+        "pingFavorites": "Ping 收藏",
+        "checkUpdates": "检查更新",
         "noActivity": "暂无活动",
         "activities": {
-            "welcome": "欢迎使用 RWR 工具箱",
-            "welcome_desc": "您的工具箱已准备就绪",
             "latest_update": "最新版本: v{{ version }}",
             "view_details": "在\"关于\"页面查看详情"
-        }
+        },
+        "gameDirInvalidTitle": "游戏安装目录校验未通过",
+        "gameDirInvalidDesc": "已配置的游戏安装目录无效，本地模组、REXT 插件与游戏数据扫描功能不可用，请前往设置重新校验。",
+        "favoriteServers": "收藏服务器（一键直连）",
+        "browseAllServers": "浏览全部服务器",
+        "noFavoriteServers": "暂无收藏服务器",
+        "noFavoriteServersDesc": "在服务器列表点击收藏星标后，可在此一键加入。"
     },
     "about_page": {
         "title": "关于 RWR 工具箱",
@@ -68,7 +109,21 @@
         "downloadRelease": "从 GitHub Releases 下载",
         "versionHistoryTitle": "版本历史",
         "changelogUnavailable": "更新日志不可用。",
-        "footer": "为 RWR 社区精心打造 ❤️"
+        "footer": "为 RWR 社区精心打造 ❤️",
+        "copyLink": "复制链接",
+        "checkUpdateBannerTitle": "检查版本更新",
+        "checkUpdateBannerDesc": "手动检查 GitHub Releases 上的最新版本，当前版本号见右上角徽标。",
+        "checkUpdate": "检查更新",
+        "checking": "检查中…",
+        "appInfoTitle": "应用信息",
+        "frontendStack": "前端架构",
+        "desktopKernel": "桌面内核",
+        "viewportBaseline": "视口基线",
+        "repoLabel": "代码仓库",
+        "updateError": "检查更新失败",
+        "updateUpToDate": "当前已是最新版本 v{{ version }}。",
+        "updateIdle": "尚未检查更新，点击上方「检查更新」获取最新状态。",
+        "changelogEmpty": "暂无版本记录。"
     },
     "common": {
         "status_panel": "状态面板",
@@ -85,6 +140,7 @@
         "players_online": "在线玩家",
         "recent_activity": "最近活动",
         "last_update": "最后更新：刚刚",
+        "last_update_label": "最后更新",
         "close": "关闭",
         "yes": "是",
         "no": "否",
@@ -93,7 +149,17 @@
         "retry": "重试",
         "empty": "暂无数据",
         "notFoundTitle": "页面不存在",
-        "notFoundDescription": "你访问的页面不存在。"
+        "notFoundDescription": "你访问的页面不存在。",
+        "api_connecting": "连接中",
+        "api_error": "API 错误",
+        "api_idle": "API 空闲",
+        "last_update_never": "尚无更新",
+        "last_update_at": "最后更新：{{time}}",
+        "path_valid": "有效",
+        "path_invalid": "无效",
+        "local_mods": "本地模组",
+        "min": "最小",
+        "max": "最大"
     },
     "scrolling": {
         "tableOnly": "表格滚动",
@@ -110,7 +176,12 @@
         "navigation": "导航",
         "global": "全局",
         "toggle_status": "切换状态面板",
-        "close_modals": "关闭模态框 / 面板"
+        "close_modals": "关闭模态框 / 面板",
+        "open_palette": "打开全局命令面板",
+        "add_directory": "快速添加游戏目录（跳转设置）",
+        "page_jump": "页面直达（概览/服务器/玩家/数据/RWRMI/热键/设置/关于）",
+        "open_shortcuts": "打开快捷键参考",
+        "close_layers": "关闭当前弹窗 / 命令面板 / 抽屉"
     },
     "settings": {
         "language": "语言",
@@ -122,7 +193,7 @@
         "paths": "路径",
         "coming_soon": "即将推出...",
         "gamePath": "游戏安装目录",
-        "gamePathHint": "RWR 安装目录（例如：包含 'media' 文件夹的目录，或包含 RunningWithRifles.app 的 Steam 目录）",
+        "gamePathHint": "选择 RWR 游戏根目录（Windows：含 rwr_game.exe；Linux：含 rwr_game；macOS：含 RunningWithRifles.app 的父文件夹）",
         "validatePath": "保存并验证",
         "pathValid": "有效的游戏目录 - 发现 {{ count }} 个包",
         "pathInvalid": "无效的游戏目录",
@@ -147,7 +218,7 @@
             "notADirectory": "该路径不是目录",
             "accessDenied": "无访问权限",
             "missingMediaSubdirectory": "目录必须包含 media 子目录",
-            "packagesNotFound": "在该目录中未找到游戏 packages",
+            "packagesNotFound": "未在所选目录中找到游戏数据（packages）",
             "duplicateDirectory": "该目录已在列表中",
             "unknown": "发生未知错误",
             "gamePathNotSet": "未设置游戏安装目录"
@@ -160,8 +231,8 @@
             "path_not_found": "请检查路径是否正确，以及该路径是否在您的电脑上存在。",
             "not_a_directory": "请选择一个文件夹，而不是文件。",
             "access_denied": "请检查您是否拥有该文件夹的读取权限。",
-            "missing_media_subdirectory": "有效的 RWR 游戏或创意工坊目录必须包含一个 'media' 文件夹。",
-            "packages_not_found": "在所选游戏安装目录下未找到 'packages' 文件夹。",
+            "missing_media_subdirectory": "额外的扫描或创意工坊目录必须包含 'media' 文件夹。",
+            "packages_not_found": "未在所选目录中找到游戏数据（packages）。请确认选择了游戏根目录（Windows：含 rwr_game.exe；Linux：含 rwr_game；macOS：含 RunningWithRifles.app 的父文件夹）。",
             "duplicate_directory": "该目录已经添加到列表中。",
             "null": "未检测到错误。"
         },
@@ -231,6 +302,19 @@
         },
         "rextBackupLimit": "REXT 备份保留数量",
         "rextBackupLimitHint": "超过该数量的旧事务备份目录会在每次操作后删除；backups/original 永不清理。",
+        "detect": {
+            "button": "自动检测",
+            "detecting": "检测中...",
+            "notFound": "未找到 Running With Rifles 的 Steam 安装目录，请手动选择目录。",
+            "autoDetected": "已从 {{ source }} 自动检测",
+            "source": {
+                "uninstall": "Windows 卸载记录",
+                "steamPath": "Steam 配置",
+                "manifest": "Steam 应用清单",
+                "wellKnown": "Steam 默认位置",
+                "envFallback": "环境变量回退"
+            }
+        },
         "gameLog": {
             "title": "游戏日志",
             "description": "在文件管理器中打开 rwr_game.log（Running with rifles）所在位置",
@@ -242,7 +326,9 @@
     "servers": {
         "title": "服务器",
         "refresh": "刷新",
-        "ping_all": "Ping 全部",
+        "ping_all": "Ping 当前页",
+        "ping_timeout": "超时",
+        "ping_retry_hint": "点击重新 Ping",
         "filters": "过滤器",
         "search": "搜索",
         "search_placeholder": "名称、地图或国家...",
@@ -250,6 +336,11 @@
         "map": "地图",
         "all_countries": "所有国家",
         "all_maps": "所有地图",
+        "all_types": "全部类型",
+        "type_official": "官方",
+        "type_mod": "MOD",
+        "type_other": "其他",
+        "server_type": "服务器类型",
         "show_favorites": "仅显示收藏",
         "name": "名称",
         "address": "地址",
@@ -285,7 +376,15 @@
             "version": "版本",
             "ping": "Ping",
             "action": "操作"
-        }
+        },
+        "subtitle": "单击选中服务器，左上角主按钮切换为「加入选中服务器」；支持全部 18 列显示与排序",
+        "select_hint": "点击选中服务器",
+        "deselect_hint": "再次点击取消选中",
+        "join_selected": "加入选中服务器",
+        "load_error": "加载服务器列表失败",
+        "capacity_empty": "空服务器",
+        "capacity_full": "满员服务器",
+        "capacity_percent": "已满 {{ percent }}%"
     },
     "players": {
         "title": "玩家",
@@ -307,9 +406,9 @@
         "no_players": "未找到玩家",
         "no_players_desc": "请尝试调整搜索或刷新列表",
         "favorite": "收藏",
-        "db_invasion": "侵略模式",
-        "db_pacific": "太平洋模式",
-        "db_prereset": "重置前侵略模式",
+        "db_invasion": "Invasion",
+        "db_pacific": "Pacific",
+        "db_prereset": "Pre-reset Invasion",
         "page_size": "每页",
         "page_size_20": "20",
         "page_size_50": "50",
@@ -335,7 +434,31 @@
             "throwablesThrown": "投掷次数",
             "rankProgression": "经验",
             "rankName": "军衔"
-        }
+        },
+        "subtitle": "单库查询（invasion / pacific / prereset_invasion）· 回车或点击「查询」触发请求 · 游标分页与 SID 邻近窗口",
+        "clear_search": "清空搜索",
+        "search_btn": "查询",
+        "search_hint": "输入用户名后按回车或点击「查询」触发请求（非实时搜索）。",
+        "errors": {
+            "network": "查询玩家数据失败：网络错误或上游服务不可用，请稍后重试。",
+            "parse": "玩家数据解析失败：上游返回了无法识别的数据格式。",
+            "unknown": "查询玩家数据时发生未知错误。",
+            "cached_fallback": "已回退显示本地缓存的玩家数据（可能过期）。",
+            "empty_title": "查询失败，暂无玩家数据",
+            "empty_desc": "检查网络连接后点击「重试」重新加载。",
+            "sid_missing_desc": "SID 锚点玩家在当前返回结果中未找到，请退出 SID 模式或重新搜索。"
+        },
+        "sid_mode_label": "SID 邻近模式 · 锚点：",
+        "sid_exit": "退出 SID 模式",
+        "sid_tooltip": "查找该玩家的 SID 邻近窗口",
+        "sid_window_range": "锚点附近第 {{from}}–{{to}} 名",
+        "sid_page_label": "SID 邻近",
+        "share_card": "分享卡片",
+        "share_copied": "已复制战绩摘要",
+        "share_failed": "复制失败",
+        "share_copy": "复制文本摘要",
+        "share_text": "{{username}}（{{db}}）K/D {{kd}} · 击杀 {{kills}} · 阵亡 {{deaths}} · 经验 {{xp}} · 时长 {{time}}",
+        "inspector_title": "玩家档案检视"
     },
     "data": {
         "emptyState": {
@@ -344,7 +467,9 @@
             "goToSettings": "前往设置"
         },
         "scanningProgress": "正在扫描：{{ completed }}/{{ total }} 个目录",
-        "rescanAll": "重新扫描全部"
+        "rescanAll": "重新扫描全部",
+        "title": "游戏数据检视",
+        "subtitle": "并行扫描 media/packages XML · 武器与物品独立列模型、高级数值筛选与结构化详情"
     },
     "mods": {
         "title": "本地模组",
@@ -387,7 +512,16 @@
             "files": "个文件",
             "estimatedSize": "预计大小",
             "selectAll": "全选",
-            "invertSelection": "反选"
+            "invertSelection": "反选",
+            "subtitle": "创意工坊自动识别、三步解压安装与备份",
+            "installSuccess": "模组安装成功。",
+            "backupSuccess": "备份已创建。",
+            "recoverSuccess": "已从备份恢复。",
+            "recoverConfirmText": "确认将最近的备份恢复至目标目录？此操作会覆盖对应文件。",
+            "errors": {
+                "noTargetPath": "尚未设置安装目标目录，请先在设置中配置。",
+                "noFilesSelected": "请至少选择一个要安装的文件。"
+            }
         },
         "bundle": {
             "title": "打包本地模组",
@@ -412,7 +546,13 @@
             "step2": "读取 config.json 获取元数据",
             "step3": "包含 README.md 作为说明文档",
             "step4": "包含 CHANGELOG.md 记录版本历史",
-            "step5": "将 media/ 文件夹解压到游戏目录"
+            "step5": "将 media/ 文件夹解压到游戏目录",
+            "namingHint": "推荐命名格式",
+            "bundleSuccess": "整合包打包完成。",
+            "configGenerated": "已生成 config.json、README.md 与 CHANGELOG.md 模板。",
+            "exampleTitle": "模组标题",
+            "exampleDescription": "模组描述",
+            "exampleAuthor": "作者"
         },
         "assets": {
             "onboardingTitle": "模组归档未启用",
@@ -429,7 +569,8 @@
             "confirmDeleteTitle": "确认删除",
             "confirmDeleteDesc": "确定要删除 \"{{ name }}\" 吗？此操作无法撤销。",
             "confirmReinstallTitle": "确认重新安装",
-            "confirmReinstallDesc": "确定要重新安装 \"{{ name }}\" 吗？这将覆盖游戏目录中的现有文件。"
+            "confirmReinstallDesc": "确定要重新安装 \"{{ name }}\" 吗？这将覆盖游戏目录中的现有文件。",
+            "reinstallQueued": "已进入向导安装：请选择要写入的文件后执行安装。"
         },
         "workshop": {
             "title": "创意工坊",
@@ -453,7 +594,15 @@
                 "rwrmi_target_missing": "安装目标目录不存在。",
                 "rwrmi_item_missing": "创意工坊项目目录不存在。",
                 "rwrmi_unsafe_path": "创意工坊项目中含有不安全的路径，已中止安装。"
-            }
+            },
+            "installableOnly": "仅列出根目录含 config.json 的 .zip",
+            "metaFiles": "{{count}} 个模组包 · {{size}}",
+            "installSuccess": "创意工坊内容已安装到游戏目录。"
+        },
+        "layout": {
+            "tabInstall": "工坊与向导安装",
+            "tabBundle": "打包工坊",
+            "tabAssets": "归档资产"
         }
     },
     "rext": {
@@ -698,7 +847,10 @@
             "uninstallTitle": "卸载 RExtCore",
             "uninstallConfirm": "确定卸载 \"{{ name }}\"？游戏主程序将使用原版备份还原，配置默认保留。",
             "update": "从包更新…",
-            "openBackups": "打开备份文件夹"
+            "openBackups": "打开备份文件夹",
+            "noAutoUpdate": "无自动更新",
+            "installFromPackage": "从 .rextpkg 安装核心",
+            "installedHint": "RExtCore 文件已就位，但游戏主程序尚未打补丁，插件不会加载。点击启用以应用补丁。"
         },
         "status": {
             "installed": "已安装",
@@ -748,7 +900,14 @@
             "remove": "移除",
             "removeHint": "从列表移除该创意工坊项目（文件保留，可在设置中恢复）",
             "compatible": "兼容",
-            "incompatible": "不兼容"
+            "incompatible": "不兼容",
+            "installAll": "一键全量安装（{{ count }}）",
+            "installAllHint": "按依赖顺序自动安装或更新 RExtCore 与全部兼容子插件并启用",
+            "installAllProgress": "正在安装 {{ current }}/{{ total }}：{{ name }}",
+            "installAllNoCore": "未检测到已安装的 RExtCore，且当前扫描目录中没有核心包，无法一键安装。",
+            "installAllCoreBroken": "RExtCore 状态异常（broken），且当前扫描目录中没有核心包可用于修复。",
+            "installAllMissingDep": "插件 \"{{ plugin }}\" 依赖 \"{{ dependency }}\"，但该依赖未安装且不在可安装列表中。",
+            "installAllCycle": "检测到循环依赖，无法自动排序：{{ names }}"
         },
         "incompatible": {
             "title": "无效插件包"
@@ -756,6 +915,15 @@
         "dialog": {
             "packageFilter": "REXT 插件包",
             "selectPackageTitle": "选择 REXT 插件包"
+        },
+        "gate": {
+            "lockedNotInstalled": "尚未安装 RExtCore，下方插件管理已锁定。",
+            "lockedDisabled": "RExtCore 已禁用，下方插件管理已锁定。",
+            "lockedBroken": "RExtCore 状态异常（broken），下方插件管理已锁定。",
+            "lockedInstalled": "RExtCore 已安装但尚未启用，下方插件管理已锁定。",
+            "actionInstall": "从 .rextpkg 安装",
+            "actionEnable": "启用核心",
+            "actionRepair": "更新核心包以修复"
         }
     },
     "hotkeys": {
@@ -813,7 +981,21 @@
         "remark": "备注",
         "content": "内容",
         "remark_placeholder": "功能名称(如: 跳跃、开火)",
-        "content_placeholder": "/skill"
+        "content_placeholder": "/skill",
+        "value_text": "喊话文本",
+        "read_parse_hint": "解析顺序：%APPDATA%\\Running with rifles\\hotkeys.xml → 游戏目录\\hotkeys.xml",
+        "not_read_yet": "尚未读取",
+        "not_read_yet_desc": "点击「从游戏读取」加载当前 hotkeys.xml",
+        "apply_success": "已应用到游戏！",
+        "apply_success_desc": "配置方案已写入游戏 hotkeys.xml 并设为当前激活方案。",
+        "share_failed": "分享失败",
+        "create_default_success_desc": "已写入默认 hotkeys.xml 并自动导入为当前激活方案。",
+        "conflict_hint": "检测到重复 value：{{ values }}",
+        "profiles_load_failed": "加载方案列表失败",
+        "save_failed": "保存方案失败",
+        "write_failed": "写入热键失败",
+        "open_editor_failed": "打开外部编辑器失败",
+        "active_badge": "当前激活"
     },
     "weapons": {
         "title": "武器",
@@ -880,6 +1062,7 @@
             "accuracy": "精度",
             "chainVariants": "相关变体",
             "close": "关闭",
+            "templateError": "模板错误",
             "stances": {
                 "running": "奔跑",
                 "walking": "行走",
@@ -981,6 +1164,11 @@
             "unsorted": "未排序",
             "ascending": "点击升序排列",
             "descending": "点击降序排列"
+        },
+        "extendedAttributes": "扩展属性",
+        "consumes": "消耗物品",
+        "modifiers": {
+            "noClass": "（无分类）"
         }
     }
 }

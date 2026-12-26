@@ -20,27 +20,28 @@
         overflow-x: auto;
     }
 
-    // T013: GPU acceleration for smooth collapse animations
-    ::ng-deep .collapse .collapse-content {
-        will-change: transform, opacity;
-        transform: translateZ(0);
+    // Keep row height locked to rowHeight = 44 so CDK virtual scroll never drifts.
+    table.ide-table tbody tr {
+        height: 44px;
+    }
+
+    table.ide-table tbody td {
+        height: 44px;
+        padding: 0 0.625rem;
+    }
+
+    // Opaque selected surface + inset accent bar without shifting height or width.
+    table.ide-table tbody tr.is-selected,
+    table.ide-table tbody tr.is-selected:hover {
+        background-color: var(--bg-active);
+    }
+
+    table.ide-table tbody tr.is-selected td:first-child {
+        box-shadow: inset 3px 0 0 var(--color-primary);
     }
 }
 
 table {
     width: max-content;
     table-layout: fixed;
-
-    tr.hover {
-        cursor: pointer;
-    }
-
-    // Highlight selected row
-    tr.active {
-        background-color: color-mix(
-            in oklab,
-            var(--color-primary) 10%,
-            transparent
-        );
-    }
 }

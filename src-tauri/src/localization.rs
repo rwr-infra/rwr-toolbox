@@ -143,6 +143,7 @@ pub async fn get_game_translations(
 mod tests {
     use super::*;
     use std::io::Write;
+    use tempfile::TempDir;
 
     fn write_file(dir: &Path, name: &str, content: &str) {
         let mut f = std::fs::File::create(dir.join(name)).unwrap();
@@ -158,9 +159,7 @@ mod tests {
 
     #[test]
     fn parses_and_skips_empty_text() {
-        let tmp = std::env::temp_dir().join("rwr_loc_test_parse");
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = TempDir::new().unwrap();
         // Includes a BOM, mixed root element, self-closing entries, and an
         // empty-text entry that must be skipped.
         let content = "\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
@@ -169,10 +168,10 @@ mod tests {
             \t<text key=\"Medikit\" text=\"医疗包\" />\n\
             \t<text key=\"Empty\" />\n\
             </translation>";
-        write_file(&tmp, "misc_text_vanilla.xml", content);
+        write_file(tmp.path(), "misc_text_vanilla.xml", content);
 
         let mut map = HashMap::new();
-        parse_localization_file(&tmp.join("misc_text_vanilla.xml"), &mut map);
+        parse_localization_file(&tmp.path().join("misc_text_vanilla.xml"), &mut map);
 
         assert_eq!(
             map.get("AA-12").map(String::as_str),
@@ -180,15 +179,13 @@ mod tests {
         );
         assert_eq!(map.get("Medikit").map(String::as_str), Some("医疗包"));
         assert!(!map.contains_key("Empty"));
-
-        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
     fn load_translations_walks_package_languages() {
-        let tmp = std::env::temp_dir().join("rwr_loc_test_load");
-        let _ = std::fs::remove_dir_all(&tmp);
+        let tmp = TempDir::new().unwrap();
         let lang_dir = tmp
+            .path()
             .join("packages")
             .join("vanilla")
             .join("languages")
@@ -201,9 +198,7 @@ mod tests {
         );
 
         // base path ends with the parent of `packages`
-        let map = load_translations(tmp.to_str().unwrap(), None, "zh");
+        let map = load_translations(tmp.path().to_str().unwrap(), None, "zh");
         assert_eq!(map.get("AK47").map(String::as_str), Some("AK47突击步枪"));
-
-        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

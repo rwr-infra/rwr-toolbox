@@ -1,50 +1,68 @@
-<div class="space-y-4 p-4" *transloco="let t">
-    <app-page-header titleKey="menu.dashboard" icon="layout-dashboard">
-        <button actions class="btn btn-sm gap-2" (click)="refresh()">
-            <i-lucide name="refresh-cw" class="h-4 w-4"></i-lucide>
-            {{ t('dashboard.refresh') }}
-        </button>
+<div class="space-y-3.5" *transloco="let t">
+    <app-page-header
+        titleKey="menu.dashboard"
+        descriptionKey="menu.dashboard_desc"
+        icon="layout-dashboard"
+    >
+        <div actions class="flex flex-wrap items-center gap-2">
+            <button
+                type="button"
+                class="btn btn-primary btn-sm gap-1.5"
+                (click)="refresh()"
+            >
+                <svg lucideIcon="refresh-cw" class="h-3.5 w-3.5"></svg>
+                <span class="hidden sm:inline">{{
+                    t('dashboard.refresh')
+                }}</span>
+            </button>
+        </div>
     </app-page-header>
 
-    @if (!systemStatus().gamePathConfigured) {
-        <div class="alert alert-warning">
-            <i-lucide name="alert-triangle" class="h-4 w-4"></i-lucide>
-            <div>
-                <h3 class="text-sm font-bold">
-                    {{ t('dashboard.gameDirMissingTitle') }}
-                </h3>
-                <p class="text-sm">
-                    {{ t('dashboard.gameDirMissingDesc') }}
-                </p>
+    @if (gamePathWarning(); as warning) {
+        <div role="alert" class="alert-box alert-warn items-center">
+            <div class="flex min-w-0 flex-1 items-start gap-2.5">
+                <svg
+                    lucideIcon="alert-triangle"
+                    class="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                ></svg>
+                <div class="min-w-0">
+                    @if (warning === 'missing') {
+                        <h3 class="text-sm font-semibold">
+                            {{ t('dashboard.gameDirMissingTitle') }}
+                        </h3>
+                        <p class="mt-0.5 text-xs text-base-content/70">
+                            {{ t('dashboard.gameDirMissingDesc') }}
+                        </p>
+                    } @else {
+                        <h3 class="text-sm font-semibold">
+                            {{ t('dashboard.gameDirInvalidTitle') }}
+                        </h3>
+                        <p class="mt-0.5 text-xs text-base-content/70">
+                            {{ t('dashboard.gameDirInvalidDesc') }}
+                        </p>
+                        @if (gamePathValidation(); as validation) {
+                            @if (validation.errorCode) {
+                                <p
+                                    class="mt-1 font-mono text-xs text-base-content/50"
+                                >
+                                    {{ validation.message | transloco }}
+                                </p>
+                            }
+                        }
+                    }
+                </div>
             </div>
-            <a class="btn btn-sm" routerLink="/settings">
-                <i-lucide name="settings" class="h-4 w-4"></i-lucide>
+            <a class="btn btn-primary btn-sm shrink-0" routerLink="/settings">
+                <svg lucideIcon="settings" class="h-3.5 w-3.5"></svg>
                 {{ t('dashboard.gameDirMissingCta') }}
             </a>
         </div>
     }
 
     <!-- Stats Grid -->
-    <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div class="grid grid-cols-2 gap-3 min-[901px]:grid-cols-4">
         <app-stat-card labelKey="common.active_servers" icon="server">
             <ng-container value>{{ stats().serverCount }}</ng-container>
-            <ng-container desc>
-                @if (stats().apiStatus === 'loading') {
-                    <span class="loading loading-spinner loading-xs"></span>
-                } @else if (stats().apiStatus === 'online') {
-                    <span class="flex items-center gap-1 text-success">
-                        <span
-                            class="h-1.5 w-1.5 rounded-full bg-success"
-                        ></span>
-                        {{ t('dashboard.statusOnline') }}
-                    </span>
-                } @else {
-                    <span class="flex items-center gap-1 text-error">
-                        <span class="h-1.5 w-1.5 rounded-full bg-error"></span>
-                        {{ t('dashboard.statusOffline') }}
-                    </span>
-                }
-            </ng-container>
         </app-stat-card>
 
         <app-stat-card labelKey="common.players_online" icon="users">
@@ -62,17 +80,17 @@
         <app-stat-card labelKey="common.api_connection">
             <ng-container figure>
                 @if (stats().apiStatus === 'loading') {
-                    <span class="loading loading-spinner loading-sm"></span>
+                    <span class="loading loading-spinner loading-xs"></span>
                 } @else if (stats().apiStatus === 'online') {
-                    <i-lucide
-                        name="check-circle"
-                        class="h-5 w-5 text-success"
-                    ></i-lucide>
+                    <span
+                        class="h-2.5 w-2.5 shrink-0 rounded-full bg-success"
+                        [title]="t('dashboard.statusOnline')"
+                    ></span>
                 } @else {
-                    <i-lucide
-                        name="x-circle"
-                        class="h-5 w-5 text-error"
-                    ></i-lucide>
+                    <span
+                        class="h-2.5 w-2.5 shrink-0 rounded-full bg-error"
+                        [title]="t('dashboard.statusOffline')"
+                    ></span>
                 }
             </ng-container>
             <ng-container value>
@@ -90,79 +108,336 @@
                     }}</span>
                 }
             </ng-container>
-            <span desc class="truncate">{{
-                stats().lastUpdate | date: 'HH:mm:ss'
-            }}</span>
+            <span desc class="block truncate font-mono tabular-nums">
+                {{ apiEndpointHost() }}
+                @if (stats().lastUpdate > 0) {
+                    · {{ stats().lastUpdate | date: 'HH:mm:ss' }}
+                }
+            </span>
         </app-stat-card>
     </div>
 
-    <!-- Quick Actions -->
-    <section class="rounded-box border border-base-300 bg-base-100 p-4">
-        <app-section-title labelKey="dashboard.quickActions" />
-        <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <a class="btn btn-sm h-10 gap-2" routerLink="/servers">
-                <i-lucide name="server" class="h-4 w-4"></i-lucide>
-                <span class="truncate">{{ t('menu.servers') }}</span>
-            </a>
-            <a class="btn btn-sm h-10 gap-2" routerLink="/players">
-                <i-lucide name="search" class="h-4 w-4"></i-lucide>
-                <span class="truncate">{{ t('menu.players') }}</span>
-            </a>
-            <a class="btn btn-sm h-10 gap-2" routerLink="/mods">
-                <i-lucide name="package" class="h-4 w-4"></i-lucide>
-                <span class="truncate">{{ t('menu.mods') }}</span>
-            </a>
-            <a class="btn btn-sm h-10 gap-2" routerLink="/settings">
-                <i-lucide name="settings" class="h-4 w-4"></i-lucide>
-                <span class="truncate">{{ t('menu.settings') }}</span>
-            </a>
+    <!-- Favorite Servers (one-click join) -->
+    <section class="panel overflow-hidden">
+        <div class="panel-head">
+            <div class="panel-title">
+                <svg
+                    lucideIcon="star"
+                    class="h-4 w-4 shrink-0 text-warning"
+                ></svg>
+                <span class="truncate">{{
+                    t('dashboard.favoriteServers')
+                }}</span>
+                <span class="tag-mono tabular-nums">{{
+                    favoriteServers().length
+                }}</span>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5">
+                <button
+                    type="button"
+                    class="btn btn-sm gap-1.5 whitespace-nowrap"
+                    (click)="onPingFavorites()"
+                    [disabled]="
+                        favoriteServers().length === 0 || pingingFavorites()
+                    "
+                    [attr.aria-busy]="pingingFavorites()"
+                >
+                    @if (pingingFavorites()) {
+                        <span
+                            class="loading loading-spinner loading-xs shrink-0"
+                        ></span>
+                    } @else {
+                        <svg
+                            lucideIcon="activity"
+                            class="h-3.5 w-3.5 shrink-0"
+                        ></svg>
+                    }
+                    <span class="hidden sm:inline">{{
+                        t('dashboard.pingFavorites')
+                    }}</span>
+                </button>
+                <a class="btn btn-sm gap-1.5" routerLink="/servers">
+                    <svg lucideIcon="external-link" class="h-3.5 w-3.5"></svg>
+                    {{ t('dashboard.browseAllServers') }}
+                </a>
+            </div>
         </div>
+        @if (favoriteServers().length === 0) {
+            <app-empty-state
+                icon="star"
+                size="sm"
+                messageKey="dashboard.noFavoriteServers"
+                descriptionKey="dashboard.noFavoriteServersDesc"
+            >
+                <a action class="btn btn-primary btn-sm" routerLink="/servers">
+                    <svg lucideIcon="server" class="h-3.5 w-3.5"></svg>
+                    {{ t('dashboard.browseAllServers') }}
+                </a>
+            </app-empty-state>
+        } @else {
+            <div class="overflow-x-auto">
+                <table class="ide-table">
+                    <thead>
+                        <tr>
+                            <th class="min-w-[200px]">
+                                {{ t('servers.column.name') }}
+                            </th>
+                            <th>{{ t('servers.column.map') }}</th>
+                            <th>{{ t('servers.column.mode') }}</th>
+                            <th>{{ t('servers.column.playerCount') }}</th>
+                            <th
+                                class="w-24 min-w-24 whitespace-nowrap text-center"
+                            >
+                                {{ t('servers.column.ping') }}
+                            </th>
+                            <th
+                                class="w-24 min-w-24 whitespace-nowrap text-right"
+                            >
+                                {{ t('servers.actions') }}
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (server of favoriteServers(); track server.id) {
+                            <tr>
+                                <td class="min-w-[200px]">
+                                    <span
+                                        class="block max-w-[360px] truncate font-semibold"
+                                        [title]="server.name || server.id"
+                                    >
+                                        {{ server.name || server.id }}
+                                    </span>
+                                </td>
+                                <td class="text-base-content/70">
+                                    {{ server.map || '-' }}
+                                </td>
+                                <td>
+                                    @if (server.mode) {
+                                        <span class="tag-mono tag-info">{{
+                                            server.mode
+                                        }}</span>
+                                    } @else {
+                                        <span
+                                            class="text-xs text-base-content/50"
+                                            >-</span
+                                        >
+                                    }
+                                </td>
+                                <td>
+                                    <span
+                                        class="font-mono text-xs tabular-nums"
+                                    >
+                                        {{ server.currentPlayers }}/{{
+                                            server.maxPlayers
+                                        }}
+                                    </span>
+                                </td>
+                                <td class="w-24 whitespace-nowrap text-center">
+                                    <app-ping-cell
+                                        [ping]="server.ping"
+                                        [pingStatus]="server.pingStatus"
+                                        [pinging]="isFavoritePinging(server.id)"
+                                        (pingClick)="
+                                            onPingFavoriteServer(server)
+                                        "
+                                    />
+                                </td>
+                                <td class="whitespace-nowrap text-right">
+                                    <button
+                                        type="button"
+                                        class="btn btn-primary btn-sm gap-1 whitespace-nowrap"
+                                        (click)="onJoinFavoriteServer(server)"
+                                        [disabled]="joiningServerId() !== null"
+                                        [attr.aria-busy]="
+                                            joiningServerId() === server.id
+                                        "
+                                    >
+                                        @if (joiningServerId() === server.id) {
+                                            <span
+                                                class="loading loading-spinner loading-xs shrink-0"
+                                            ></span>
+                                        } @else {
+                                            <svg
+                                                lucideIcon="play"
+                                                class="h-3.5 w-3.5 shrink-0"
+                                            ></svg>
+                                        }
+                                        {{ t('servers.join') }}
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (joinErrorKey(); as joinError) {
+            <div class="px-3.5 pb-3 pt-2">
+                <div role="alert" class="alert-box alert-err items-center">
+                    <div class="flex items-center gap-2">
+                        <svg
+                            lucideIcon="alert-circle"
+                            class="h-4 w-4 shrink-0 text-error"
+                        ></svg>
+                        <span>{{ t(joinError) }}</span>
+                    </div>
+                </div>
+            </div>
+        }
     </section>
 
-    <!-- Recent Activity -->
-    <section
-        class="overflow-hidden rounded-box border border-base-300 bg-base-100 p-4"
-    >
-        <app-section-title labelKey="common.recent_activity" />
-        @if (activities().length === 0) {
-            <app-empty-state
-                messageKey="dashboard.noActivity"
-                icon="inbox"
-                size="sm"
-            />
-        } @else {
-            <div class="custom-scrollbar mt-3 max-h-56 overflow-y-auto pr-2">
-                <ul class="timeline timeline-compact timeline-vertical">
+    <!-- Recent Activity / Quick Actions -->
+    <div class="grid grid-cols-1 gap-3 min-[1121px]:grid-cols-2">
+        <!-- Recent Activity -->
+        <section class="panel overflow-hidden">
+            <div class="panel-head">
+                <div class="panel-title">
+                    <svg
+                        lucideIcon="file-text"
+                        class="h-4 w-4 shrink-0 text-base-content/70"
+                    ></svg>
+                    <span class="truncate">{{
+                        t('common.recent_activity')
+                    }}</span>
+                </div>
+                <a class="btn btn-sm gap-1.5" routerLink="/about">
+                    <svg lucideIcon="external-link" class="h-3.5 w-3.5"></svg>
+                    {{ t('about_page.versionHistoryTitle') }}
+                </a>
+            </div>
+            @if (activities().length === 0) {
+                <app-empty-state
+                    messageKey="dashboard.noActivity"
+                    icon="inbox"
+                    size="sm"
+                />
+            } @else {
+                <div
+                    class="panel-body custom-scrollbar flex max-h-56 flex-col gap-2 overflow-y-auto"
+                >
                     @for (
                         activity of activities();
                         track trackActivity($index, activity)
                     ) {
-                        <li class="min-h-14">
-                            <div class="timeline-middle">
-                                <i-lucide
-                                    [name]="activity.icon"
-                                    class="h-4 w-4 text-primary"
-                                ></i-lucide>
-                            </div>
-                            <div
-                                class="timeline-end timeline-box w-full border-none bg-base-200 p-3 shadow-none"
-                            >
+                        <div class="kv-row items-center gap-2.5 px-2.5 py-2">
+                            <svg
+                                [lucideIcon]="activity.icon"
+                                class="h-4 w-4 shrink-0 text-primary"
+                            ></svg>
+                            <div class="min-w-0 flex-1">
                                 <p class="truncate text-sm font-semibold">
                                     {{ activity.title }}
                                 </p>
                                 <p
-                                    class="mt-1 truncate text-sm text-base-content/70"
+                                    class="truncate text-xs text-base-content/70"
                                 >
                                     {{ activity.description }}
                                 </p>
                             </div>
-                            @if (!$last) {
-                                <hr class="bg-base-300" />
-                            }
-                        </li>
+                            <span
+                                class="tag-mono shrink-0 tabular-nums"
+                                [class.tag-ok]="activity.type === 'server'"
+                                [class.tag-info]="activity.type === 'system'"
+                                [class.tag-warn]="activity.type === 'mod'"
+                            >
+                                @if (activity.dateLabel) {
+                                    {{ activity.dateLabel }}
+                                } @else {
+                                    {{ activity.timestamp | date: 'HH:mm' }}
+                                }
+                            </span>
+                        </div>
                     }
-                </ul>
+                </div>
+            }
+        </section>
+
+        <!-- Quick Actions -->
+        <section class="panel overflow-hidden">
+            <div class="panel-head">
+                <div class="panel-title">
+                    <svg
+                        lucideIcon="terminal"
+                        class="h-4 w-4 shrink-0 text-base-content/70"
+                    ></svg>
+                    <span class="truncate">{{
+                        t('dashboard.quickActions')
+                    }}</span>
+                </div>
             </div>
-        }
-    </section>
+            <div class="panel-body space-y-2">
+                <div class="grid grid-cols-2 gap-2">
+                    <button
+                        type="button"
+                        class="btn h-10 justify-start gap-2"
+                        (click)="onPingFavorites()"
+                        [disabled]="
+                            favoriteServers().length === 0 || pingingFavorites()
+                        "
+                    >
+                        @if (pingingFavorites()) {
+                            <span
+                                class="loading loading-spinner loading-xs shrink-0"
+                            ></span>
+                        } @else {
+                            <svg
+                                lucideIcon="activity"
+                                class="h-4 w-4 shrink-0"
+                            ></svg>
+                        }
+                        <span class="truncate">{{
+                            t('dashboard.pingFavorites')
+                        }}</span>
+                    </button>
+                    <a
+                        class="btn h-10 justify-start gap-2"
+                        routerLink="/mods/rext"
+                    >
+                        <svg lucideIcon="puzzle" class="h-4 w-4 shrink-0"></svg>
+                        <span class="truncate">{{ t('menu.mods_rext') }}</span>
+                    </a>
+                    <button
+                        type="button"
+                        class="btn h-10 justify-start gap-2"
+                        (click)="onOpenGameLog()"
+                        [disabled]="revealingGameLog()"
+                    >
+                        @if (revealingGameLog()) {
+                            <span
+                                class="loading loading-spinner loading-xs shrink-0"
+                            ></span>
+                        } @else {
+                            <svg
+                                lucideIcon="scroll-text"
+                                class="h-4 w-4 shrink-0"
+                            ></svg>
+                        }
+                        <span class="truncate">{{
+                            t('settings.gameLog.open')
+                        }}</span>
+                    </button>
+                    <a class="btn h-10 justify-start gap-2" routerLink="/about">
+                        <svg
+                            lucideIcon="download"
+                            class="h-4 w-4 shrink-0"
+                        ></svg>
+                        <span class="truncate">{{
+                            t('dashboard.checkUpdates')
+                        }}</span>
+                    </a>
+                </div>
+                @if (gameLogErrorKey(); as logError) {
+                    <div role="alert" class="alert-box alert-err items-center">
+                        <div class="flex items-center gap-2">
+                            <svg
+                                lucideIcon="alert-circle"
+                                class="h-4 w-4 shrink-0 text-error"
+                            ></svg>
+                            <span>{{ t(logError) }}</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        </section>
+    </div>
 </div>

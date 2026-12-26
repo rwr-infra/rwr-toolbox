@@ -6,7 +6,7 @@ import {
     output,
 } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 
 /** Sentinel returned by pageNumbers() for a gap in the page list. */
 const ELLIPSIS = -1;
@@ -22,14 +22,16 @@ const ELLIPSIS = -1;
     selector: 'app-pagination',
     standalone: true,
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [LucideAngularModule, TranslocoPipe],
+    imports: [LucideDynamicIcon, TranslocoPipe],
     template: `
         @if (totalPages() > 1 || hasInfo()) {
             <nav
-                class="flex flex-wrap items-center justify-between gap-3"
+                class="flex flex-wrap items-center justify-between gap-2"
                 [attr.aria-label]="'pagination.label' | transloco"
             >
-                <div class="text-sm text-base-content/70">
+                <div
+                    class="font-mono text-xs tabular-nums text-base-content/70"
+                >
                     <ng-content select="[info]" />
                 </div>
 
@@ -42,16 +44,16 @@ const ELLIPSIS = -1;
                             [attr.aria-label]="'pagination.prev' | transloco"
                             (click)="goTo(currentPage() - 1)"
                         >
-                            <i-lucide
-                                name="chevron-left"
-                                class="h-4 w-4"
-                            ></i-lucide>
+                            <svg
+                                lucideIcon="chevron-left"
+                                class="h-3.5 w-3.5"
+                            ></svg>
                         </button>
 
                         @for (page of pageNumbers(); track $index) {
                             @if (page === ellipsis) {
                                 <span
-                                    class="btn join-item btn-sm pointer-events-none text-base-content/50"
+                                    class="btn join-item btn-sm pointer-events-none font-mono text-base-content/50"
                                     aria-hidden="true"
                                 >
                                     …
@@ -59,7 +61,7 @@ const ELLIPSIS = -1;
                             } @else {
                                 <button
                                     type="button"
-                                    class="btn join-item btn-sm"
+                                    class="btn join-item btn-sm font-mono tabular-nums"
                                     [class.btn-primary]="page === currentPage()"
                                     [attr.aria-current]="
                                         page === currentPage() ? 'page' : null
@@ -78,10 +80,10 @@ const ELLIPSIS = -1;
                             [attr.aria-label]="'pagination.next' | transloco"
                             (click)="goTo(currentPage() + 1)"
                         >
-                            <i-lucide
-                                name="chevron-right"
-                                class="h-4 w-4"
-                            ></i-lucide>
+                            <svg
+                                lucideIcon="chevron-right"
+                                class="h-3.5 w-3.5"
+                            ></svg>
                         </button>
                     </div>
                 }

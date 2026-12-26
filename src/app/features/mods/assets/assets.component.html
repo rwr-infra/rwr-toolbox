@@ -1,274 +1,391 @@
-<div class="space-y-4 p-4" *transloco="let t">
-    <app-page-header titleKey="mods.assets.title" icon="archive" />
+<div class="space-y-3.5" *transloco="let t">
+    <app-page-header titleKey="mods.assets.title" icon="archive">
+        @if (archiveEnabled() && archiveDirectory()) {
+            <div actions class="flex flex-wrap items-center gap-2">
+                <span class="tag-mono tabular-nums">{{
+                    archiveEntries().length
+                }}</span>
+                <button
+                    type="button"
+                    class="btn btn-sm whitespace-nowrap"
+                    (click)="refreshList()"
+                    [disabled]="loading()"
+                    [attr.aria-busy]="loading()"
+                >
+                    @if (loading()) {
+                        <span
+                            class="loading loading-spinner loading-xs shrink-0"
+                        ></span>
+                    } @else {
+                        <svg
+                            lucideIcon="refresh-cw"
+                            class="h-3.5 w-3.5 shrink-0"
+                        ></svg>
+                    }
+                    {{ t('mods.assets.refresh') }}
+                </button>
+            </div>
+        }
+    </app-page-header>
 
     <!-- Onboarding: not enabled -->
     @if (!archiveEnabled()) {
-        <div class="card bg-base-200 shadow-sm">
-            <div class="card-body p-4 text-center">
-                <i-lucide
-                    name="archive"
-                    class="h-10 w-10 mx-auto text-base-content/30 mb-3"
-                ></i-lucide>
-                <h2 class="card-title text-base justify-center mb-2">
-                    {{ t('mods.assets.onboardingTitle') }}
-                </h2>
-                <p class="text-xs text-base-content/70 mb-4 max-w-md mx-auto">
-                    {{ t('mods.assets.onboardingDesc') }}
-                </p>
-                <button class="btn btn-primary btn-sm" routerLink="/settings">
-                    <i-lucide name="settings" class="h-4 w-4"></i-lucide>
-                    {{ t('mods.assets.openSettings') }}
-                </button>
+        <section class="panel">
+            <div class="panel-body">
+                <app-empty-state
+                    size="lg"
+                    icon="archive"
+                    messageKey="mods.assets.onboardingTitle"
+                    descriptionKey="mods.assets.onboardingDesc"
+                >
+                    <button
+                        action
+                        type="button"
+                        class="btn btn-primary btn-sm"
+                        routerLink="/settings"
+                    >
+                        <svg lucideIcon="settings" class="h-3.5 w-3.5"></svg>
+                        {{ t('mods.assets.openSettings') }}
+                    </button>
+                </app-empty-state>
             </div>
-        </div>
+        </section>
     }
 
     <!-- Enabled but no directory -->
     @if (archiveEnabled() && !archiveDirectory()) {
-        <div class="card bg-base-200 shadow-sm">
-            <div class="card-body p-4 text-center">
-                <i-lucide
-                    name="folder-open"
-                    class="h-10 w-10 mx-auto text-base-content/30 mb-3"
-                ></i-lucide>
-                <h2 class="card-title text-base justify-center mb-2">
-                    {{ t('mods.assets.noDirectoryTitle') }}
-                </h2>
-                <p class="text-xs text-base-content/70 mb-4 max-w-md mx-auto">
-                    {{ t('mods.assets.noDirectoryDesc') }}
-                </p>
-                <button class="btn btn-primary btn-sm" routerLink="/settings">
-                    <i-lucide name="settings" class="h-4 w-4"></i-lucide>
-                    {{ t('mods.assets.openSettings') }}
-                </button>
+        <section class="panel">
+            <div class="panel-body">
+                <app-empty-state
+                    size="lg"
+                    icon="folder-open"
+                    messageKey="mods.assets.noDirectoryTitle"
+                    descriptionKey="mods.assets.noDirectoryDesc"
+                >
+                    <button
+                        action
+                        type="button"
+                        class="btn btn-primary btn-sm"
+                        routerLink="/settings"
+                    >
+                        <svg lucideIcon="settings" class="h-3.5 w-3.5"></svg>
+                        {{ t('mods.assets.openSettings') }}
+                    </button>
+                </app-empty-state>
             </div>
-        </div>
+        </section>
     }
 
     <!-- Enabled and has directory -->
     @if (archiveEnabled() && archiveDirectory()) {
-        <div class="flex justify-between items-center mb-3">
-            <h2 class="text-sm font-bold text-base-content/70">
-                {{ t('mods.assets.title') }}
-            </h2>
-            <button
-                class="btn btn-ghost btn-xs"
-                (click)="refreshList()"
-                [disabled]="loading()"
-            >
-                @if (loading()) {
-                    <span class="loading loading-spinner loading-xs"></span>
-                } @else {
-                    <i-lucide name="refresh-cw" class="h-3.5 w-3.5"></i-lucide>
-                }
-                {{ t('mods.assets.refresh') }}
-            </button>
-        </div>
-
         @if (!hasEntries && !loading()) {
-            <div
-                class="text-center py-8 bg-base-200/50 rounded-box border-2 border-dashed border-base-300"
-            >
-                <i-lucide
-                    name="package"
-                    class="h-10 w-10 mx-auto text-base-content/30 mb-2"
-                ></i-lucide>
-                <p class="text-sm text-base-content/50">
-                    {{ t('mods.assets.empty') }}
-                </p>
-                <p class="text-xs text-base-content/50 mt-1">
-                    {{ t('mods.assets.emptyDesc') }}
-                </p>
-            </div>
+            <section class="panel">
+                <div class="panel-body">
+                    <app-empty-state
+                        size="md"
+                        icon="package"
+                        messageKey="mods.assets.empty"
+                        descriptionKey="mods.assets.emptyDesc"
+                    ></app-empty-state>
+                </div>
+            </section>
         }
 
         @if (hasEntries) {
-            <div
-                class="space-y-2 max-h-[500px] overflow-y-auto pr-1 custom-scrollbar"
-            >
-                @for (entry of archiveEntries(); track entry.id) {
-                    <div
-                        class="flex items-center justify-between p-3 bg-base-200/50 rounded-box border border-transparent hover:border-base-300 hover:bg-base-200 transition-all duration-150"
-                    >
-                        <div
-                            class="flex-1 min-w-0 cursor-pointer"
-                            (click)="openDetail(entry)"
+            <section class="panel">
+                <ul class="max-h-[500px] overflow-y-auto custom-scrollbar">
+                    @for (entry of archiveEntries(); track entry.id) {
+                        <li
+                            class="flex items-center justify-between gap-3 border-b border-subtle px-3.5 py-2.5 transition-colors last:border-b-0 hover-surface"
                         >
-                            <div class="flex items-center gap-2">
-                                <i-lucide
-                                    name="package"
-                                    class="h-4 w-4 text-base-content/50 shrink-0"
-                                ></i-lucide>
-                                <p
-                                    class="text-sm font-medium truncate"
-                                    [title]="entry.fileName"
-                                >
-                                    {{ entry.title || entry.fileName }}
-                                </p>
-                                @if (entry.version) {
-                                    <span class="badge badge-xs badge-neutral"
-                                        >v{{ entry.version }}</span
-                                    >
-                                }
-                            </div>
                             <div
-                                class="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-xs text-base-content/70"
+                                class="min-w-0 flex-1 cursor-pointer"
+                                (click)="openDetail(entry)"
                             >
-                                @if (entry.gameVersion) {
-                                    <span
-                                        >{{ t('mods.install.game_version') }}:
-                                        {{ entry.gameVersion }}</span
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <svg
+                                        lucideIcon="package"
+                                        class="h-4 w-4 shrink-0 text-base-content/50"
+                                    ></svg>
+                                    <p
+                                        class="min-w-0 truncate text-sm font-medium text-base-content"
+                                        [title]="entry.fileName"
                                     >
-                                }
-                                @if (
-                                    entry.authors && entry.authors.length > 0
-                                ) {
-                                    <span class="truncate max-w-[200px]">
-                                        {{ t('mods.install.authors') }}:
-                                        {{ entry.authors.join(', ') }}
-                                    </span>
-                                }
+                                        {{ entry.title || entry.fileName }}
+                                    </p>
+                                    @if (entry.version) {
+                                        <span class="tag-mono tabular-nums"
+                                            >v{{ entry.version }}</span
+                                        >
+                                    }
+                                </div>
+                                <div
+                                    class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/70"
+                                >
+                                    @if (entry.gameVersion) {
+                                        <span
+                                            class="inline-flex items-center gap-1.5"
+                                        >
+                                            {{
+                                                t('mods.install.game_version')
+                                            }}:
+                                            <span
+                                                class="tag-mono tabular-nums"
+                                                >{{ entry.gameVersion }}</span
+                                            >
+                                        </span>
+                                    }
+                                    @if (
+                                        entry.authors &&
+                                        entry.authors.length > 0
+                                    ) {
+                                        <span class="max-w-[240px] truncate">
+                                            {{ t('mods.install.authors') }}:
+                                            {{ entry.authors.join(', ') }}
+                                        </span>
+                                    }
+                                </div>
                             </div>
-                        </div>
 
-                        <div class="flex gap-1 ml-3 items-center shrink-0">
-                            <button
-                                class="btn btn-ghost btn-xs btn-square"
-                                (click)="onReinstall(entry)"
-                                [disabled]="loading()"
-                                title="{{ t('mods.assets.reinstall') }}"
-                            >
-                                <i-lucide
-                                    name="download"
-                                    class="h-3.5 w-3.5"
-                                ></i-lucide>
-                            </button>
-                            <button
-                                class="btn btn-ghost btn-xs btn-square text-error/60 hover:text-error hover:bg-error/10"
-                                (click)="onDelete(entry)"
-                                [disabled]="loading()"
-                                title="{{ t('mods.assets.delete') }}"
-                            >
-                                <i-lucide
-                                    name="trash-2"
-                                    class="h-3.5 w-3.5"
-                                ></i-lucide>
-                            </button>
-                        </div>
-                    </div>
-                }
-            </div>
+                            <div class="flex shrink-0 items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    class="btn btn-primary btn-sm btn-square"
+                                    (click)="onReinstall(entry)"
+                                    [disabled]="loading()"
+                                    [title]="t('mods.assets.reinstall')"
+                                    [attr.aria-label]="
+                                        t('mods.assets.reinstall')
+                                    "
+                                >
+                                    <svg
+                                        lucideIcon="download"
+                                        class="h-3.5 w-3.5"
+                                    ></svg>
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn btn-danger btn-sm btn-square"
+                                    (click)="onDelete(entry)"
+                                    [disabled]="loading()"
+                                    [title]="t('mods.assets.delete')"
+                                    [attr.aria-label]="t('mods.assets.delete')"
+                                >
+                                    <svg
+                                        lucideIcon="trash-2"
+                                        class="h-3.5 w-3.5"
+                                    ></svg>
+                                </button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </section>
         }
     }
 
     @if (error()) {
-        <div class="alert alert-error mt-4 py-2 px-3 text-sm">
-            <i-lucide name="alert-circle" class="h-4 w-4 shrink-0"></i-lucide>
-            <span>{{ error() }}</span>
+        <div class="alert-box alert-err" role="alert">
+            <svg
+                lucideIcon="alert-circle"
+                class="mt-0.5 h-4 w-4 shrink-0 text-error"
+            ></svg>
+            <span class="min-w-0 flex-1 text-xs break-all text-base-content">{{
+                error()
+            }}</span>
+        </div>
+    } @else if (noticeKey()) {
+        <div
+            class="alert-box alert-ok cursor-pointer"
+            role="status"
+            (click)="clearNotice()"
+        >
+            <svg
+                lucideIcon="check"
+                class="mt-0.5 h-4 w-4 shrink-0 text-success"
+            ></svg>
+            <span class="min-w-0 flex-1 text-xs text-base-content">{{
+                t(noticeKey()!)
+            }}</span>
         </div>
     }
 
     <!-- Detail Modal -->
     @if (showDetail && detailEntry) {
         <div class="modal modal-open">
-            <div class="modal-box max-w-2xl">
-                <h3 class="font-bold text-lg">
-                    {{ detailEntry.title || detailEntry.fileName }}
-                </h3>
-                <div class="divider"></div>
-                @if (detailInfo) {
-                    <div class="space-y-2 text-sm">
-                        <div class="flex justify-between">
-                            <span class="font-bold"
-                                >{{ t('mods.install.field_title') }}:</span
-                            >
-                            <span>{{ detailInfo.title }}</span>
+            <div
+                class="modal-box flex max-h-[calc(100vh-4rem)] max-w-2xl flex-col overflow-hidden rounded-box border border-strong bg-base-100 p-0"
+            >
+                <div class="modal-head">
+                    <h3
+                        class="min-w-0 truncate text-sm font-semibold text-base-content"
+                        [title]="detailEntry.title || detailEntry.fileName"
+                    >
+                        {{ detailEntry.title || detailEntry.fileName }}
+                    </h3>
+                    <button
+                        type="button"
+                        class="btn btn-sm btn-square shrink-0"
+                        (click)="closeDetail()"
+                        [attr.aria-label]="t('mods.install.close')"
+                    >
+                        <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
+                    </button>
+                </div>
+                <div
+                    class="modal-body flex-1 space-y-3 overflow-y-auto custom-scrollbar"
+                >
+                    @if (detailInfo) {
+                        <div>
+                            <div class="kv-row">
+                                <span class="text-xs text-base-content/70">{{
+                                    t('mods.install.field_title')
+                                }}</span>
+                                <span
+                                    class="text-right text-xs font-medium text-base-content"
+                                    >{{ detailInfo.title }}</span
+                                >
+                            </div>
+                            <div class="kv-row">
+                                <span class="text-xs text-base-content/70">{{
+                                    t('mods.install.description')
+                                }}</span>
+                                <span
+                                    class="text-right text-xs text-base-content"
+                                    >{{ detailInfo.description }}</span
+                                >
+                            </div>
+                            <div class="kv-row">
+                                <span class="text-xs text-base-content/70">{{
+                                    t('mods.install.version')
+                                }}</span>
+                                <span
+                                    class="font-mono text-xs text-base-content tabular-nums"
+                                    >{{ detailInfo.version }}</span
+                                >
+                            </div>
+                            <div class="kv-row">
+                                <span class="text-xs text-base-content/70">{{
+                                    t('mods.install.game_version')
+                                }}</span>
+                                <span
+                                    class="font-mono text-xs text-base-content tabular-nums"
+                                    >{{ detailInfo.game_version }}</span
+                                >
+                            </div>
+                            <div class="kv-row">
+                                <span class="text-xs text-base-content/70">{{
+                                    t('mods.install.authors')
+                                }}</span>
+                                <span
+                                    class="text-right text-xs text-base-content"
+                                    >{{ detailInfo.authors.join(', ') }}</span
+                                >
+                            </div>
                         </div>
-                        <div class="flex justify-between">
-                            <span class="font-bold"
-                                >{{ t('mods.install.description') }}:</span
+                        <div class="space-y-2">
+                            <div class="flex items-center gap-2">
+                                <span
+                                    class="text-xs font-semibold text-base-content"
+                                >
+                                    {{ t('mods.install.file_list') }}
+                                </span>
+                                <span class="tag-mono tabular-nums">{{
+                                    detailInfo.file_log_info.length
+                                }}</span>
+                            </div>
+                            <div
+                                class="max-h-56 overflow-y-auto rounded-field border border-subtle bg-input-surface p-2.5 custom-scrollbar"
                             >
-                            <span class="text-right">{{
-                                detailInfo.description
-                            }}</span>
+                                <ul class="space-y-1">
+                                    @for (
+                                        file of detailInfo.file_log_info;
+                                        track file
+                                    ) {
+                                        <li
+                                            class="font-mono text-xs text-base-content"
+                                        >
+                                            {{ file }}
+                                        </li>
+                                    }
+                                </ul>
+                            </div>
                         </div>
-                        <div class="flex justify-between">
-                            <span class="font-bold"
-                                >{{ t('mods.install.version') }}:</span
-                            >
-                            <span>{{ detailInfo.version }}</span>
+                    } @else {
+                        <div class="flex justify-center py-6">
+                            <span
+                                class="loading loading-spinner loading-md"
+                            ></span>
                         </div>
-                        <div class="flex justify-between">
-                            <span class="font-bold"
-                                >{{ t('mods.install.game_version') }}:</span
-                            >
-                            <span>{{ detailInfo.game_version }}</span>
-                        </div>
-                        <div class="flex justify-between">
-                            <span class="font-bold"
-                                >{{ t('mods.install.authors') }}:</span
-                            >
-                            <span>{{ detailInfo.authors.join(', ') }}</span>
-                        </div>
-                    </div>
-                    <div class="divider"></div>
-                    <div class="text-xs text-base-content/70 mb-2">
-                        {{ t('mods.install.file_list') }} ({{
-                            detailInfo.file_log_info.length
-                        }})
-                    </div>
-                    <div class="h-48 overflow-y-auto bg-base-300 rounded p-2">
-                        <ul class="space-y-1">
-                            @for (
-                                file of detailInfo.file_log_info;
-                                track file
-                            ) {
-                                <li class="text-xs font-mono">{{ file }}</li>
-                            }
-                        </ul>
-                    </div>
-                } @else {
-                    <div class="flex justify-center py-6">
-                        <span class="loading loading-spinner loading-md"></span>
-                    </div>
-                }
-                <div class="modal-action">
-                    <button class="btn btn-sm" (click)="closeDetail()">
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button
+                        type="button"
+                        class="btn btn-sm"
+                        (click)="closeDetail()"
+                    >
                         {{ t('mods.install.close') }}
                     </button>
                 </div>
             </div>
-            <div class="modal-backdrop" (click)="closeDetail()"></div>
+            <div
+                class="modal-backdrop scrim-backdrop"
+                (click)="closeDetail()"
+            ></div>
         </div>
     }
 
     <!-- Delete Confirm Modal -->
     @if (showDeleteConfirm && deleteTarget) {
         <div class="modal modal-open">
-            <div class="modal-box">
-                <h3 class="font-bold text-lg">
-                    {{ t('mods.assets.confirmDeleteTitle') }}
-                </h3>
-                <p class="py-4 text-sm">
-                    {{
-                        t('mods.assets.confirmDeleteDesc', {
-                            name: deleteTarget.title || deleteTarget.fileName,
-                        })
-                    }}
-                </p>
-                <div class="modal-action">
-                    <button class="btn btn-sm" (click)="closeDeleteModal()">
+            <div
+                class="modal-box max-w-md overflow-hidden rounded-box border border-strong bg-base-100 p-0"
+            >
+                <div class="modal-head">
+                    <h3 class="text-sm font-semibold text-base-content">
+                        {{ t('mods.assets.confirmDeleteTitle') }}
+                    </h3>
+                    <button
+                        type="button"
+                        class="btn btn-sm btn-square shrink-0"
+                        (click)="closeDeleteModal()"
+                        [attr.aria-label]="t('common.close')"
+                    >
+                        <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-sm text-base-content/70">
+                        {{
+                            t('mods.assets.confirmDeleteDesc', {
+                                name:
+                                    deleteTarget.title || deleteTarget.fileName,
+                            })
+                        }}
+                    </p>
+                </div>
+                <div class="modal-foot">
+                    <button
+                        type="button"
+                        class="btn btn-sm"
+                        (click)="closeDeleteModal()"
+                    >
                         {{ t('common.no') }}
                     </button>
                     <button
-                        class="btn btn-sm btn-error"
+                        type="button"
+                        class="btn btn-danger btn-sm"
                         (click)="confirmDelete()"
                     >
                         {{ t('common.yes') }}
                     </button>
                 </div>
             </div>
-            <div class="modal-backdrop" (click)="closeDeleteModal()"></div>
+            <div
+                class="modal-backdrop scrim-backdrop"
+                (click)="closeDeleteModal()"
+            ></div>
         </div>
     }
 </div>

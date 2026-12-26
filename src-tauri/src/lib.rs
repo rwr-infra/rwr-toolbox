@@ -7,8 +7,10 @@ mod localization;
 mod ping;
 pub mod rext;
 mod rwrmi;
+mod steam_detect;
 mod steam_launch;
 pub mod steam_library;
+mod steam_registry;
 mod utils;
 mod version_check;
 mod weapons;
@@ -52,9 +54,19 @@ pub struct ThemePreference {
 
 /// Detect the operating system's current theme preference
 #[tauri::command]
-async fn get_system_theme() -> Result<SystemTheme, String> {
+async fn get_system_theme(app: tauri::AppHandle) -> Result<SystemTheme, String> {
     let platform = std::env::consts::OS;
-    let theme_type = detect_theme_for_platform(platform)?;
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let window_theme = detect_window_theme(&app);
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let window_theme = {
+        let _ = &app;
+        None
+    };
+    let theme_type = match window_theme {
+        Some(theme) => theme,
+        None => detect_theme_for_platform(platform)?,
+    };
     let detected_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| format!("Time error: {}", e))?
@@ -65,6 +77,17 @@ async fn get_system_theme() -> Result<SystemTheme, String> {
         detected_at,
         platform: platform.to_string(),
     })
+}
+
+/// Detect theme from the main window's current theme; returns None if unavailable.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn detect_window_theme(app: &tauri::AppHandle) -> Option<String> {
+    let window = app.get_webview_window("main")?;
+    match window.theme() {
+        Ok(tauri::Theme::Dark) => Some("dark".to_string()),
+        Ok(_) => Some("light".to_string()),
+        Err(_) => None,
+    }
 }
 
 /// Get the user's saved theme preference from the store
@@ -129,16 +152,15 @@ fn detect_theme_for_platform(platform: &str) -> Result<String, String> {
         #[cfg(target_os = "macos")]
         "macos" => detect_theme_macos(),
         #[cfg(not(target_os = "macos"))]
-        "macos" => Ok("light".to_string()),
+        "macos" => Err("macOS theme detection is not available on this platform".to_string()),
         "linux" => detect_theme_linux(),
         #[cfg(target_os = "windows")]
         "windows" => detect_theme_windows(),
         #[cfg(not(target_os = "windows"))]
-        "windows" => Ok("light".to_string()),
-        _ => {
-            // Fallback for unknown platforms - default to light
-            Ok("light".to_string())
-        }
+        "windows" => Err("Windows theme detection is not available on this platform".to_string()),
+        _ => Err(format!(
+            "Theme detection is not supported on platform: {platform}"
+        )),
     }
 }
 
@@ -154,7 +176,7 @@ fn detect_theme_macos() -> Result<String, String> {
     match output {
         Ok(out) if String::from_utf8_lossy(&out.stdout).contains("Dark") => Ok("dark".to_string()),
         Ok(_) => Ok("light".to_string()),
-        Err(_) => Ok("light".to_string()), // Fallback if command fails
+        Err(e) => Err(format!("Failed to run defaults command: {e}")), // Fallback if command fails
     }
 }
 
@@ -167,7 +189,7 @@ fn detect_theme_linux() -> Result<String, String> {
         .output();
 
     match output {
-        Ok(out) => {
+        Ok(out) if out.status.success() => {
             let theme = String::from_utf8_lossy(&out.stdout);
             // Check if theme name contains "dark" (case-insensitive)
             if theme.to_lowercase().contains("dark") {
@@ -176,33 +198,111 @@ fn detect_theme_linux() -> Result<String, String> {
                 Ok("light".to_string())
             }
         }
-        Err(_) => Ok("light".to_string()), // Fallback if gsettings not available
+        Ok(out) => Err(format!(
+            "gsettings command failed with status: {}",
+            out.status
+        )),
+        Err(e) => Err(format!("Failed to run gsettings command: {e}")),
     }
 }
 
 /// Detect theme on Windows using registry
-/// Note: This is a simplified version - full implementation requires windows-rs crate
+/// Reads HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme
+/// where 0 = dark and 1 = light.
 #[cfg(target_os = "windows")]
 fn detect_theme_windows() -> Result<String, String> {
-    // Default to light for now - full implementation would read:
-    // HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize
-    // AppsUseLightTheme: 0 = dark, 1 = light
-    Ok("light".to_string())
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let output = Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "/v",
+            "AppsUseLightTheme",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+
+    match output {
+        Ok(out) if out.status.success() => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            windows_theme_from_use_light(parse_windows_apps_use_light_theme(&stdout))
+                .map(str::to_string)
+        }
+        Ok(out) => Err(format!("reg query failed with status: {}", out.status)),
+        Err(e) => Err(format!("Failed to run reg query: {e}")),
+    }
+}
+
+/// Map a parsed `AppsUseLightTheme` value to a theme string.
+/// `Some(true)` is light, `Some(false)` is dark, `None` is an error.
+#[cfg(any(target_os = "windows", test))]
+fn windows_theme_from_use_light(use_light_theme: Option<bool>) -> Result<&'static str, String> {
+    match use_light_theme {
+        Some(true) => Ok("light"),
+        Some(false) => Ok("dark"),
+        None => Err("Could not read AppsUseLightTheme from registry".to_string()),
+    }
+}
+
+/// Parse the `AppsUseLightTheme` value from `reg query` output.
+/// Returns `Some(true)` for light (`0x1`), `Some(false)` for dark (`0x0`),
+/// or `None` if the value is missing or unrecognized.
+#[cfg(any(target_os = "windows", test))]
+fn parse_windows_apps_use_light_theme(output: &str) -> Option<bool> {
+    for line in output.lines() {
+        let mut tokens = line.split_whitespace();
+        if tokens.next() != Some("AppsUseLightTheme") {
+            continue;
+        }
+        // Format: `AppsUseLightTheme    REG_DWORD    0x0`
+        let _value_type = tokens.next();
+        let value = tokens.next()?;
+        let hex = value
+            .strip_prefix("0x")
+            .or_else(|| value.strip_prefix("0X"))?;
+        return match u32::from_str_radix(hex, 16).ok()? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        };
+    }
+    None
+}
+
+/// Default timeout for `proxy_fetch` when the caller passes none.
+const DEFAULT_PROXY_TIMEOUT_MS: u64 = 30_000;
+/// Smallest timeout accepted by `proxy_fetch`, in milliseconds.
+const MIN_PROXY_TIMEOUT_MS: u64 = 1;
+/// Largest timeout accepted by `proxy_fetch`, in milliseconds.
+const MAX_PROXY_TIMEOUT_MS: u64 = 120_000;
+
+/// Resolve the effective `proxy_fetch` timeout, defaulting to 30 s and
+/// clamping explicit values to `[1ms, 120s]`.
+fn proxy_timeout_ms(timeout_ms: Option<u64>) -> u64 {
+    timeout_ms
+        .unwrap_or(DEFAULT_PROXY_TIMEOUT_MS)
+        .clamp(MIN_PROXY_TIMEOUT_MS, MAX_PROXY_TIMEOUT_MS)
+}
+
+/// Parse a `proxy_fetch` URL and reject schemes other than `http`/`https`.
+fn validate_proxy_url(url: &str) -> Result<Url, String> {
+    let parsed = Url::parse(url).map_err(|e| format!("Invalid URL: {}", e))?;
+    match parsed.scheme() {
+        "http" | "https" => Ok(parsed),
+        scheme => Err(format!("Unsupported URL scheme: {}", scheme)),
+    }
 }
 
 /// Simple text fetch proxy to bypass WebView CORS.
 #[tauri::command]
 async fn proxy_fetch(url: &str, timeout_ms: Option<u64>) -> Result<String, String> {
-    let parsed = Url::parse(url).map_err(|e| format!("Invalid URL: {}", e))?;
-
-    let builder = Client::builder();
-    let builder = if let Some(ms) = timeout_ms {
-        builder.timeout(Duration::from_millis(ms))
-    } else {
-        builder
-    };
-
-    let client = builder
+    let parsed = validate_proxy_url(url)?;
+    let client = Client::builder()
+        .timeout(Duration::from_millis(proxy_timeout_ms(timeout_ms)))
         .build()
         .map_err(|e| format!("Client build error: {}", e))?;
 
@@ -210,13 +310,13 @@ async fn proxy_fetch(url: &str, timeout_ms: Option<u64>) -> Result<String, Strin
         .get(parsed)
         .send()
         .await
-        .map_err(|e| format!("Request error: {}", e))?;
+        .map_err(|e| format!("Request error: {}", e.without_url()))?;
 
     let status = res.status();
     let text = res
         .text()
         .await
-        .map_err(|e| format!("Read body error: {}", e))?;
+        .map_err(|e| format!("Read body error: {}", e.without_url()))?;
 
     if status.is_success() {
         Ok(text)
@@ -333,6 +433,7 @@ pub fn run() {
             rext::commands::rext_update_core,
             steam_launch::steam_check_rwr_available,
             steam_launch::steam_launch_rwr,
+            steam_detect::detect_rwr_install,
             version_check::get_update_status,
             version_check::trigger_version_check,
             version_check::dismiss_update,
@@ -341,3 +442,6 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
+#[cfg(test)]
+mod tests;

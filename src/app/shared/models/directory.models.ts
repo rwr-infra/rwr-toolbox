@@ -94,6 +94,47 @@ export type DirectoryErrorCode =
     | 'duplicate_directory'; // Directory already in configured list
 
 /**
+ * Where a detected Steam game installation came from.
+ * Ordered from highest to lowest credibility.
+ */
+export type InstallSource =
+    | 'uninstall'
+    | 'manifest'
+    | 'steamPath'
+    | 'wellKnown'
+    | 'envFallback';
+
+/**
+ * Why a detected installation candidate is not a valid game directory.
+ */
+export type DetectWarning =
+    | 'drive_missing'
+    | 'not_a_steam_layout'
+    | 'not_installed';
+
+/**
+ * Read-only Steam game installation candidate from `detect_rwr_install`.
+ */
+export interface DetectedInstall {
+    /** Normalized game installation base directory */
+    path: string;
+    /** Signal that produced this candidate */
+    source: InstallSource;
+    /** Steam root used for discovery, when known */
+    steamRoot: string | null;
+    /** Steam library containing the game, when known */
+    libraryRoot: string | null;
+    /** Whether the directory passes game install validation */
+    valid: boolean;
+    /** Number of game packages found in a valid directory */
+    packageCount: number | null;
+    /** Steam appmanifest StateFlags, informational only */
+    stateFlags: number | null;
+    /** Reason an invalid candidate was rejected */
+    reason: DetectWarning | null;
+}
+
+/**
  * Progress tracking for multi-directory scanning
  */
 export interface ScanProgress {

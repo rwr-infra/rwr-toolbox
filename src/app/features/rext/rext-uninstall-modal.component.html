@@ -1,0 +1,99 @@
+<!-- Uninstall confirmation -->
+<div
+    class="modal modal-open"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="rext-uninstall-title"
+    (keydown.escape)="onClose()"
+    *transloco="let t"
+>
+    <div
+        class="modal-box max-w-md overflow-hidden rounded-box border border-strong bg-base-100 p-0"
+    >
+        <div class="modal-head">
+            <h3
+                #uninstallTitle
+                id="rext-uninstall-title"
+                tabindex="-1"
+                class="flex min-w-0 items-center gap-2 text-sm font-semibold text-base-content"
+            >
+                <svg
+                    lucideIcon="trash-2"
+                    class="h-4 w-4 shrink-0 text-error"
+                ></svg>
+                <span class="truncate">
+                    {{
+                        t(
+                            target().isCore
+                                ? 'rext.core.uninstallTitle'
+                                : 'rext.plugins.uninstallTitle'
+                        )
+                    }}
+                </span>
+            </h3>
+            <button
+                type="button"
+                class="btn btn-sm btn-square shrink-0"
+                (click)="onClose()"
+                [attr.aria-label]="t('common.close')"
+            >
+                <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
+            </button>
+        </div>
+        <div class="modal-body space-y-3">
+            <p class="break-all text-sm text-base-content/70">
+                {{
+                    target().isCore
+                        ? t('rext.core.uninstallConfirm', {
+                              name: target().name,
+                          })
+                        : t('rext.plugins.uninstallConfirm', {
+                              name: target().name,
+                          })
+                }}
+            </p>
+            @if (!target().isCore) {
+                <label class="flex cursor-pointer items-start gap-2.5">
+                    <input
+                        type="checkbox"
+                        class="checkbox checkbox-sm checkbox-warning"
+                        [(ngModel)]="cascadeUninstall"
+                    />
+                    <span class="text-sm text-base-content">{{
+                        t('rext.plugins.cascadeUninstall')
+                    }}</span>
+                </label>
+            }
+            <div class="space-y-1">
+                <label class="flex cursor-pointer items-start gap-2.5">
+                    <input
+                        type="checkbox"
+                        class="checkbox checkbox-sm checkbox-error"
+                        [(ngModel)]="removeConfigOnUninstall"
+                    />
+                    <span class="text-sm text-base-content">{{
+                        t('rext.plugins.removeConfig')
+                    }}</span>
+                </label>
+                <p class="text-xs text-base-content/50">
+                    {{ t('rext.plugins.removeConfigHint') }}
+                </p>
+            </div>
+        </div>
+        <div class="modal-foot">
+            <button type="button" class="btn btn-sm" (click)="onClose()">
+                {{ t('common.cancel') }}
+            </button>
+            <button
+                type="button"
+                class="btn btn-danger btn-sm"
+                (click)="onConfirm()"
+                [disabled]="loading()"
+            >
+                <svg lucideIcon="trash-2" class="h-3.5 w-3.5"></svg>
+                {{ t('rext.plugins.uninstall') }}
+            </button>
+        </div>
+    </div>
+    <div class="modal-backdrop scrim-backdrop" (click)="onClose()"></div>
+</div>

@@ -55,6 +55,12 @@ Thumbs.db
 # Local working notes and slide decks stay out of the repository
 /docs
 /slides
+/my-video
+/test-data
+/*.zip
+
+# Local agent skills (development-time helpers, not shipped)
+/.agents
 
 # docs for AI
 # /docs-ai
@@ -70,6 +76,7 @@ Thumbs.db
 /.augment
 /.kilo
 /.codegraph
+/.zcode
 
 # spec-kit runtime / cache
 .speckit/

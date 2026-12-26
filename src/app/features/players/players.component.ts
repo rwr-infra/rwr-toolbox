@@ -1,26 +1,32 @@
-import { Component, inject, OnInit, computed, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { LucideAngularModule } from 'lucide-angular';
+import {
+    Component,
+    inject,
+    OnInit,
+    computed,
+    signal,
+    ChangeDetectionStrategy,
+} from '@angular/core';
+
+import { LucideDynamicIcon } from '@lucide/angular';
 import {
     TranslocoDirective,
     TranslocoPipe,
     TranslocoService,
 } from '@jsverse/transloco';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import {
     Player,
     PlayerFilter,
     PlayerSortField,
     PlayerDatabase,
-    PlayerColumn,
     PlayerColumnKey,
 } from '../../shared/models/player.models';
-import { PlayerService } from './services/player.service';
+import { PlayerService, PlayerServiceError } from './services/player.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { PLAYER_COLUMNS } from './player-columns';
 import { ScrollingModeService } from '../shared/services/scrolling-mode.service';
 import {
     EmptyStateComponent,
-    FilterToolbarComponent,
     PageHeaderComponent,
 } from '../../shared/components';
 import { HighlightPipe } from '../../shared/pipes/highlight.pipe';
@@ -32,15 +38,14 @@ import { HighlightPipe } from '../../shared/pipes/highlight.pipe';
     selector: 'app-players',
     standalone: true,
     imports: [
-        CommonModule,
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
         TranslocoPipe,
         EmptyStateComponent,
-        FilterToolbarComponent,
         PageHeaderComponent,
         HighlightPipe,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './players.component.html',
 })
 export class PlayersComponent implements OnInit {
@@ -57,7 +62,8 @@ export class PlayersComponent implements OnInit {
     readonly hasNextPage = this.playerService.hasNextPageSig;
     readonly hasPreviousPage = this.playerService.hasPreviousPageSig;
 
-    // Available databases
+    // Available databases — single-database model only (upstream rwr_stats
+    // serves one database per query; there is no "all databases" endpoint)
     databases: PlayerDatabase[] = ['invasion', 'pacific', 'prereset_invasion'];
 
     // Page size options
@@ -69,14 +75,57 @@ export class PlayersComponent implements OnInit {
     // Local component state with signals
     selectedDatabase = signal<PlayerDatabase>('invasion');
     filter = signal<PlayerFilter>({});
-    searchInput = signal<string>('');
+    searchInput = signal<string>(''); // input value only — no live requests
     sortField = signal<PlayerSortField>('score');
     pageSize = signal<number>(20);
+    // SID proximity mode: anchored on a player, pages slide a window over the
+    // full ranked list instead of jumping to page numbers
+    sidAnchor = signal<string | null>(null);
+    private sidWindowStart = signal<number>(0);
+    // Clipboard feedback for the share card button
+    shareState = signal<'idle' | 'busy' | 'copied' | 'failed'>('idle');
+    // Frontend-only inspector selection (derives from the loaded slice)
+    selectedPlayerId = signal<string | null>(null);
 
     // Computed state
     readonly isTableOnlyMode = computed(() =>
         this.scrollingModeService.isTableOnlyMode(),
     );
+
+    readonly hasError = computed(() => this.error() !== null);
+
+    readonly errorKey = computed(
+        () => `players.errors.${this.error()?.code ?? 'unknown'}`,
+    );
+
+    readonly errorFromCache = computed(() => this.error()?.fromCache === true);
+
+    readonly errorDetail = computed(() => this.error()?.message ?? '');
+
+    readonly isInSidMode = computed(() => this.sidAnchor() !== null);
+
+    /**
+     * Number of table columns currently rendered — the sticky pair plus the
+     * action column and every visible middle column; used for the SID
+     * banner row's colspan
+     */
+    readonly sidColspan = computed(() => {
+        const visibleMiddle = this.columns.filter(
+            (c) =>
+                c.key !== 'rowNumber' &&
+                c.key !== 'username' &&
+                c.key !== 'action' &&
+                this.isColumnVisible(c.key),
+        ).length;
+        return visibleMiddle + 3;
+    });
+
+    /** Player shown in the share-card modal (null = closed) */
+    shareTarget = signal<Player | null>(null);
+
+    readonly hasActiveSearch = computed(() => !!this.filter().search);
+
+    readonly isFavoritesOnly = computed(() => !!this.filter().isFavorite);
 
     filteredPlayers = computed(() => {
         const allPlayers = this.players();
@@ -91,31 +140,15 @@ export class PlayersComponent implements OnInit {
                 p.username.toLowerCase().includes(search),
             );
         }
-        if (currentFilter.minKills !== undefined) {
-            filtered = filtered.filter(
-                (p) => p.kills >= currentFilter.minKills!,
-            );
-        }
-        if (currentFilter.maxKills !== undefined) {
-            filtered = filtered.filter(
-                (p) => p.kills <= currentFilter.maxKills!,
-            );
-        }
-        if (currentFilter.minKd !== undefined) {
-            filtered = filtered.filter((p) => p.kd >= currentFilter.minKd!);
-        }
-        if (currentFilter.minTimePlayed !== undefined) {
-            filtered = filtered.filter(
-                (p) => p.timePlayed >= currentFilter.minTimePlayed!,
-            );
-        }
         if (currentFilter.isFavorite) {
             filtered = filtered.filter((p) =>
                 this.settingsService.isFavorite(p.id, 'player'),
             );
         }
 
-        // Inline sorting (descending only)
+        // Inline sorting (descending only — the upstream rwr_stats table
+        // carries no ascending direction; re-clicking the active field
+        // resets to score instead of flipping direction)
         const sorted = [...filtered].sort((a, b) => {
             switch (currentSortField) {
                 case 'username':
@@ -166,19 +199,26 @@ export class PlayersComponent implements OnInit {
     }
 
     /**
-     * Handle database change
+     * Handle database change — resets search, SID window and paging
      */
     onDatabaseChange(event: Event) {
         const value = (event.target as HTMLSelectElement).value;
         this.selectedDatabase.set(value as PlayerDatabase);
+        this.sidAnchor.set(null);
+        this.sidWindowStart.set(0);
+        this.selectedPlayerId.set(null);
+        this.filter.update((f) => ({ ...f, search: undefined }));
+        this.searchInput.set('');
         this.loadData(1);
     }
 
     /**
-     * Handle search input Enter key
+     * Search fires on Enter or button click only (upstream rwr_stats is a
+     * page-level HTML query; the input event never triggers a request)
      */
     onSearchKeydown(event: KeyboardEvent) {
         if (event.key === 'Enter') {
+            event.preventDefault();
             this.applySearch();
         }
     }
@@ -191,16 +231,21 @@ export class PlayersComponent implements OnInit {
     }
 
     /**
-     * Clear search
+     * Mirror the input value into the signal for the clear button and
+     * placeholder styling — this never issues a request
+     */
+    onSearchInput(event: Event): void {
+        this.searchInput.set((event.target as HTMLInputElement).value);
+    }
+
+    /**
+     * Clear the search box and re-query the unfiltered list
      */
     clearSearch() {
         this.searchInput.set('');
         this.filter.update((f) => ({ ...f, search: undefined }));
+        this.sidAnchor.set(null);
         this.loadData(1);
-    }
-
-    onSearchInput(event: Event): void {
-        this.searchInput.set((event.target as HTMLInputElement).value);
     }
 
     private applySearch(): void {
@@ -209,11 +254,39 @@ export class PlayersComponent implements OnInit {
             ...f,
             search: search || undefined,
         }));
+        this.sidAnchor.set(null);
         this.loadData(1);
     }
 
     /**
-     * Handle favorites toggle change
+     * Enter SID proximity mode anchored on a player from the current list
+     */
+    enterSidMode(username: string): void {
+        this.sidAnchor.set(username);
+        this.sidWindowStart.set(0);
+        this.loadData(1);
+    }
+
+    /**
+     * Open the share-card modal for a player
+     */
+    openShareCard(player: Player): void {
+        this.shareTarget.set(player);
+        this.shareState.set('idle');
+    }
+
+    closeShareCard(): void {
+        this.shareTarget.set(null);
+    }
+
+    exitSidMode(): void {
+        this.sidAnchor.set(null);
+        this.sidWindowStart.set(0);
+        this.loadData(1);
+    }
+
+    /**
+     * Favorites toggle — client-side over the loaded page(s)
      */
     onFavoritesToggleChange(event: Event) {
         const checked = (event.target as HTMLInputElement).checked;
@@ -221,13 +294,14 @@ export class PlayersComponent implements OnInit {
     }
 
     /**
-     * Handle sort changes
+     * Sort clicks stay on descending semantics: re-clicking the active field
+     * resets to score (no ascending direction exists upstream)
      */
     onSortChange(field: PlayerSortField) {
-        // Toggle: if clicking the same field, clear selection; otherwise select new field
         this.sortField.update((currentField) =>
             currentField === field ? 'score' : field,
         );
+        this.sidAnchor.set(null);
         this.loadData(1);
     }
 
@@ -237,6 +311,7 @@ export class PlayersComponent implements OnInit {
     onPageSizeChange(event: Event) {
         const value = (event.target as HTMLSelectElement).value;
         this.pageSize.set(parseInt(value, 10));
+        this.sidWindowStart.set(0);
         this.loadData(1);
     }
 
@@ -255,7 +330,7 @@ export class PlayersComponent implements OnInit {
     }
 
     /**
-     * Refresh player list
+     * Refresh player list (bypasses the local cache)
      */
     onRefresh() {
         this.playerService.clearCache(this.selectedDatabase());
@@ -263,9 +338,16 @@ export class PlayersComponent implements OnInit {
     }
 
     /**
-     * Navigate to previous page
+     * Navigate to previous page. In SID mode this slides the proximity
+     * window over the anchored player's neighborhood.
      */
     onPreviousPage() {
+        if (this.sidAnchor() !== null) {
+            this.sidWindowStart.update((start) =>
+                Math.max(0, start - this.pageSize()),
+            );
+            return;
+        }
         const current = this.currentPage();
         if (current > 1) {
             this.loadData(current - 1);
@@ -273,13 +355,138 @@ export class PlayersComponent implements OnInit {
     }
 
     /**
-     * Navigate to next page
+     * Navigate to next page (SID mode slides the window forward)
      */
     onNextPage() {
+        if (this.sidAnchor() !== null) {
+            this.sidWindowStart.update((start) => start + this.pageSize());
+            return;
+        }
         const current = this.currentPage();
         if (this.hasNextPage()) {
             this.loadData(current + 1);
         }
+    }
+
+    /**
+     * The page slice on screen: plain cursor pages normally, the SID window
+     * (anchored ±pageSize rows) while SID proximity mode is active
+     */
+    readonly visiblePlayers = computed(() => {
+        const anchor = this.sidAnchor();
+        if (anchor === null) {
+            return this.filteredPlayers();
+        }
+        const anchorIndex = this.filteredPlayers().findIndex(
+            (p) => p.username === anchor,
+        );
+        if (anchorIndex === -1) {
+            return [];
+        }
+        return this.filteredPlayers().slice(
+            this.sidWindowIndex(anchorIndex),
+            this.sidWindowIndex(anchorIndex) + this.pageSize(),
+        );
+    });
+
+    /**
+     * First row index of the SID proximity window: defaults to ten rows
+     * above the anchor, clamped to the fetched list
+     */
+    private sidWindowIndex(anchorIndex: number): number {
+        const wanted = this.sidWindowStart() || Math.max(0, anchorIndex - 10);
+        const max = Math.max(
+            0,
+            this.filteredPlayers().length - this.pageSize(),
+        );
+        return Math.max(0, Math.min(wanted, max));
+    }
+
+    readonly sidHasPrevious = computed(() => this.sidWindowStart() > 0);
+
+    readonly sidHasNext = computed(() => {
+        const anchor = this.sidAnchor();
+        if (anchor === null) return false;
+        const anchorIndex = this.filteredPlayers().findIndex(
+            (p) => p.username === anchor,
+        );
+        if (anchorIndex === -1) return false;
+        return (
+            this.sidWindowIndex(anchorIndex) + this.pageSize() <
+            this.filteredPlayers().length
+        );
+    });
+
+    /** First absolute row number shown in the SID window */
+    readonly sidWindowFrom = computed(() => {
+        const anchor = this.sidAnchor();
+        if (anchor === null) return 0;
+        const anchorIndex = this.filteredPlayers().findIndex(
+            (p) => p.username === anchor,
+        );
+        if (anchorIndex === -1) return 0;
+        return this.sidWindowIndex(anchorIndex) + 1;
+    });
+
+    readonly sidWindowTo = computed(
+        () => this.sidWindowFrom() + this.visiblePlayers().length - 1,
+    );
+
+    readonly sidAnchorMissing = computed(() => {
+        const anchor = this.sidAnchor();
+        return (
+            anchor !== null &&
+            this.players().length > 0 &&
+            !this.players().some((p) => p.username === anchor)
+        );
+    });
+
+    /** Player displayed in the right-hand inspector panel (frontend-only) */
+    readonly selectedPlayer = computed<Player | null>(() => {
+        const list = this.visiblePlayers();
+        const id = this.selectedPlayerId();
+        return list.find((p) => p.id === id) ?? list[0] ?? null;
+    });
+
+    onSelectPlayer(player: Player): void {
+        this.selectedPlayerId.set(player.id);
+    }
+
+    getKdTagClass(kd: number): string {
+        if (kd >= 1.5) return 'tag-ok';
+        if (kd >= 1.0) return 'tag-warn';
+        return 'tag-err';
+    }
+
+    /**
+     * Build the share-card text summary for a player
+     */
+    buildShareText(player: Player): string {
+        return this.translocoService.translate('players.share_text', {
+            username: player.username,
+            db: this.getDatabaseLabel(this.selectedDatabase()),
+            kd: player.kd.toFixed(2),
+            kills: player.kills,
+            deaths: player.deaths,
+            xp: player.rankProgression ?? 0,
+            time: player.timePlayedFormatted,
+        });
+    }
+
+    /**
+     * Copy the share card to the clipboard, tracking transient state
+     */
+    async onShareCard(player: Player): Promise<void> {
+        if (this.shareState() === 'busy') return;
+        this.shareState.set('busy');
+        try {
+            await writeText(this.buildShareText(player));
+            this.shareState.set('copied');
+        } catch (error) {
+            console.error('Failed to copy share card:', error);
+            this.shareState.set('failed');
+        }
+        setTimeout(() => this.shareState.set('idle'), 2000);
     }
 
     /**

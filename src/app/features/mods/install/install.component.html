@@ -1,69 +1,155 @@
-<div class="space-y-4 p-4" *transloco="let t">
-    <app-page-header titleKey="mods.install.title" icon="cloud-download" />
+<div class="space-y-3.5" *transloco="let t">
+    <app-page-header
+        titleKey="mods.install.title"
+        icon="cloud-download"
+        descriptionKey="mods.install.subtitle"
+    />
 
-    <!-- Stepper -->
-    <ul class="steps w-full mb-4">
-        <li class="step" [class.step-primary]="activeStep >= 0">
-            <span class="hidden sm:inline">{{ t('mods.install.step1') }}</span>
-            <span class="sm:hidden">1</span>
-        </li>
-        <li class="step" [class.step-primary]="activeStep >= 1">
-            <span class="hidden sm:inline">{{ t('mods.install.step2') }}</span>
-            <span class="sm:hidden">2</span>
-        </li>
-        <li class="step" [class.step-primary]="activeStep >= 2">
-            <span class="hidden sm:inline">{{ t('mods.install.step3') }}</span>
-            <span class="sm:hidden">3</span>
-        </li>
-    </ul>
+    <!-- Clickable 3-column wizard step cards -->
+    <div
+        class="grid grid-cols-3 gap-2 max-[900px]:grid-cols-1"
+        role="group"
+        [attr.aria-label]="t('mods.install.title')"
+    >
+        @for (step of steps; track step) {
+            <button
+                type="button"
+                class="flex min-w-0 items-center gap-2.5 rounded-box border bg-base-100 px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed"
+                [class.hover-surface]="step === 0 || !!modInfo"
+                [disabled]="step > 0 && !modInfo"
+                [attr.aria-current]="activeStep === step ? 'step' : null"
+                [style.background-color]="
+                    activeStep === step ? 'var(--primary-tint)' : null
+                "
+                [style.border-color]="
+                    activeStep === step
+                        ? 'var(--primary-border)'
+                        : activeStep > step
+                          ? 'var(--border-strong)'
+                          : 'var(--border-subtle)'
+                "
+                (click)="goToStep(step)"
+            >
+                <span
+                    class="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border font-mono text-xs tabular-nums"
+                    [class]="
+                        activeStep === step
+                            ? 'border-current text-primary'
+                            : activeStep > step
+                              ? 'border-success text-success'
+                              : 'border-subtle text-base-content/50'
+                    "
+                >
+                    @if (activeStep > step) {
+                        <svg lucideIcon="check" class="h-3 w-3"></svg>
+                    } @else {
+                        {{ step + 1 }}
+                    }
+                </span>
+                <span
+                    class="min-w-0 truncate font-medium"
+                    [class]="
+                        activeStep === step
+                            ? 'text-primary'
+                            : step > 0 && !modInfo
+                              ? 'text-base-content/50'
+                              : 'text-base-content'
+                    "
+                >
+                    {{
+                        step === 0
+                            ? t('mods.install.step1')
+                            : step === 1
+                              ? t('mods.install.step2')
+                              : t('mods.install.step3')
+                    }}
+                </span>
+            </button>
+        }
+    </div>
 
     <!-- Game Path Warning -->
     @if (!isGamePathConfigured) {
-        <div class="alert alert-warning mb-4">
-            <i-lucide name="alert-triangle" class="h-4 w-4"></i-lucide>
-            <div>
-                <h3 class="font-bold text-sm">
+        <div class="alert-box alert-warn" role="alert">
+            <svg
+                lucideIcon="alert-triangle"
+                class="mt-0.5 h-4 w-4 shrink-0 text-warning"
+            ></svg>
+            <div class="min-w-0 flex-1">
+                <h3 class="text-sm font-semibold text-base-content">
                     {{ t('mods.install.no_game_path') }}
                 </h3>
-                <div class="text-xs">
+                <p class="mt-0.5 text-xs text-base-content/70">
                     {{ t('mods.install.no_game_path_desc') }}
-                </div>
+                </p>
             </div>
         </div>
     }
 
-    <!-- Subscribed Steam Workshop items -->
+    <!-- Subscribed Steam Workshop items (installable archives only) -->
     @if (isGamePathConfigured) {
-        <div class="card border border-base-300 bg-base-100">
-            <div class="card-body p-4">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <app-section-title
-                        labelKey="mods.workshop.title"
-                        icon="package"
-                    >
-                        <span trailing class="badge badge-sm badge-neutral">{{
-                            workshop().length
-                        }}</span>
-                    </app-section-title>
+        <section class="panel">
+            <div class="panel-head flex-wrap gap-2">
+                <app-section-title
+                    labelKey="mods.workshop.title"
+                    icon="package"
+                >
+                    <span trailing class="tag-mono tabular-nums">{{
+                        workshop().length
+                    }}</span>
+                </app-section-title>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="tag-mono tag-info">{{
+                        t('mods.workshop.installableOnly')
+                    }}</span>
                     <button
-                        class="btn btn-ghost btn-xs"
+                        type="button"
+                        class="btn btn-sm whitespace-nowrap"
                         (click)="scanWorkshop()"
                         [disabled]="workshopLoading()"
+                        [attr.aria-busy]="workshopLoading()"
                     >
-                        <i-lucide name="refresh-cw" class="h-3.5 w-3.5"></i-lucide>
+                        @if (workshopLoading()) {
+                            <span
+                                class="loading loading-spinner loading-xs shrink-0"
+                            ></span>
+                        } @else {
+                            <svg
+                                lucideIcon="refresh-cw"
+                                class="h-3.5 w-3.5 shrink-0"
+                            ></svg>
+                        }
                         {{ t('mods.workshop.refresh') }}
                     </button>
                 </div>
-                <p class="mt-1 text-xs text-base-content/70">
+            </div>
+            <div class="panel-body space-y-3">
+                <p class="text-xs text-base-content/70">
                     {{ t('mods.workshop.hint') }}
                 </p>
 
                 @if (workshopErrorKey(workshopError()); as knownError) {
-                    <p class="mt-3 text-sm text-error">{{ t(knownError) }}</p>
+                    <div class="alert-box alert-err" role="alert">
+                        <svg
+                            lucideIcon="alert-circle"
+                            class="mt-0.5 h-4 w-4 shrink-0 text-error"
+                        ></svg>
+                        <p class="min-w-0 flex-1 text-xs text-base-content">
+                            {{ t(knownError) }}
+                        </p>
+                    </div>
                 } @else if (workshopError()) {
-                    <p class="mt-3 font-mono text-sm break-all text-error">
-                        {{ workshopError() }}
-                    </p>
+                    <div class="alert-box alert-err" role="alert">
+                        <svg
+                            lucideIcon="alert-circle"
+                            class="mt-0.5 h-4 w-4 shrink-0 text-error"
+                        ></svg>
+                        <p
+                            class="min-w-0 flex-1 font-mono text-xs break-all text-base-content"
+                        >
+                            {{ workshopError() }}
+                        </p>
+                    </div>
                 }
 
                 @if (!workshopScanEnabled()) {
@@ -73,70 +159,96 @@
                         messageKey="mods.workshop.scanDisabled"
                         descriptionKey="mods.workshop.scanDisabledDesc"
                     ></app-empty-state>
-                } @else if (workshopScanned && !workshopLoading() && workshop().length === 0) {
-                    <p class="mt-3 text-sm text-base-content/50">
-                        {{ t('mods.workshop.empty') }}
-                    </p>
+                } @else if (
+                    workshopScanned &&
+                    !workshopLoading() &&
+                    workshop().length === 0
+                ) {
+                    <app-empty-state
+                        size="sm"
+                        icon="package"
+                        messageKey="mods.workshop.empty"
+                    ></app-empty-state>
                 } @else if (workshop().length > 0) {
-                    <ul class="mt-3 divide-y divide-base-300/60">
+                    <ul class="rounded-field border border-subtle bg-base-100">
                         @for (item of workshop(); track item.itemId) {
-                            <li class="flex flex-wrap items-center gap-3 py-2">
+                            <li
+                                class="flex flex-wrap items-center gap-3 border-b border-subtle px-3 py-2.5 transition-colors last:border-b-0 hover-surface"
+                            >
                                 <div class="min-w-0 flex-1">
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <span class="truncate text-sm font-medium">{{
-                                            item.title
-                                        }}</span>
+                                    <div
+                                        class="flex flex-wrap items-center gap-2"
+                                    >
                                         <span
-                                            class="badge badge-xs badge-soft badge-neutral"
-                                            >{{ item.itemId }}</span
+                                            class="truncate text-sm font-medium text-base-content"
+                                            >{{ item.title }}</span
                                         >
+                                        <span class="tag-mono tabular-nums">{{
+                                            item.itemId
+                                        }}</span>
                                         @if (item.kind === 'rext') {
-                                            <span
-                                                class="badge badge-xs badge-soft badge-info"
-                                                >{{
-                                                    t('mods.workshop.rextItem')
-                                                }}</span
-                                            >
+                                            <span class="tag-mono tag-info">{{
+                                                t('mods.workshop.rextItem')
+                                            }}</span>
                                         }
                                     </div>
-                                    <p class="mt-1 text-xs text-base-content/70">
-                                        {{ t('mods.workshop.meta', {
-                                            packages: item.packageCount,
-                                            size: formatSize(item.sizeBytes),
-                                        }) }}
+                                    <p
+                                        class="mt-0.5 truncate font-mono text-xs text-base-content/50"
+                                        [title]="item.archive"
+                                    >
+                                        {{ archiveFileName(item) }}
+                                    </p>
+                                    <p
+                                        class="mt-0.5 text-xs text-base-content/70 tabular-nums"
+                                    >
+                                        {{
+                                            t('mods.workshop.metaFiles', {
+                                                count: 1,
+                                                size: formatSize(
+                                                    item.sizeBytes
+                                                ),
+                                            })
+                                        }}
                                     </p>
                                 </div>
-                                <div class="flex shrink-0 items-center gap-1">
+                                <div class="flex shrink-0 items-center gap-1.5">
+                                    @if (canHide(item)) {
+                                        <button
+                                            type="button"
+                                            class="btn btn-sm"
+                                            (click)="removeWorkshopItem(item)"
+                                            [title]="
+                                                t('mods.workshop.removeHint')
+                                            "
+                                        >
+                                            <svg
+                                                lucideIcon="eye-off"
+                                                class="h-3.5 w-3.5"
+                                            ></svg>
+                                            {{ t('mods.workshop.remove') }}
+                                        </button>
+                                    }
                                     <button
-                                        class="btn btn-ghost btn-xs"
-                                        (click)="removeWorkshopItem(item)"
-                                        [title]="t('mods.workshop.removeHint')"
-                                    >
-                                        <i-lucide
-                                            name="x"
-                                            class="h-3.5 w-3.5"
-                                        ></i-lucide>
-                                        {{ t('mods.workshop.remove') }}
-                                    </button>
-                                    <button
-                                        class="btn btn-ghost btn-xs"
+                                        type="button"
+                                        class="btn btn-sm"
                                         (click)="openWorkshopItem(item)"
                                     >
-                                        <i-lucide
-                                            name="folder-open"
+                                        <svg
+                                            lucideIcon="folder-open"
                                             class="h-3.5 w-3.5"
-                                        ></i-lucide>
+                                        ></svg>
                                         {{ t('mods.workshop.open') }}
                                     </button>
                                     <button
-                                        class="btn btn-primary btn-xs"
+                                        type="button"
+                                        class="btn btn-primary btn-sm whitespace-nowrap"
                                         (click)="installWorkshopItem(item)"
                                         [disabled]="workshopLoading()"
                                     >
-                                        <i-lucide
-                                            name="download"
-                                            class="h-3.5 w-3.5"
-                                        ></i-lucide>
+                                        <svg
+                                            lucideIcon="download"
+                                            class="h-3.5 w-3.5 shrink-0"
+                                        ></svg>
                                         {{ t('mods.workshop.install') }}
                                     </button>
                                 </div>
@@ -145,420 +257,667 @@
                     </ul>
                 }
             </div>
-        </div>
+        </section>
     }
 
     <!-- Step 1: Select Mod File -->
     @if (activeStep === 0) {
-        <div class="card bg-base-200 shadow-sm">
-            <div class="card-body p-4">
-                <h2 class="card-title text-base mb-2">
+        <section class="panel">
+            <div class="panel-head">
+                <h2 class="panel-title text-base-content">
                     {{ t('mods.install.step1') }}
                 </h2>
-
-                <!-- File Format Note -->
-                <!-- A passive format hint, so it uses the soft variant: a
-                     saturated panel would outrank the action button below it.
-                     The pattern is the payload here, not the sentence, so it
-                     keeps full strength while the sentence introduces it. -->
-                <div class="alert alert-soft alert-info mb-4">
-                    <i-lucide name="info" class="h-4 w-4"></i-lucide>
-                    <div>
-                        <p class="text-sm">
+            </div>
+            <div class="panel-body space-y-3.5">
+                <div class="alert-box alert-info">
+                    <svg
+                        lucideIcon="info"
+                        class="mt-0.5 h-4 w-4 shrink-0 text-info"
+                    ></svg>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs text-base-content">
                             {{ t('mods.install.file_format_note') }}
                         </p>
-                        <p
-                            class="mt-1 font-mono text-xs break-all text-base-content select-all"
+                        <code
+                            class="mt-1 inline-block rounded-field border border-subtle bg-input-surface px-2 py-0.5 font-mono text-xs break-all text-base-content select-all"
                         >
                             [RWRMI][{{ '{' }}game_version{{ '}' }}]title v{{
                                 '{'
                             }}version{{ '}' }}.zip
+                        </code>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3">
+                    <button
+                        type="button"
+                        class="btn btn-primary"
+                        (click)="onSelectFile()"
+                        [disabled]="loading()"
+                    >
+                        @if (loading()) {
+                            <span
+                                class="loading loading-spinner loading-xs"
+                            ></span>
+                            <span>{{ t('mods.install.loading') }}</span>
+                        } @else {
+                            <svg lucideIcon="upload" class="h-4 w-4"></svg>
+                            <span>{{ t('mods.install.select_file') }}</span>
+                        }
+                    </button>
+                </div>
+
+                <ol
+                    class="list-inside list-decimal space-y-1 text-xs text-base-content/70"
+                >
+                    <li>{{ t('mods.install.instruction1') }}</li>
+                    <li>{{ t('mods.install.instruction2') }}</li>
+                    <li>{{ t('mods.install.instruction3') }}</li>
+                </ol>
+            </div>
+        </section>
+    }
+
+    <!-- Step 2: Read Mod Info & Inline Checklist Preview -->
+    @if (activeStep === 1 && modInfo) {
+        <section class="panel">
+            <div class="panel-head flex-wrap gap-2">
+                <h2 class="panel-title text-base-content">
+                    {{ t('mods.install.step2') }}
+                </h2>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button
+                        type="button"
+                        class="btn btn-sm"
+                        (click)="toggleFileList()"
+                    >
+                        <svg lucideIcon="file-text" class="h-3.5 w-3.5"></svg>
+                        <span>{{ t('mods.install.file_list') }}</span>
+                        <span class="tag-mono tabular-nums">{{
+                            modInfo.file_entries.length
+                        }}</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-sm"
+                        (click)="toggleReadme()"
+                    >
+                        <svg lucideIcon="book-open" class="h-3.5 w-3.5"></svg>
+                        <span>{{ t('mods.install.readme') }}</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-sm"
+                        (click)="toggleChangelog()"
+                    >
+                        <svg lucideIcon="scroll-text" class="h-3.5 w-3.5"></svg>
+                        <span>{{ t('mods.install.changelog') }}</span>
+                    </button>
+                </div>
+            </div>
+            <div class="panel-body space-y-3.5">
+                <!-- Compact 4-column info grid -->
+                <div
+                    class="grid grid-cols-4 gap-2 max-[900px]:grid-cols-2 max-[560px]:grid-cols-1"
+                >
+                    <div
+                        class="min-w-0 rounded-field border border-subtle bg-elevated p-2.5"
+                    >
+                        <p class="text-xs text-base-content/50">
+                            {{ t('mods.install.field_title') }}
+                        </p>
+                        <p
+                            class="mt-0.5 truncate text-sm font-semibold text-base-content"
+                            [title]="modInfo.title"
+                        >
+                            {{ modInfo.title }}
+                        </p>
+                    </div>
+                    <div
+                        class="min-w-0 rounded-field border border-subtle bg-elevated p-2.5"
+                    >
+                        <p class="text-xs text-base-content/50">
+                            {{ t('mods.install.version') }}
+                        </p>
+                        <p
+                            class="mt-0.5 truncate font-mono text-sm font-semibold text-base-content tabular-nums"
+                        >
+                            {{ modInfo.version }}
+                        </p>
+                    </div>
+                    <div
+                        class="min-w-0 rounded-field border border-subtle bg-elevated p-2.5"
+                    >
+                        <p class="text-xs text-base-content/50">
+                            {{ t('mods.install.game_version') }}
+                        </p>
+                        <p
+                            class="mt-0.5 truncate font-mono text-sm font-semibold text-base-content tabular-nums"
+                        >
+                            {{ modInfo.game_version }}
+                        </p>
+                    </div>
+                    <div
+                        class="min-w-0 rounded-field border border-subtle bg-elevated p-2.5"
+                    >
+                        <p class="text-xs text-base-content/50">
+                            {{ t('mods.install.authors') }}
+                        </p>
+                        <p
+                            class="mt-0.5 truncate text-sm font-semibold text-base-content"
+                            [title]="modInfo.authors.join(', ')"
+                        >
+                            {{ modInfo.authors.join(', ') }}
                         </p>
                     </div>
                 </div>
 
-                <!-- Select File Button -->
-                <button
-                    class="btn btn-primary w-full"
-                    (click)="onSelectFile()"
-                    [disabled]="loading()"
-                >
-                    @if (loading()) {
-                        <span class="loading loading-spinner"></span>
-                        <span>{{ t('mods.install.loading') }}</span>
-                    } @else {
-                        <i-lucide name="upload" class="h-4 w-4"></i-lucide>
-                        <span>{{ t('mods.install.select_file') }}</span>
-                    }
-                </button>
-
-                <!-- Instructions -->
-                <div class="text-xs text-base-content/70 mt-4">
-                    <ol class="list-decimal list-inside space-y-1">
-                        <li>{{ t('mods.install.instruction1') }}</li>
-                        <li>{{ t('mods.install.instruction2') }}</li>
-                        <li>{{ t('mods.install.instruction3') }}</li>
-                    </ol>
-                </div>
-            </div>
-        </div>
-    }
-
-    <!-- Step 2: Read Mod Info -->
-    @if (activeStep === 1 && modInfo) {
-        <div class="card bg-base-200 shadow-sm">
-            <div class="card-body p-4">
-                <h2 class="card-title text-base mb-2">
-                    {{ t('mods.install.step2') }}
-                </h2>
-
-                <!-- Mod Info Display -->
-                <div class="space-y-2 text-sm">
-                    <div class="flex justify-between">
-                        <span class="font-bold"
-                            >{{ t('mods.install.field_title') }}:</span
-                        >
-                        <span>{{ modInfo.title }}</span>
-                    </div>
-                    <div class="flex justify-between">
-                        <span class="font-bold"
-                            >{{ t('mods.install.description') }}:</span
-                        >
-                        <span class="text-right">{{
-                            modInfo.description
-                        }}</span>
-                    </div>
-                    <div class="flex justify-between">
-                        <span class="font-bold"
-                            >{{ t('mods.install.version') }}:</span
-                        >
-                        <span>{{ modInfo.version }}</span>
-                    </div>
-                    <div class="flex justify-between">
-                        <span class="font-bold"
-                            >{{ t('mods.install.game_version') }}:</span
-                        >
-                        <span>{{ modInfo.game_version }}</span>
-                    </div>
-                    <div class="flex justify-between">
-                        <span class="font-bold"
-                            >{{ t('mods.install.authors') }}:</span
-                        >
-                        <span>{{ modInfo.authors.join(', ') }}</span>
-                    </div>
-                </div>
-
-                <!-- Action Buttons -->
-                <div class="flex gap-2 mt-4">
-                    <button
-                        class="btn btn-sm flex-1"
-                        (click)="toggleFileList()"
+                @if (modInfo.description) {
+                    <div
+                        class="rounded-field border border-subtle bg-elevated px-3 py-2 text-xs text-base-content/70"
                     >
-                        <i-lucide name="file-text" class="h-4 w-4"></i-lucide>
-                        <span>{{ t('mods.install.file_list') }}</span>
-                        <span class="badge badge-neutral">{{
-                            modInfo.file_entries.length
-                        }}</span>
-                    </button>
-                    <button class="btn btn-sm flex-1" (click)="toggleReadme()">
-                        <i-lucide name="book-open" class="h-4 w-4"></i-lucide>
-                        <span>{{ t('mods.install.readme') }}</span>
-                    </button>
-                    <button
-                        class="btn btn-sm flex-1"
-                        (click)="toggleChangelog()"
+                        <span class="mr-2 font-semibold text-base-content">
+                            {{ t('mods.install.description') }}:
+                        </span>
+                        <span>{{ modInfo.description }}</span>
+                    </div>
+                }
+
+                <!-- Inline scrollable file checklist preview -->
+                <div class="space-y-2">
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2"
                     >
-                        <i-lucide name="scroll-text" class="h-4 w-4"></i-lucide>
-                        <span>{{ t('mods.install.changelog') }}</span>
-                    </button>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span
+                                class="text-xs font-semibold text-base-content"
+                            >
+                                {{ t('mods.install.file_list') }}
+                            </span>
+                            <span class="tag-mono tabular-nums">
+                                {{ installOptions.selectedFiles.length }} /
+                                {{ modInfo.file_entries.length }}
+                                {{ t('mods.install.files') }}
+                            </span>
+                            <span class="tag-mono tag-info tabular-nums">
+                                {{ formatBytes(selectedSize) }}
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                class="btn btn-sm"
+                                (click)="selectAllFiles()"
+                            >
+                                {{ t('mods.install.selectAll') }}
+                            </button>
+                            <button
+                                type="button"
+                                class="btn btn-sm"
+                                (click)="invertSelection()"
+                            >
+                                {{ t('mods.install.invertSelection') }}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div
+                        class="max-h-[240px] overflow-y-auto rounded-field border border-subtle bg-input-surface custom-scrollbar"
+                    >
+                        <ul>
+                            @for (
+                                entry of modInfo.file_entries;
+                                track entry.path
+                            ) {
+                                <li
+                                    class="flex min-h-[38px] cursor-pointer items-center gap-2.5 border-b border-subtle px-3 py-1.5 text-xs transition-colors last:border-b-0 hover-surface"
+                                    (click)="toggleFileSelection(entry.path)"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        class="checkbox checkbox-xs checkbox-primary"
+                                        [checked]="isFileSelected(entry.path)"
+                                        (click)="$event.stopPropagation()"
+                                        (change)="
+                                            toggleFileSelection(entry.path)
+                                        "
+                                    />
+                                    <span
+                                        class="min-w-0 flex-1 truncate font-mono text-base-content"
+                                        >{{ entry.path }}</span
+                                    >
+                                    <span
+                                        class="shrink-0 font-mono text-xs text-base-content/50 tabular-nums"
+                                        >{{ formatBytes(entry.size) }}</span
+                                    >
+                                </li>
+                            }
+                        </ul>
+                    </div>
                 </div>
 
                 <!-- Navigation -->
-                <div class="flex justify-between mt-4">
-                    <button class="btn btn-sm btn-warning" (click)="onPrev()">
-                        <i-lucide name="arrow-left" class="h-4 w-4"></i-lucide>
+                <div class="flex items-center justify-between pt-1">
+                    <button type="button" class="btn btn-sm" (click)="onPrev()">
+                        <svg lucideIcon="arrow-left" class="h-3.5 w-3.5"></svg>
                         {{ t('mods.install.back') }}
                     </button>
-                    <button class="btn btn-sm btn-primary" (click)="onNext()">
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm"
+                        (click)="onNext()"
+                    >
                         {{ t('mods.install.next') }}
-                        <i-lucide name="arrow-right" class="h-4 w-4"></i-lucide>
+                        <svg lucideIcon="arrow-right" class="h-3.5 w-3.5"></svg>
                     </button>
                 </div>
             </div>
-        </div>
+        </section>
     }
 
     <!-- Step 3: Install -->
     @if (activeStep === 2) {
-        <div class="card bg-base-200 shadow-sm">
-            <div class="card-body p-4">
-                <h2 class="card-title text-base mb-2">
+        <section class="panel">
+            <div class="panel-head flex-wrap gap-2">
+                <h2 class="panel-title text-base-content">
                     {{ t('mods.install.step3') }}
                 </h2>
-
-                <!-- Target Path Display -->
-                @if (gamePath) {
-                    <div class="text-xs text-base-content/70 mb-4">
-                        <span class="font-bold"
-                            >{{ t('mods.install.target_path') }}:</span
-                        >
-                        <span class="break-all">{{ gamePath }}</span>
-                    </div>
-                }
-
-                <!-- Selected Files Summary -->
-                @if (modInfo) {
-                    <div class="bg-base-300/50 rounded-box p-3 mb-4">
-                        <div class="flex justify-between items-center mb-1">
+                <button
+                    type="button"
+                    class="btn btn-danger btn-sm"
+                    (click)="reset()"
+                >
+                    <svg lucideIcon="rotate-ccw" class="h-3.5 w-3.5"></svg>
+                    {{ t('mods.install.reset') }}
+                </button>
+            </div>
+            <div class="panel-body space-y-3.5">
+                <!-- 2-column kv metadata -->
+                <div class="grid grid-cols-2 gap-x-6 max-[900px]:grid-cols-1">
+                    @if (gamePath) {
+                        <div class="kv-row">
+                            <span class="text-xs text-base-content/70">{{
+                                t('mods.install.target_path')
+                            }}</span>
                             <span
-                                class="text-xs font-bold text-base-content/70"
-                                >{{ t('mods.install.selectedFiles') }}</span
+                                class="min-w-0 truncate font-mono text-xs text-base-content"
+                                [title]="gamePath"
+                                >{{ gamePath }}</span
                             >
-                            <span class="text-xs text-base-content/70"
+                        </div>
+                    }
+                    @if (modInfo) {
+                        <div class="kv-row">
+                            <span class="text-xs text-base-content/70">{{
+                                t('mods.install.selectedFiles')
+                            }}</span>
+                            <span
+                                class="font-mono text-xs text-base-content tabular-nums"
                                 >{{ installOptions.selectedFiles.length }} /
                                 {{ modInfo.file_entries.length }}
                                 {{ t('mods.install.files') }}</span
                             >
                         </div>
-                        <div class="flex justify-between items-center">
+                        <div class="kv-row">
                             <span class="text-xs text-base-content/70">{{
                                 t('mods.install.estimatedSize')
                             }}</span>
-                            <span class="text-xs font-mono font-bold">{{
-                                formatBytes(selectedSize)
-                            }}</span>
+                            <span
+                                class="font-mono text-xs font-semibold text-base-content tabular-nums"
+                                >{{ formatBytes(selectedSize) }}</span
+                            >
                         </div>
-                    </div>
-                }
-
-                <!-- Install Options -->
-                <div class="space-y-2 mb-4">
-                    <div class="flex flex-col gap-1">
-                        <label class="label cursor-pointer justify-start gap-3">
-                            <input
-                                type="checkbox"
-                                class="checkbox checkbox-sm checkbox-primary"
-                                [(ngModel)]="installOptions.backup"
-                            />
-                            <span class="text-xs">{{
-                                t('mods.install.backup_option')
-                            }}</span>
-                        </label>
-                    </div>
-                    <div class="flex flex-col gap-1">
-                        <label class="label cursor-pointer justify-start gap-3">
-                            <input
-                                type="checkbox"
-                                class="checkbox checkbox-sm checkbox-primary"
-                                [(ngModel)]="installOptions.overwrite"
-                            />
-                            <span class="text-xs">{{
-                                t('mods.install.overwrite_option')
-                            }}</span>
-                        </label>
-                    </div>
+                    }
                 </div>
 
-                <!-- Action Buttons -->
-                <div class="space-y-2">
+                <!-- Install Options -->
+                <div
+                    class="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-field border border-subtle bg-elevated px-3 py-2.5"
+                >
+                    <label class="flex cursor-pointer items-center gap-2.5">
+                        <input
+                            type="checkbox"
+                            class="checkbox checkbox-sm checkbox-primary"
+                            [(ngModel)]="installOptions.backup"
+                        />
+                        <span class="text-xs text-base-content">{{
+                            t('mods.install.backup_option')
+                        }}</span>
+                    </label>
+                    <label class="flex cursor-pointer items-center gap-2.5">
+                        <input
+                            type="checkbox"
+                            class="checkbox checkbox-sm checkbox-primary"
+                            [(ngModel)]="installOptions.overwrite"
+                        />
+                        <span class="text-xs text-base-content">{{
+                            t('mods.install.overwrite_option')
+                        }}</span>
+                    </label>
+                </div>
+
+                <!-- Horizontal action row -->
+                <div class="flex flex-wrap items-center gap-2">
                     <button
-                        class="btn btn-primary w-full"
+                        type="button"
+                        class="btn btn-primary whitespace-nowrap"
                         (click)="onInstall()"
                         [disabled]="
                             loading() ||
                             installOptions.selectedFiles.length === 0
                         "
+                        [attr.aria-busy]="loading()"
                     >
                         @if (loading()) {
-                            <span class="loading loading-spinner"></span>
+                            <span
+                                class="loading loading-spinner loading-xs shrink-0"
+                            ></span>
                             <span>{{ t('mods.install.installing') }}</span>
                         } @else {
-                            <i-lucide
-                                name="download"
-                                class="h-4 w-4"
-                            ></i-lucide>
+                            <svg
+                                lucideIcon="download"
+                                class="h-4 w-4 shrink-0"
+                            ></svg>
                             <span>{{ t('mods.install.install') }}</span>
                         }
                     </button>
 
-                    <div class="divider text-xs">
-                        {{ t('mods.install.backup_section') }}
-                    </div>
-
                     <button
-                        class="btn btn-success w-full"
+                        type="button"
+                        class="btn whitespace-nowrap"
                         (click)="onBackup()"
                         [disabled]="loading()"
+                        [attr.aria-busy]="loading()"
                     >
-                        <i-lucide
-                            name="shield-check"
-                            class="h-4 w-4"
-                        ></i-lucide>
+                        <svg
+                            lucideIcon="shield-check"
+                            class="h-4 w-4 shrink-0"
+                        ></svg>
                         <span>{{ t('mods.install.backup') }}</span>
                     </button>
 
                     <button
-                        class="btn btn-warning w-full"
+                        type="button"
+                        class="btn btn-amber whitespace-nowrap"
                         (click)="onRecover()"
                         [disabled]="loading()"
+                        [attr.aria-busy]="loading()"
                     >
-                        <i-lucide name="refresh-ccw" class="h-4 w-4"></i-lucide>
+                        <svg
+                            lucideIcon="refresh-ccw"
+                            class="h-4 w-4 shrink-0"
+                        ></svg>
                         <span>{{ t('mods.install.recover') }}</span>
                     </button>
                 </div>
 
+                <!-- Inline restore confirmation (no native dialogs) -->
+                @if (recoverConfirmPending()) {
+                    <div
+                        class="flex flex-wrap items-center gap-2.5 rounded-box border border-strong bg-elevated px-3 py-2.5"
+                    >
+                        <svg
+                            lucideIcon="alert-triangle"
+                            class="h-4 w-4 shrink-0 text-warning"
+                        ></svg>
+                        <span class="min-w-0 flex-1 text-xs text-base-content">
+                            {{ t('mods.install.recoverConfirmText') }}
+                        </span>
+                        <button
+                            type="button"
+                            class="btn btn-danger btn-sm"
+                            (click)="confirmRecover()"
+                            [disabled]="loading()"
+                        >
+                            {{ t('common.confirm') }}
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm"
+                            (click)="cancelRecover()"
+                        >
+                            {{ t('common.cancel') }}
+                        </button>
+                    </div>
+                }
+
+                <p class="text-xs text-base-content/70">
+                    {{ t('mods.install.backup_note') }}
+                </p>
+
                 <!-- Navigation -->
-                <div class="flex justify-between mt-4">
-                    <button class="btn btn-sm btn-warning" (click)="onPrev()">
-                        <i-lucide name="arrow-left" class="h-4 w-4"></i-lucide>
+                <div class="flex items-center justify-between pt-1">
+                    <button type="button" class="btn btn-sm" (click)="onPrev()">
+                        <svg lucideIcon="arrow-left" class="h-3.5 w-3.5"></svg>
                         {{ t('mods.install.back') }}
                     </button>
-                    <button class="btn btn-sm btn-error" (click)="reset()">
-                        <i-lucide name="rotate-ccw" class="h-4 w-4"></i-lucide>
-                        {{ t('mods.install.reset') }}
-                    </button>
-                </div>
-
-                <!-- Backup Note -->
-                <div class="text-xs text-base-content/70 mt-4">
-                    {{ t('mods.install.backup_note') }}
+                    <span class="text-xs text-base-content/50">
+                        {{ t('mods.install.backup_section') }}
+                    </span>
                 </div>
             </div>
-        </div>
+        </section>
     }
 
     <!-- File Selection Modal -->
     @if (showFileList && modInfo) {
         <div class="modal modal-open">
-            <div class="modal-box max-w-2xl">
-                <div class="flex justify-between items-center">
-                    <h3 class="font-bold text-lg">
-                        {{ t('mods.install.file_list') }}
-                        <span class="badge badge-neutral">{{
+            <div
+                class="modal-box flex max-h-[calc(100vh-4rem)] max-w-2xl flex-col overflow-hidden rounded-box border border-strong bg-base-100 p-0"
+            >
+                <div class="modal-head">
+                    <div class="flex min-w-0 items-center gap-2">
+                        <h3
+                            class="truncate text-sm font-semibold text-base-content"
+                        >
+                            {{ t('mods.install.file_list') }}
+                        </h3>
+                        <span class="tag-mono tabular-nums">{{
                             modInfo.file_entries.length
                         }}</span>
-                    </h3>
-                    <div class="flex gap-1">
+                    </div>
+                    <div class="flex shrink-0 items-center gap-1.5">
                         <button
-                            class="btn btn-xs btn-ghost"
+                            type="button"
+                            class="btn btn-sm"
                             (click)="selectAllFiles()"
                         >
                             {{ t('mods.install.selectAll') }}
                         </button>
                         <button
-                            class="btn btn-xs btn-ghost"
+                            type="button"
+                            class="btn btn-sm"
                             (click)="invertSelection()"
                         >
                             {{ t('mods.install.invertSelection') }}
                         </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-square"
+                            (click)="closeModals()"
+                            [attr.aria-label]="t('mods.install.close')"
+                        >
+                            <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
+                        </button>
                     </div>
                 </div>
-                <div class="divider"></div>
-                <!-- Estimated size bar -->
                 <div
-                    class="flex justify-between text-xs text-base-content/70 mb-2"
+                    class="modal-body flex flex-1 flex-col gap-2.5 overflow-hidden"
                 >
-                    <span
-                        >{{ t('mods.install.estimatedSize') }}:
-                        <span class="font-mono font-bold">{{
-                            formatBytes(selectedSize)
-                        }}</span></span
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2 text-xs text-base-content/70"
                     >
-                    <span
-                        >{{ installOptions.selectedFiles.length }}
-                        {{ t('mods.install.files') }}</span
-                    >
-                </div>
-                <div
-                    class="h-80 overflow-y-auto bg-base-300/40 rounded-box p-2"
-                >
-                    <ul class="space-y-0.5">
-                        @for (entry of modInfo.file_entries; track entry.path) {
-                            <li
-                                class="flex items-center gap-2 px-2 py-1 rounded hover:bg-base-300 cursor-pointer text-xs"
-                                (click)="toggleFileSelection(entry.path)"
+                        <span>
+                            {{ t('mods.install.estimatedSize') }}:
+                            <span
+                                class="font-mono font-semibold text-base-content tabular-nums"
+                                >{{ formatBytes(selectedSize) }}</span
                             >
-                                <input
-                                    type="checkbox"
-                                    class="checkbox checkbox-xs"
-                                    [checked]="isFileSelected(entry.path)"
-                                    (click)="$event.stopPropagation()"
-                                    (change)="toggleFileSelection(entry.path)"
-                                />
-                                <span class="font-mono flex-1 truncate">{{
-                                    entry.path
-                                }}</span>
-                                <span
-                                    class="font-mono text-base-content/70 text-xs shrink-0"
-                                    >{{ formatBytes(entry.size) }}</span
+                        </span>
+                        <span class="font-mono tabular-nums">
+                            {{ installOptions.selectedFiles.length }}
+                            {{ t('mods.install.files') }}
+                        </span>
+                    </div>
+                    <div
+                        class="min-h-0 flex-1 overflow-y-auto rounded-field border border-subtle bg-input-surface custom-scrollbar"
+                    >
+                        <ul>
+                            @for (
+                                entry of modInfo.file_entries;
+                                track entry.path
+                            ) {
+                                <li
+                                    class="flex min-h-[36px] cursor-pointer items-center gap-2.5 border-b border-subtle px-3 py-1.5 text-xs transition-colors last:border-b-0 hover-surface"
+                                    (click)="toggleFileSelection(entry.path)"
                                 >
-                            </li>
-                        }
-                    </ul>
+                                    <input
+                                        type="checkbox"
+                                        class="checkbox checkbox-xs checkbox-primary"
+                                        [checked]="isFileSelected(entry.path)"
+                                        (click)="$event.stopPropagation()"
+                                        (change)="
+                                            toggleFileSelection(entry.path)
+                                        "
+                                    />
+                                    <span
+                                        class="min-w-0 flex-1 truncate font-mono text-base-content"
+                                        >{{ entry.path }}</span
+                                    >
+                                    <span
+                                        class="shrink-0 font-mono text-xs text-base-content/50 tabular-nums"
+                                        >{{ formatBytes(entry.size) }}</span
+                                    >
+                                </li>
+                            }
+                        </ul>
+                    </div>
                 </div>
-                <div class="modal-action">
-                    <button class="btn btn-sm" (click)="closeModals()">
+                <div class="modal-foot">
+                    <button
+                        type="button"
+                        class="btn btn-sm"
+                        (click)="closeModals()"
+                    >
                         {{ t('mods.install.close') }}
                     </button>
                 </div>
             </div>
-            <div class="modal-backdrop" (click)="closeModals()"></div>
+            <div
+                class="modal-backdrop scrim-backdrop"
+                (click)="closeModals()"
+            ></div>
         </div>
     }
 
     <!-- Readme Modal -->
     @if (showReadme && modInfo) {
         <div class="modal modal-open">
-            <div class="modal-box max-w-2xl">
-                <h3 class="font-bold text-lg">
-                    {{ t('mods.install.readme') }}
-                </h3>
-                <div class="divider"></div>
-                <div class="h-96 overflow-y-auto">
+            <div
+                class="modal-box flex max-h-[calc(100vh-4rem)] max-w-2xl flex-col overflow-hidden rounded-box border border-strong bg-base-100 p-0"
+            >
+                <div class="modal-head">
+                    <h3 class="text-sm font-semibold text-base-content">
+                        {{ t('mods.install.readme') }}
+                    </h3>
+                    <button
+                        type="button"
+                        class="btn btn-sm btn-square"
+                        (click)="closeModals()"
+                        [attr.aria-label]="t('mods.install.close')"
+                    >
+                        <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
+                    </button>
+                </div>
+                <div class="modal-body flex-1 overflow-y-auto custom-scrollbar">
                     <div
                         class="markdown-body text-xs"
                         [innerHTML]="modInfo.readme_content | markdown"
                     ></div>
                 </div>
-                <div class="modal-action">
-                    <button class="btn btn-sm" (click)="closeModals()">
+                <div class="modal-foot">
+                    <button
+                        type="button"
+                        class="btn btn-sm"
+                        (click)="closeModals()"
+                    >
                         {{ t('mods.install.close') }}
                     </button>
                 </div>
             </div>
-            <div class="modal-backdrop" (click)="closeModals()"></div>
+            <div
+                class="modal-backdrop scrim-backdrop"
+                (click)="closeModals()"
+            ></div>
         </div>
     }
 
     <!-- Changelog Modal -->
     @if (showChangelog && modInfo) {
         <div class="modal modal-open">
-            <div class="modal-box max-w-2xl">
-                <h3 class="font-bold text-lg">
-                    {{ t('mods.install.changelog') }}
-                </h3>
-                <div class="divider"></div>
-                <div class="h-96 overflow-y-auto">
+            <div
+                class="modal-box flex max-h-[calc(100vh-4rem)] max-w-2xl flex-col overflow-hidden rounded-box border border-strong bg-base-100 p-0"
+            >
+                <div class="modal-head">
+                    <h3 class="text-sm font-semibold text-base-content">
+                        {{ t('mods.install.changelog') }}
+                    </h3>
+                    <button
+                        type="button"
+                        class="btn btn-sm btn-square"
+                        (click)="closeModals()"
+                        [attr.aria-label]="t('mods.install.close')"
+                    >
+                        <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
+                    </button>
+                </div>
+                <div class="modal-body flex-1 overflow-y-auto custom-scrollbar">
                     <div
                         class="markdown-body text-xs"
                         [innerHTML]="modInfo.changelog_content | markdown"
                     ></div>
                 </div>
-                <div class="modal-action">
-                    <button class="btn btn-sm" (click)="closeModals()">
+                <div class="modal-foot">
+                    <button
+                        type="button"
+                        class="btn btn-sm"
+                        (click)="closeModals()"
+                    >
                         {{ t('mods.install.close') }}
                     </button>
                 </div>
             </div>
-            <div class="modal-backdrop" (click)="closeModals()"></div>
+            <div
+                class="modal-backdrop scrim-backdrop"
+                (click)="closeModals()"
+            ></div>
         </div>
     }
 
-    <!-- Error Alert -->
+    <!-- Result notice / Error Alert -->
     @if (error()) {
-        <div class="alert alert-error mt-4">
-            <i-lucide name="alert-circle" class="h-4 w-4"></i-lucide>
-            <span class="text-xs">{{ error() }}</span>
+        <div class="alert-box alert-err" role="alert">
+            <svg
+                lucideIcon="alert-circle"
+                class="mt-0.5 h-4 w-4 shrink-0 text-error"
+            ></svg>
+            <span class="min-w-0 flex-1 text-xs break-all text-base-content">{{
+                error()
+            }}</span>
+        </div>
+    } @else if (noticeKey()) {
+        <div
+            class="alert-box alert-ok cursor-pointer"
+            role="status"
+            (click)="clearNotice()"
+        >
+            <svg
+                lucideIcon="check"
+                class="mt-0.5 h-4 w-4 shrink-0 text-success"
+            ></svg>
+            <span class="min-w-0 flex-1 text-xs text-base-content">{{
+                t(noticeKey()!)
+            }}</span>
         </div>
     }
 </div>

@@ -4,7 +4,11 @@
  * Extended: 006-carry-items-full-parsing (capacity, commonness, modifiers)
  */
 
-import { ColumnConfig } from '../../../shared/models/column.models';
+import {
+    ColumnConfig,
+    ColumnVisibility,
+} from '../../../shared/models/column.models';
+import { SortDirection, SortState } from '../../../shared/models/sort.models';
 
 /**
  * Items table column definitions
@@ -168,3 +172,73 @@ export const ITEM_COLUMNS: ColumnConfig[] = [
         dataType: 'string',
     },
 ];
+
+/**
+ * Keep header/body column widths consistent when we render two separate tables.
+ */
+export const ITEM_COLUMN_WIDTHS: Record<string, number> = {
+    image: 56,
+    key: 220,
+    name: 240,
+    itemType: 140,
+    slot: 120,
+    encumbrance: 110,
+    price: 110,
+    capacityValue: 130,
+    capacitySource: 160,
+    commonnessValue: 140,
+    inStock: 110,
+    canRespawnWith: 150,
+    transformOnConsume: 220,
+    timeToLive: 120,
+    draggable: 110,
+    filePath: 360,
+};
+
+export function getColumnWidthPx(columnKey: string): number | null {
+    return ITEM_COLUMN_WIDTHS[columnKey] ?? null;
+}
+
+/** Columns displayed according to the persisted visibility map. */
+export function getVisibleColumnsForDisplay(
+    columns: ColumnConfig[],
+    visibleColumns: ColumnVisibility[],
+): ColumnConfig[] {
+    const visibilityMap = new Map(
+        visibleColumns.map((c) => [c.columnId, c.visible]),
+    );
+    return columns.filter((col) => visibilityMap.get(col.key) !== false);
+}
+
+/** Exact width shared by the header and body tables. */
+export function getTableWidthPx(columns: ColumnConfig[]): number {
+    return columns.reduce((sum, col) => {
+        const widthPx = getColumnWidthPx(col.key) ?? 160;
+        return sum + widthPx;
+    }, 0);
+}
+
+/** Cycle a column through asc -> desc -> unsorted. */
+export function getNextSortState(
+    current: SortState,
+    columnKey: string,
+): SortState {
+    let newDirection: SortDirection;
+
+    if (current.columnKey === columnKey) {
+        if (current.direction === 'asc') {
+            newDirection = 'desc';
+        } else if (current.direction === 'desc') {
+            newDirection = null;
+        } else {
+            newDirection = 'asc';
+        }
+    } else {
+        newDirection = 'asc';
+    }
+
+    return {
+        columnKey: newDirection ? columnKey : null,
+        direction: newDirection,
+    };
+}

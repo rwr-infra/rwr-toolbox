@@ -1,8 +1,16 @@
-import { Component, signal, inject } from '@angular/core';
+import {
+    Component,
+    signal,
+    inject,
+    ChangeDetectionStrategy,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
-import { EmptyStateComponent } from '../../../shared/components';
+import { LucideDynamicIcon } from '@lucide/angular';
+import {
+    EmptyStateComponent,
+    PageHeaderComponent,
+} from '../../../shared/components';
 import { WeaponsComponent } from '../weapons/weapons.component';
 import { ItemsComponent } from '../items/items.component';
 import { DirectoryService } from '../../settings/services/directory.service';
@@ -17,12 +25,14 @@ import { SettingsService } from '../../../core/services/settings.service';
     selector: 'app-local',
     imports: [
         TranslocoPipe,
-        LucideAngularModule,
+        LucideDynamicIcon,
         EmptyStateComponent,
+        PageHeaderComponent,
         WeaponsComponent,
         ItemsComponent,
         RouterLink,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './local.component.html',
 })
 export class LocalComponent {

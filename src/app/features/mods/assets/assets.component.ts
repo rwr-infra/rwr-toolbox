@@ -1,7 +1,13 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import {
+    Component,
+    inject,
+    OnInit,
+    signal,
+    ChangeDetectionStrategy,
+} from '@angular/core';
+
 import { Router, RouterLink } from '@angular/router';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { ModService } from '../services/mod.service';
 import { SettingsService } from '../../../core/services/settings.service';
@@ -9,17 +15,21 @@ import {
     ModArchiveEntry,
     ModReadInfo,
 } from '../../../shared/models/mod.models';
-import { PageHeaderComponent } from '../../../shared/components';
+import {
+    EmptyStateComponent,
+    PageHeaderComponent,
+} from '../../../shared/components';
 
 @Component({
     selector: 'app-assets',
     imports: [
+        EmptyStateComponent,
         PageHeaderComponent,
-        CommonModule,
         RouterLink,
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './assets.component.html',
 })
 export class AssetsComponent implements OnInit {
@@ -36,6 +46,10 @@ export class AssetsComponent implements OnInit {
 
     private errorState = signal<string | null>(null);
     readonly error = this.errorState.asReadonly();
+
+    /** Success notices as i18n keys instead of native dialogs. */
+    private readonly noticeState = signal<string | null>(null);
+    readonly noticeKey = this.noticeState.asReadonly();
 
     // Detail modal state
     detailEntry: ModArchiveEntry | null = null;
@@ -69,11 +83,16 @@ export class AssetsComponent implements OnInit {
     onReinstall(entry: ModArchiveEntry): void {
         const targetPath = this.modService.getTargetPath();
         if (!targetPath) {
-            alert('Game path not configured. Please set it in Settings first.');
+            this.errorState.set('mods.install.errors.noTargetPath');
             return;
         }
         this.modService.setPendingReinstallPath(entry.filePath);
+        this.noticeState.set('mods.assets.reinstallQueued');
         void this.router.navigate(['/mods/install']);
+    }
+
+    clearNotice(): void {
+        this.noticeState.set(null);
     }
 
     onDelete(entry: ModArchiveEntry): void {

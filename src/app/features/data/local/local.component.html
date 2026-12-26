@@ -1,35 +1,14 @@
-<!-- T040-T041: Empty state shown when no directories configured -->
-@if (hasNoDirectories()) {
-    <app-empty-state
-        icon="folder-open"
-        size="lg"
-        messageKey="data.emptyState.title"
-        descriptionKey="data.emptyState.message"
+<div class="space-y-3">
+    <app-page-header
+        titleKey="data.title"
+        descriptionKey="data.subtitle"
+        icon="database"
     >
-        <a action routerLink="/settings" class="btn btn-primary btn-sm">
-            {{ 'data.emptyState.goToSettings' | transloco }}
-        </a>
-    </app-empty-state>
-} @else {
-    <!-- Tabs for Weapons and Items -->
-    <div class="flex justify-between items-center gap-4">
-        <div class="tabs tabs-box">
-            @for (tab of tabs; track tab.key) {
-                <a
-                    class="tab gap-2"
-                    [class.tab-active]="activeTab() === tab.key"
-                    (click)="activeTab.set(tab.key)"
-                >
-                    {{ tab.label | transloco }}
-                </a>
-            }
-        </div>
-
-        <div class="flex items-center gap-4 flex-1 justify-end">
+        <div actions class="flex flex-wrap items-center gap-3">
             <!-- T067: Scan progress indicator -->
             @if (scanProgressSig().state === 'scanning') {
                 <div
-                    class="flex items-center gap-2 text-xs text-base-content/70 flex-1 justify-end"
+                    class="flex items-center gap-2 text-xs text-base-content/70 tabular-nums"
                 >
                     <span class="loading loading-spinner loading-xs"></span>
                     <span>
@@ -53,20 +32,83 @@
 
             <!-- T066: Rescan All button -->
             <button
-                class="btn btn-sm btn-ghost gap-2"
+                type="button"
+                class="btn btn-sm btn-primary gap-1.5 whitespace-nowrap"
                 (click)="onRescanAll()"
                 [disabled]="scanProgressSig().state === 'scanning'"
+                [attr.aria-busy]="scanProgressSig().state === 'scanning'"
             >
-                <i-lucide name="refresh-cw" class="h-4 w-4"></i-lucide>
+                <svg
+                    lucideIcon="refresh-cw"
+                    [class]="
+                        scanProgressSig().state === 'scanning'
+                            ? 'h-3.5 w-3.5 shrink-0 animate-spin'
+                            : 'h-3.5 w-3.5 shrink-0'
+                    "
+                ></svg>
                 {{ 'data.rescanAll' | transloco }}
             </button>
         </div>
-    </div>
+    </app-page-header>
 
-    <!-- Tab Content -->
-    @if (activeTab() === 'weapons') {
-        <app-weapons />
-    } @else if (activeTab() === 'items') {
-        <app-items />
+    <!-- T040-T041: Empty state shown when no directories configured -->
+    @if (hasNoDirectories()) {
+        <div class="panel">
+            <app-empty-state
+                icon="folder-open"
+                size="lg"
+                messageKey="data.emptyState.title"
+                descriptionKey="data.emptyState.message"
+            >
+                <a action routerLink="/settings" class="btn btn-primary btn-sm">
+                    {{ 'data.emptyState.goToSettings' | transloco }}
+                </a>
+            </app-empty-state>
+        </div>
+    } @else {
+        <!-- Tabs for Weapons and Items -->
+        <div
+            class="bg-base-100 border border-subtle rounded-box p-1.5 grid grid-cols-2 gap-1.5"
+            role="tablist"
+        >
+            @for (tab of tabs; track tab.key) {
+                <button
+                    type="button"
+                    role="tab"
+                    [attr.aria-selected]="activeTab() === tab.key"
+                    class="min-h-10 px-3 py-1.5 rounded-field border flex items-center justify-center gap-2 text-sm font-semibold transition-colors cursor-pointer"
+                    [class]="
+                        activeTab() !== tab.key
+                            ? 'border-transparent text-base-content/70 hover-surface'
+                            : ''
+                    "
+                    [style.background]="
+                        activeTab() === tab.key ? 'var(--primary-tint)' : null
+                    "
+                    [style.borderColor]="
+                        activeTab() === tab.key ? 'var(--primary-border)' : null
+                    "
+                    [style.color]="
+                        activeTab() === tab.key ? 'var(--color-primary)' : null
+                    "
+                    (click)="activeTab.set(tab.key)"
+                >
+                    <svg
+                        [lucideIcon]="
+                            tab.key === 'weapons' ? 'crosshair' : 'package'
+                        "
+                        class="h-4 w-4"
+                    ></svg>
+                    <span>{{ tab.label | transloco }}</span>
+                </button>
+            }
+        </div>
+
+        <!-- Tab Content -->
+        @if (activeTab() === 'weapons') {
+            <app-weapons />
+        } @else if (activeTab() === 'items') {
+            <app-items />
+        }
     }
-}
+</div>

@@ -1,0 +1,73 @@
+<section class="panel h-full" *transloco="let t">
+    <div class="panel-head">
+        <h2 class="panel-title text-base-content">
+            <svg
+                lucideIcon="archive"
+                class="h-3.5 w-3.5 shrink-0 text-base-content/70"
+            ></svg>
+            {{ t('settings.modArchive.title') }}
+        </h2>
+
+        <label class="flex cursor-pointer items-center gap-2 shrink-0">
+            <span class="text-xs text-base-content/70">
+                {{ t('settings.modArchive.enable') }}
+            </span>
+            <input
+                type="checkbox"
+                class="toggle toggle-primary toggle-sm"
+                [checked]="modArchiveEnabledSig()"
+                (change)="onToggleModArchive($event)"
+            />
+        </label>
+    </div>
+
+    <div class="panel-body flex flex-col gap-3">
+        <p class="text-xs text-base-content/70">
+            {{ t('settings.modArchive.description') }}
+        </p>
+
+        @if (modArchiveEnabledSig()) {
+            <div class="flex flex-col gap-2 pt-1">
+                <div>
+                    <h3 class="text-xs font-semibold text-base-content">
+                        {{ t('settings.modArchive.directory') }}
+                    </h3>
+                    <p class="mt-0.5 text-xs text-base-content/70">
+                        {{ t('settings.modArchive.directoryHint') }}
+                    </p>
+                </div>
+
+                <div
+                    class="rounded-field border border-subtle bg-input-surface px-3 py-2"
+                >
+                    <p
+                        class="truncate font-mono text-xs text-base-content/70"
+                        [title]="modArchiveDirectorySig() || ''"
+                    >
+                        {{ modArchiveDirectorySig() || t('common.not_set') }}
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm"
+                        (click)="onSelectModArchiveDirectory()"
+                    >
+                        <svg lucideIcon="folder-open" class="h-3.5 w-3.5"></svg>
+                        {{ t('settings.modArchive.selectDirectory') }}
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-danger btn-sm"
+                        (click)="onClearModArchiveDirectory()"
+                        [disabled]="!modArchiveDirectorySig()"
+                    >
+                        <svg lucideIcon="trash-2" class="h-3.5 w-3.5"></svg>
+                        {{ t('settings.modArchive.clearDirectory') }}
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+</section>

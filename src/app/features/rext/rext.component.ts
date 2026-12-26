@@ -1,24 +1,21 @@
 import {
     Component,
     DestroyRef,
-    ElementRef,
     OnInit,
     computed,
     inject,
     signal,
-    viewChild,
+    ChangeDetectionStrategy,
 } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, firstValueFrom } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
-import { LucideAngularModule } from 'lucide-angular';
-import { ask, open } from '@tauri-apps/plugin-dialog';
+import { LucideDynamicIcon } from '@lucide/angular';
+import { open } from '@tauri-apps/plugin-dialog';
 import {
     EmptyStateComponent,
     PageHeaderComponent,
-    SectionTitleComponent,
 } from '../../shared/components';
 import {
     RextAvailableView,
@@ -29,7 +26,25 @@ import {
     RextUninstallReportView,
 } from '../../shared/models/rext.models';
 import { SettingsService } from '../../core/services/settings.service';
-import { RextPreviewComponent } from './rext-preview.component';
+import { RextAvailablePanelComponent } from './rext-available-panel.component';
+import { RextCorePanelComponent } from './rext-core-panel.component';
+import { promptCascadeDisable, promptOrderConflict } from './rext-dialogs';
+import { RextErrorAlertComponent } from './rext-error-alert.component';
+import { RextPluginsPanelComponent } from './rext-plugins-panel.component';
+import {
+    RextUninstallModalComponent,
+    type RextUninstallOptions,
+    type RextUninstallTarget,
+} from './rext-uninstall-modal.component';
+import {
+    dependentNames,
+    orderConflictPairs,
+    planRextInstallAll,
+    sortByName,
+    sortPlugins,
+    type RextInstallAllPlanError,
+    type RextInstallAllStep,
+} from './rext-view.utils';
 import { RextService } from './services/rext.service';
 
 /** i18n key of every backend progress step (`rext://progress`). */
@@ -37,6 +52,19 @@ const PROGRESS_LABELS: Record<RextProgressStep, string> = {
     'game-check': 'rext.progress.gameCheck',
     mutating: 'rext.progress.mutating',
 };
+
+/** Action the hard-gate banner offers for the current core state. */
+type RextGateAction = 'install' | 'enable' | 'repair';
+
+/**
+ * Banner model locking sub-plugin operations while RExtCore cannot load
+ * plugins (prototype `#rextGateBanner`).
+ */
+interface RextCoreGate {
+    messageKey: string;
+    actionKey: string;
+    action: RextGateAction;
+}
 
 /**
  * REXT sub-plugin management page (spec §9.1 / §9.2 / §9.8–§9.12).
@@ -48,15 +76,18 @@ const PROGRESS_LABELS: Record<RextProgressStep, string> = {
 @Component({
     selector: 'app-rext',
     imports: [
-        FormsModule,
         RouterLink,
         TranslocoDirective,
-        LucideAngularModule,
+        LucideDynamicIcon,
         PageHeaderComponent,
         EmptyStateComponent,
-        SectionTitleComponent,
-        RextPreviewComponent,
+        RextErrorAlertComponent,
+        RextCorePanelComponent,
+        RextPluginsPanelComponent,
+        RextAvailablePanelComponent,
+        RextUninstallModalComponent,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext.component.html',
 })
 export class RextComponent implements OnInit {
@@ -85,55 +116,95 @@ export class RextComponent implements OnInit {
     });
 
     /** Uninstall confirmation modal target (`isCore` selects the core flow). */
-    readonly uninstallTarget = signal<{ name: string; isCore: boolean } | null>(
-        null,
+    readonly uninstallTarget = signal<RextUninstallTarget | null>(null);
+
+    /** Active one-click install-all progress (`current/total · name`). */
+    readonly installAllProgress = signal<{
+        current: number;
+        total: number;
+        name: string;
+    } | null>(null);
+
+    /** True while either a backend call or a multi-step batch is running. */
+    readonly busy = computed(
+        () => this.loading() || this.installAllProgress() !== null,
     );
 
-    private readonly uninstallTitleRef =
-        viewChild<ElementRef<HTMLElement>>('uninstallTitle');
-
-    /** "Also delete configuration" checkbox in the uninstall modal. */
-    removeConfigOnUninstall = false;
-    /** Uninstall enabled dependents together with the target (force). */
-    cascadeUninstall = false;
-
-    /** Enabled plugins in `plugins.yaml` order, then the rest by name. */
-    readonly plugins = computed(() => {
+    /** Deterministic Core + dependency-sorted install-all plan for the current scan. */
+    readonly installAllPlan = computed(() => {
         const view = this.scan();
-        if (!view) {
-            return [];
-        }
-        return [...view.plugins].sort((first, second) => {
-            const firstOrder = first.order ?? Number.MAX_SAFE_INTEGER;
-            const secondOrder = second.order ?? Number.MAX_SAFE_INTEGER;
-            if (firstOrder !== secondOrder) {
-                return firstOrder - secondOrder;
-            }
-            return first.name.localeCompare(second.name, undefined, {
-                sensitivity: 'base',
-            });
-        });
+        return view ? planRextInstallAll(view) : null;
     });
 
+    /** Step count offered by the Install All button (0 hides the action). */
+    readonly installAllCount = computed(
+        () => this.installAllPlan()?.steps.length ?? 0,
+    );
+
+    /** Enabled plugins in `plugins.yaml` order, then the rest by name. */
+    readonly plugins = computed(() => sortPlugins(this.scan()?.plugins ?? []));
+
     readonly available = computed(() =>
-        [...(this.scan()?.available ?? [])].sort((first, second) =>
-            first.name.localeCompare(second.name, undefined, {
-                sensitivity: 'base',
-            }),
-        ),
+        sortByName(this.scan()?.available ?? []),
     );
 
     readonly incompatible = computed(() =>
-        [...(this.scan()?.incompatible ?? [])].sort((first, second) =>
-            first.name.localeCompare(second.name, undefined, {
-                sensitivity: 'base',
-            }),
-        ),
+        sortByName(this.scan()?.incompatible ?? []),
     );
 
     readonly warnings = computed(() => this.scan()?.warnings ?? []);
 
+    /**
+     * Hard gate over sub-plugin operations: plugins only load while RExtCore
+     * is `active`, so `null` / `disabled` / `broken` / the rare `installed`
+     * state lock the panels below and offer the action that lifts the lock.
+     * Absent while no scan has landed yet, so the initial load does not
+     * flash a "not installed" banner.
+     */
+    readonly coreGate = computed<RextCoreGate | null>(() => {
+        if (!this.scan()) {
+            return null;
+        }
+        const status = this.scan()?.core?.status ?? null;
+        switch (status) {
+            case 'active':
+                return null;
+            case 'disabled':
+                return {
+                    messageKey: 'rext.gate.lockedDisabled',
+                    actionKey: 'rext.gate.actionEnable',
+                    action: 'enable',
+                };
+            case 'broken':
+                return {
+                    messageKey: 'rext.gate.lockedBroken',
+                    actionKey: 'rext.gate.actionRepair',
+                    action: 'repair',
+                };
+            case 'installed':
+                // Core files present but the executable is not patched yet.
+                return {
+                    messageKey: 'rext.gate.lockedInstalled',
+                    actionKey: 'rext.gate.actionEnable',
+                    action: 'enable',
+                };
+            default:
+                return {
+                    messageKey: 'rext.gate.lockedNotInstalled',
+                    actionKey: 'rext.gate.actionInstall',
+                    action: 'install',
+                };
+        }
+    });
+
     private readonly destroyRef = inject(DestroyRef);
+
+    /** Refresh after a mutation; a null/false result leaves the view alone. */
+    private readonly onMutationResult = (result: unknown): void => {
+        if (result) {
+            this.refreshAfterMutation();
+        }
+    };
 
     ngOnInit(): void {
         // A missing game directory is handled by clearing the view; the page
@@ -225,26 +296,18 @@ export class RextComponent implements OnInit {
                 // semantics as the dedicated update button): the backend
                 // update command handles reinstall, upgrade and downgrade.
                 if (this.scan()?.core) {
-                    this.rextService.updateCore(selected).subscribe((result) => {
-                        if (result) {
-                            this.refreshAfterMutation();
-                        }
-                    });
+                    this.rextService
+                        .updateCore(selected)
+                        .subscribe(this.onMutationResult);
                 } else {
-                    this.rextService.installCore(selected).subscribe((result) => {
-                        if (result) {
-                            this.refreshAfterMutation();
-                        }
-                    });
+                    this.rextService
+                        .installCore(selected)
+                        .subscribe(this.onMutationResult);
                 }
             } else {
                 this.rextService
                     .install(selected, false)
-                    .subscribe((result) => {
-                        if (result) {
-                            this.refreshAfterMutation();
-                        }
-                    });
+                    .subscribe(this.onMutationResult);
             }
         });
     }
@@ -281,9 +344,109 @@ export class RextComponent implements OnInit {
             });
     }
 
+    /**
+     * One-click install: RExtCore first (install/update/enable), then every
+     * compatible Workshop sub-plugin topologically sorted by `dependencies`
+     * and enabled serially. Stops immediately on the first error so the
+     * backend's structured error banner and rollback stay intact.
+     */
+    async onInstallAll(): Promise<void> {
+        const view = this.scan();
+        if (!view || this.busy()) {
+            return;
+        }
+        const plan = planRextInstallAll(view);
+        if (plan.error) {
+            this.rextService.setError(this.formatInstallAllError(plan.error));
+            return;
+        }
+        if (plan.steps.length === 0) {
+            return;
+        }
+
+        this.rextService.clearError();
+        const total = plan.steps.length;
+        try {
+            for (let index = 0; index < total; index += 1) {
+                const step = plan.steps[index]!;
+                this.installAllProgress.set({
+                    current: index + 1,
+                    total,
+                    name: step.name,
+                });
+                const result = await this.executeInstallAllStep(step);
+                if (!result) {
+                    return;
+                }
+            }
+        } finally {
+            this.installAllProgress.set(null);
+            this.refreshAfterMutation();
+        }
+    }
+
+    private executeInstallAllStep(step: RextInstallAllStep): Promise<unknown> {
+        switch (step.kind) {
+            case 'install-core':
+                return firstValueFrom(this.rextService.installCore(step.path));
+            case 'update-core':
+                return firstValueFrom(this.rextService.updateCore(step.path));
+            case 'enable-core':
+                return firstValueFrom(this.rextService.enableCore());
+            case 'install-plugin':
+                return firstValueFrom(
+                    this.rextService.install(step.path, true),
+                );
+            case 'enable-plugin':
+                return firstValueFrom(this.rextService.enable(step.name));
+        }
+    }
+
+    private formatInstallAllError(error: RextInstallAllPlanError): RextError {
+        switch (error.code) {
+            case 'no-core':
+                return {
+                    code: 'rext.install_all.no_core',
+                    specRef: '§9.4',
+                    message: this.translocoService.translate(
+                        'rext.available.installAllNoCore',
+                    ),
+                };
+            case 'core-broken':
+                return {
+                    code: 'rext.install_all.core_broken',
+                    specRef: '§9.6',
+                    message: this.translocoService.translate(
+                        'rext.available.installAllCoreBroken',
+                    ),
+                };
+            case 'missing-dep':
+                return {
+                    code: 'rext.install_all.missing_dep',
+                    specRef: '§9.8',
+                    message: this.translocoService.translate(
+                        'rext.available.installAllMissingDep',
+                        {
+                            plugin: error.plugin,
+                            dependency: error.dependency,
+                        },
+                    ),
+                };
+            case 'cycle':
+                return {
+                    code: 'rext.install_all.cycle',
+                    specRef: '§5.2',
+                    message: this.translocoService.translate(
+                        'rext.available.installAllCycle',
+                        { names: error.names.join(', ') },
+                    ),
+                };
+        }
+    }
+
     /** Install one scanned Workshop package, optionally enabling it. */
     onInstallPackage(pkg: RextAvailableView, enable: boolean): void {
-        if (!pkg.compatible || this.loading()) {
+        if (!pkg.compatible || this.busy()) {
             return;
         }
         if (pkg.kind === 'core') {
@@ -292,25 +455,19 @@ export class RextComponent implements OnInit {
             // as the core-card update button); there is no "install and
             // enable" for the core.
             if (this.scan()?.core) {
-                this.rextService.updateCore(pkg.path).subscribe((result) => {
-                    if (result) {
-                        this.refreshAfterMutation();
-                    }
-                });
+                this.rextService
+                    .updateCore(pkg.path)
+                    .subscribe(this.onMutationResult);
             } else {
-                this.rextService.installCore(pkg.path).subscribe((result) => {
-                    if (result) {
-                        this.refreshAfterMutation();
-                    }
-                });
+                this.rextService
+                    .installCore(pkg.path)
+                    .subscribe(this.onMutationResult);
             }
             return;
         }
-        this.rextService.install(pkg.path, enable).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService
+            .install(pkg.path, enable)
+            .subscribe(this.onMutationResult);
     }
 
     /**
@@ -329,29 +486,28 @@ export class RextComponent implements OnInit {
         if (!selected) {
             return;
         }
-        this.rextService.updateCore(selected).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.updateCore(selected).subscribe(this.onMutationResult);
     }
 
     /** Enable RExtCore by re-applying the patch (spec §9.5). */
     onEnableCore(): void {
-        this.rextService.enableCore().subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.enableCore().subscribe(this.onMutationResult);
     }
 
     /** Disable RExtCore by restoring the pristine EXE (spec §9.5). */
     onDisableCore(): void {
-        this.rextService.disableCore().subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.disableCore().subscribe(this.onMutationResult);
+    }
+
+    /** Run the action the hard-gate banner offers for the current state. */
+    onGateAction(action: RextGateAction): void {
+        if (action === 'enable') {
+            this.onEnableCore();
+        } else if (action === 'repair') {
+            void this.onUpdateCoreFromFile();
+        } else {
+            void this.onInstallFromFile();
+        }
     }
 
     /** Move one enabled plugin up or down in the `plugins.yaml` order. */
@@ -362,11 +518,17 @@ export class RextComponent implements OnInit {
         if (from < 0 || to < 0 || to >= order.length) {
             return;
         }
+        const moving = order[from];
+        const target = order[to];
+        if (moving === undefined || target === undefined) {
+            return;
+        }
         const next = [...order];
-        [next[from], next[to]] = [next[to], next[from]];
+        next[from] = target;
+        next[to] = moving;
         this.rextService.setOrder(next, false).subscribe((result) => {
             if (result) {
-                this.refreshAfterMutation();
+                this.onMutationResult(result);
                 return;
             }
 
@@ -374,7 +536,7 @@ export class RextComponent implements OnInit {
             if (failure?.code !== 'order.dependency_conflict') {
                 return;
             }
-            const pairs = this.orderPairs(failure);
+            const pairs = orderConflictPairs(failure);
             if (pairs.length === 0) {
                 return;
             }
@@ -390,17 +552,13 @@ export class RextComponent implements OnInit {
     }
 
     onEnable(plugin: RextPluginView): void {
-        this.rextService.enable(plugin.name).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.enable(plugin.name).subscribe(this.onMutationResult);
     }
 
     onDisable(plugin: RextPluginView): void {
         this.rextService.disable(plugin.name, false).subscribe((result) => {
             if (result) {
-                this.refreshAfterMutation();
+                this.onMutationResult(result);
                 return;
             }
 
@@ -408,7 +566,7 @@ export class RextComponent implements OnInit {
             if (failure?.code !== 'installer.required_by_enabled') {
                 return;
             }
-            const dependents = this.dependentNames(failure);
+            const dependents = dependentNames(failure);
             if (dependents.length === 0) {
                 return;
             }
@@ -425,18 +583,11 @@ export class RextComponent implements OnInit {
     }
 
     openUninstall(plugin: RextPluginView): void {
-        this.removeConfigOnUninstall = false;
-        this.cascadeUninstall = false;
         this.uninstallTarget.set({ name: plugin.name, isCore: false });
-        // Focus the dialog title once the modal is rendered; Escape and the
-        // title's aria-labelledby anchor the keyboard/screen-reader path.
-        setTimeout(() => this.uninstallTitleRef()?.nativeElement.focus());
     }
 
     /** Open the uninstall modal for RExtCore (spec §9.7). */
     openCoreUninstall(): void {
-        this.removeConfigOnUninstall = false;
-        this.cascadeUninstall = false;
         this.uninstallTarget.set({
             name: this.scan()?.core?.name || 'RExtCore',
             isCore: true,
@@ -445,10 +596,9 @@ export class RextComponent implements OnInit {
 
     closeUninstall(): void {
         this.uninstallTarget.set(null);
-        this.removeConfigOnUninstall = false;
     }
 
-    confirmUninstall(): void {
+    confirmUninstall(options: RextUninstallOptions): void {
         const target = this.uninstallTarget();
         if (!target) {
             return;
@@ -457,173 +607,13 @@ export class RextComponent implements OnInit {
         const request: Observable<
             RextCoreUninstallReportView | RextUninstallReportView | null
         > = target.isCore
-            ? this.rextService.uninstallCore(this.removeConfigOnUninstall)
+            ? this.rextService.uninstallCore(options.removeConfig)
             : this.rextService.uninstall(
                   target.name,
-                  this.removeConfigOnUninstall,
-                  this.cascadeUninstall,
+                  options.removeConfig,
+                  options.cascade,
               );
-        request.subscribe((result) => {
-            this.removeConfigOnUninstall = false;
-            this.cascadeUninstall = false;
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
-    }
-
-    /** Whether the plugin is listed in `plugins.yaml` (enabled intent). */
-    protected isListed(plugin: RextPluginView): boolean {
-        return plugin.order !== null;
-    }
-
-    protected pluginBadgeKey(status: string): string {
-        if (status === 'enabled') {
-            return 'rext.plugins.badgeEnabled';
-        }
-        if (status === 'broken') {
-            return 'rext.plugins.badgeBroken';
-        }
-        return 'rext.plugins.badgeInstalled';
-    }
-
-    protected pluginStatusIcon(status: string): string {
-        if (status === 'enabled') {
-            return 'check-circle';
-        }
-        if (status === 'broken') {
-            return 'x-circle';
-        }
-        return 'circle-dot';
-    }
-
-    protected coreStatusKey(status: string): string {
-        if (status === 'active') {
-            return 'rext.status.active';
-        }
-        if (status === 'disabled') {
-            return 'rext.status.disabled';
-        }
-        if (status === 'broken') {
-            return 'rext.status.broken';
-        }
-        return 'rext.status.installed';
-    }
-
-    protected coreStatusIcon(status: string): string {
-        if (status === 'broken') {
-            return 'x-circle';
-        }
-        if (status === 'disabled') {
-            return 'circle-dot';
-        }
-        return 'check-circle';
-    }
-
-    /**
-     * Localised headline for a backend error code, when one exists.
-     *
-     * Every backend code ships a `rext.errors.<code_with_underscores>` entry;
-     * unknown codes (a JS failure, a newer backend) fall back to the raw
-     * message so nothing is hidden.
-     */
-    protected errorHeadline(error: RextError): string | null {
-        const key = `rext.errors.${error.code.replace(/\./g, '_')}`;
-        const translations = this.translocoService.getTranslation(
-            this.translocoService.getActiveLang(),
-        );
-        return translationExists(translations, key) ? key : null;
-    }
-
-    /** `{ dependent, dependency }` pairs of an order conflict. */
-    private orderPairs(
-        error: RextError,
-    ): { dependent: string; dependency: string }[] {
-        const pairs = error.details?.['pairs'];
-        if (!Array.isArray(pairs)) {
-            return [];
-        }
-        return pairs.flatMap((pair) => {
-            if (typeof pair !== 'object' || pair === null) {
-                return [];
-            }
-            const { dependent, dependency } = pair as Record<string, unknown>;
-            return typeof dependent === 'string' &&
-                typeof dependency === 'string'
-                ? [{ dependent, dependency }]
-                : [];
-        });
-    }
-
-    /**
-     * The concrete plugin/dependency names behind a dependency error.
-     *
-     * The i18n headline states the situation in the player's language; this
-     * adds which plugin and which dependency, which the generic sentence
-     * cannot express. Empty when the backend sent no names.
-     */
-    protected dependencyContext(error: RextError | null): string | null {
-        const details = error?.details;
-        if (!details) {
-            return null;
-        }
-        const text = (key: string): string | null => {
-            const value = details[key];
-            return typeof value === 'string' && value !== '' ? value : null;
-        };
-        const plugin = text('plugin');
-        const dependency = text('dependency');
-        const required = text('required');
-        const installed = text('installed');
-        const dependent = text('dependent');
-
-        if (plugin && dependency) {
-            if (required && installed) {
-                return this.translocoService.translate(
-                    'rext.errors.detail_version',
-                    { plugin, dependency, required, installed },
-                );
-            }
-            switch (error?.code) {
-                case 'installer.dependency_missing':
-                    return this.translocoService.translate(
-                        'rext.errors.detail_pair',
-                        { plugin, dependency },
-                    );
-                case 'installer.dependency_unreadable':
-                    return this.translocoService.translate(
-                        'rext.errors.detail_unreadable',
-                        { plugin, dependency },
-                    );
-                case 'installer.dependency_not_enabled':
-                    return this.translocoService.translate(
-                        'rext.errors.detail_not_enabled',
-                        { plugin, dependency },
-                    );
-                default:
-                    // Unknown code: the headline already explains the
-                    // situation; do not claim the dependency is missing.
-                    return null;
-            }
-        }
-        if (dependent && plugin && required) {
-            return this.translocoService.translate(
-                'rext.errors.detail_dependent',
-                { dependent, plugin, required },
-            );
-        }
-        return null;
-    }
-
-    /** String entries of `details.dependents`, when the backend supplied them. */
-    protected dependentNames(error: RextError | null): string[] {
-        const dependents = error?.details?.['dependents'];
-        if (!Array.isArray(dependents)) {
-            return [];
-        }
-        return dependents.filter(
-            (name): name is string => typeof name === 'string',
-        );
+        request.subscribe(this.onMutationResult);
     }
 
     /**
@@ -641,29 +631,7 @@ export class RextComponent implements OnInit {
         this.rextService.beginBusy();
         let confirmed: boolean;
         try {
-            confirmed = await ask(
-                this.translocoService.translate('rext.order.conflictConfirm', {
-                    pairs: pairs
-                        .map((pair) =>
-                            this.translocoService.translate(
-                                'rext.order.pair',
-                                pair,
-                            ),
-                        )
-                        .join(', '),
-                }),
-                {
-                    title: this.translocoService.translate(
-                        'rext.order.conflictTitle',
-                    ),
-                    kind: 'warning',
-                    okLabel: this.translocoService.translate(
-                        'rext.order.conflictOk',
-                    ),
-                    cancelLabel:
-                        this.translocoService.translate('common.cancel'),
-                },
-            );
+            confirmed = await promptOrderConflict(this.translocoService, pairs);
         } catch (error) {
             console.error('REXT order conflict confirmation failed:', error);
             return;
@@ -675,11 +643,7 @@ export class RextComponent implements OnInit {
             return;
         }
 
-        this.rextService.setOrder(names, true).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.setOrder(names, true).subscribe(this.onMutationResult);
     }
 
     private async confirmCascadeDisable(
@@ -693,22 +657,10 @@ export class RextComponent implements OnInit {
         this.rextService.beginBusy();
         let confirmed: boolean;
         try {
-            confirmed = await ask(
-                this.translocoService.translate('rext.plugins.cascadeConfirm', {
-                    name,
-                    dependents: dependents.join(', '),
-                }),
-                {
-                    title: this.translocoService.translate(
-                        'rext.plugins.cascadeTitle',
-                    ),
-                    kind: 'warning',
-                    okLabel: this.translocoService.translate(
-                        'rext.plugins.cascadeOk',
-                    ),
-                    cancelLabel:
-                        this.translocoService.translate('common.cancel'),
-                },
+            confirmed = await promptCascadeDisable(
+                this.translocoService,
+                name,
+                dependents,
             );
         } catch (error) {
             console.error('REXT cascade confirmation failed:', error);
@@ -721,25 +673,6 @@ export class RextComponent implements OnInit {
             return;
         }
 
-        this.rextService.disable(name, true).subscribe((result) => {
-            if (result) {
-                this.refreshAfterMutation();
-            }
-        });
+        this.rextService.disable(name, true).subscribe(this.onMutationResult);
     }
-}
-
-/** Whether a dotted translation key resolves to a string in `translations`. */
-function translationExists(
-    translations: Record<string, unknown>,
-    key: string,
-): boolean {
-    let node: unknown = translations;
-    for (const part of key.split('.')) {
-        if (typeof node !== 'object' || node === null) {
-            return false;
-        }
-        node = (node as Record<string, unknown>)[part];
-    }
-    return typeof node === 'string';
 }

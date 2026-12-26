@@ -5,6 +5,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { HttpClientService } from '../../../core/services/http-client.service';
 import { SettingsService } from '../../../core/services/settings.service';
 import { CacheService } from '../../../core/services/cache.service';
+import { RWR_API_HOST } from '../../../shared/constants/api.constants';
 import {
     Server,
     ServerListResponse,
@@ -12,6 +13,7 @@ import {
     ServerSort,
 } from '../../../shared/models/server.models';
 import { HttpParams } from '@angular/common/http';
+import { getServerType } from '../server-type';
 
 /**
  * Service for fetching and managing server data
@@ -25,8 +27,7 @@ export class ServerService {
     private cacheService = inject(CacheService);
 
     private readonly CACHE_KEY = 'servers_list';
-    private readonly BASE_URL =
-        'http://rwr.runningwithrifles.com/rwr_server_list/get_server_list.php';
+    private readonly BASE_URL = `http://${RWR_API_HOST}/rwr_server_list/get_server_list.php`;
     private readonly PAGE_SIZE = 100;
     private readonly xmlParser = new XMLParser();
 
@@ -250,6 +251,14 @@ export class ServerService {
                 return false;
             }
 
+            // Server type filter
+            if (
+                filter.serverType &&
+                getServerType(server) !== filter.serverType
+            ) {
+                return false;
+            }
+
             // Player count filters
             if (
                 filter.minPlayers !== undefined &&
@@ -301,11 +310,15 @@ export class ServerService {
                     // Always compute base comparison in ascending order
                     comparison = a.currentPlayers - b.currentPlayers;
                     break;
-                case 'ping':
-                    const aPing = a.ping ?? Infinity;
-                    const bPing = b.ping ?? Infinity;
-                    comparison = aPing - bPing;
+                case 'ping': {
+                    const aMissing = a.ping === undefined;
+                    const bMissing = b.ping === undefined;
+                    if (aMissing && bMissing) return 0;
+                    if (aMissing) return 1;
+                    if (bMissing) return -1;
+                    comparison = a.ping! - b.ping!;
                     break;
+                }
                 case 'lastUpdate':
                     comparison = a.lastUpdateSeconds - b.lastUpdateSeconds;
                     break;
@@ -326,16 +339,24 @@ export class ServerService {
     }
 
     /**
-     * Update server ping value (called from component after ping completes)
+     * Update server ping value (called after ping completes)
      * @param serverId Server ID (address:port)
-     * @param ping Ping time in milliseconds
+     * @param ping Ping time in milliseconds, or null on timeout/failure
      */
-    updateServerPing(serverId: string, ping: number): void {
+    updateServerPing(serverId: string, ping: number | null): void {
         const servers = this.serversState();
         const server = servers.find((s) => s.id === serverId);
         if (server) {
             this.serversState.set(
-                servers.map((s) => (s.id === serverId ? { ...s, ping } : s)),
+                servers.map((s) =>
+                    s.id === serverId
+                        ? {
+                              ...s,
+                              ping: ping === null ? undefined : ping,
+                              pingStatus: ping === null ? 'timeout' : 'ok',
+                          }
+                        : s,
+                ),
             );
         }
     }

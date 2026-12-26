@@ -1,6 +1,6 @@
 # rwr-toolbox Development Guidelines
 
-Regenerated from the author's local `docs/` notes. Last updated: 2026-12-19
+Regenerated from the author's local `docs/` notes. Last updated: 2026-12-20
 
 ## Source of Truth
 
@@ -13,16 +13,17 @@ Regenerated from the author's local `docs/` notes. Last updated: 2026-12-19
 
 - Product: Desktop toolbox for Running With Rifles players/modders
 - App type: Angular + Tauri desktop application (not web/mobile-first)
-- Current app version: `0.6.0`
+- Current app version: `0.7.0`
 - UI baseline: 800x600 minimum, 3840x2160 maximum supported
 
 ## Active Technologies
 
-- Frontend: Angular `20.3.15`, TypeScript `5.8.3`, Angular CLI `20.3.13`
-- Desktop/backend: Tauri `2.x`, Rust (edition `2021`)
+- Frontend: Angular `22.3.4`, TypeScript `6.0.3`, Angular CLI `22.3.2`
+- Desktop/backend: Tauri `2.13.1`, Rust (edition `2021`)
+- Toolchain: Node `24` (pinned via `mise.toml`), pnpm `10.33.3`
 - Styling/UI: Tailwind CSS `4.2.4` (CSS-first, no config file), DaisyUI `5.5.19`
 - i18n: Transloco `8.2.0` (runtime i18n only)
-- Icons: Lucide Angular `0.562.0` via centralized registry
+- Icons: `@lucide/angular` `1.94.0` via centralized registry
 - Data/parsing: `quick-xml` (Rust), `fast-xml-parser` (TypeScript)
 - Persistence/config: `tauri-plugin-store`
 
@@ -46,9 +47,10 @@ Regenerated from the author's local `docs/` notes. Last updated: 2026-12-19
 5. Documentation-driven development
     - Align implementation decisions with the local `docs/` notes when they exist
 6. Icon management
-    - Only `lucide-angular`
-    - Register icons in `src/app/shared/icons/index.ts` before use
-    - No manual SVG tags in templates/components
+    - Only `@lucide/angular`; dynamic icons use `LucideDynamicIcon` (`<svg lucideIcon=...>` / `[lucideIcon]=...`)
+    - Register icons in `src/app/shared/icons/index.ts` before use; dynamic lookup throws on unregistered names
+    - The only allowed SVG is the `<svg lucideIcon=...>` host; no hand-written SVG shape tags in templates/components
+    - Non-Lucide brand icons (e.g. GitHub) use `lucideLegacyIcon(...)` data in the registry
 7. Tailwind-first styling
     - Prefer Tailwind utilities and DaisyUI semantics
     - Only use custom CSS when utility/component patterns cannot express the requirement
@@ -120,6 +122,8 @@ cargo test          # Rust tests
 
 - Service-layer state exposes signals directly to components; derived state uses `computed()`. `BehaviorSubject` and `toSignal()` are at zero occurrences — do not reintroduce them. The only `toObservable()` left adapts signals to Angular CDK's Observable API in `shared/adapters/virtual-scroll.adapter.ts`
 - Signal updates must follow immutable update patterns
+- Angular 22 defaults components to `OnPush`; every component keeps an explicit change-detection strategy (`Eager` for migrated legacy components, `OnPush` for new ones)
+- Angular 22 `HttpClient` explicitly opts into XHR via `provideHttpClient(withXhr(), ...)`; `FetchBackend` is untested in the Tauri WebView
 - Tauri command calls must include explicit error handling
 - User-facing error messages should be i18n keys, not hardcoded strings
 
@@ -150,8 +154,10 @@ grep -rEn '(bg|text|border|fill|stroke|ring|divide|from|to|via)-(slate|gray|zinc
 grep -rnE '\[class\.active\]|class="([^"]*[[:space:]])?active([[:space:]][^"]*)?"' src/app --include="*.html"
 grep -rn "uppercase" src/app --include="*.html" | grep -v tracking
 grep -rEn "var\(--b[123]\)|var\(--bc\)|var\(--p\)|--rounded-box" src/
-grep -rn "<svg" src/app --include="*.html" --include="*.ts"
+grep -rnE '<(path|circle|rect|line|polyline|polygon|ellipse|g|defs|mask|clipPath)([ >/])' src/app --include="*.html" --include="*.ts"
 ```
+
+The `<svg lucideIcon=...>` host tags produced by `@lucide/angular` are allowed; the last grep only forbids hand-written SVG primitives.
 
 ## Data Integrity Rules
 

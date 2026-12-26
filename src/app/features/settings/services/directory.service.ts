@@ -260,10 +260,15 @@ export class DirectoryService {
             const result = await invoke<any>('validate_directory', { path });
 
             // Map Rust result to TypeScript ValidationResult
+            const errorCode = (result.errorCode ||
+                null) as DirectoryErrorCode | null;
             return {
                 valid: result.valid,
-                errorCode: result.errorCode || null,
-                message: result.message,
+                errorCode,
+                message:
+                    !result.valid && errorCode
+                        ? this.getErrorMessage(errorCode)
+                        : result.message,
                 details: result.details || undefined,
                 packageCount: result.packageCount,
             };

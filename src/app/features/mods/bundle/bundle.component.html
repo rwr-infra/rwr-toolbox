@@ -1,152 +1,259 @@
-<div class="space-y-4 p-4" *transloco="let t">
+<div class="space-y-3.5" *transloco="let t">
     <app-page-header
         titleKey="mods.bundle.title"
         icon="box"
         descriptionKey="mods.bundle.description"
     />
 
-    <!-- Action Buttons -->
-    <div class="flex gap-2 mb-4">
-        <button
-            class="btn btn-primary"
-            (click)="onBundle()"
-            [disabled]="loading()"
-        >
-            @if (loading()) {
-                <span class="loading loading-spinner"></span>
-            }
-            <i-lucide name="package" class="h-4 w-4"></i-lucide>
-            <span>{{ t('mods.bundle.bundle') }}</span>
-        </button>
+    <!-- Scheme E split layout: actions + package structure | config schema -->
+    <div
+        class="grid grid-cols-[minmax(0,1.25fr)_minmax(290px,1fr)] items-start gap-3 max-[1120px]:grid-cols-1"
+    >
+        <div class="min-w-0 space-y-3">
+            <section class="panel">
+                <div class="panel-head">
+                    <h2 class="panel-title text-base-content">
+                        {{ t('mods.bundle.structure_title') }}
+                    </h2>
+                </div>
+                <div class="panel-body space-y-3.5">
+                    <div class="alert-box alert-info">
+                        <svg
+                            lucideIcon="info"
+                            class="mt-0.5 h-4 w-4 shrink-0 text-info"
+                        ></svg>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs text-base-content">
+                                {{ t('mods.bundle.namingHint') }}
+                            </p>
+                            <code
+                                class="mt-1 inline-block rounded-field border border-subtle bg-input-surface px-2 py-0.5 font-mono text-xs break-all text-base-content select-all"
+                            >
+                                [RWRMI][{{ '{' }}game_version{{ '}' }}]title v{{
+                                    '{'
+                                }}version{{ '}' }}.zip
+                            </code>
+                        </div>
+                    </div>
 
-        <button
-            class="btn btn-warning"
-            (click)="onGenerateConfig()"
-            [disabled]="loading()"
-        >
-            @if (loading()) {
-                <span class="loading loading-spinner"></span>
-            }
-            <i-lucide name="file-text" class="h-4 w-4"></i-lucide>
-            <span>{{ t('mods.bundle.generate_config') }}</span>
-        </button>
-    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            class="btn btn-primary whitespace-nowrap"
+                            (click)="onBundle()"
+                            [disabled]="loading()"
+                            [attr.aria-busy]="loading()"
+                        >
+                            @if (loading()) {
+                                <span
+                                    class="loading loading-spinner loading-xs shrink-0"
+                                ></span>
+                            } @else {
+                                <svg
+                                    lucideIcon="package"
+                                    class="h-4 w-4 shrink-0"
+                                ></svg>
+                            }
+                            <span>{{ t('mods.bundle.bundle') }}</span>
+                        </button>
 
-    <!-- Structure Card -->
-    <div class="card bg-base-200 shadow-sm mb-4">
-        <div class="card-body p-4">
-            <h2 class="card-title text-base">
-                {{ t('mods.bundle.structure_title') }}
-            </h2>
-            <ul class="text-sm space-y-1">
-                <li class="flex items-center gap-2">
-                    <i-lucide
-                        name="folder"
-                        class="h-4 w-4 text-primary"
-                    ></i-lucide>
-                    <code class="text-xs">media/</code>
-                    <span class="text-xs text-base-content/70">{{
-                        t('mods.bundle.media_folder')
-                    }}</span>
-                </li>
-                <li class="flex items-center gap-2">
-                    <i-lucide
-                        name="file"
-                        class="h-4 w-4 text-secondary"
-                    ></i-lucide>
-                    <code class="text-xs">README.md</code>
-                    <span class="text-xs text-base-content/70">{{
-                        t('mods.bundle.readme_file')
-                    }}</span>
-                </li>
-                <li class="flex items-center gap-2">
-                    <i-lucide
-                        name="file"
-                        class="h-4 w-4 text-secondary"
-                    ></i-lucide>
-                    <code class="text-xs">CHANGELOG.md</code>
-                    <span class="text-xs text-base-content/70">{{
-                        t('mods.bundle.changelog_file')
-                    }}</span>
-                </li>
-                <li class="flex items-center gap-2">
-                    <i-lucide
-                        name="file-code"
-                        class="h-4 w-4 text-accent"
-                    ></i-lucide>
-                    <code class="text-xs">config.json</code>
-                    <span class="text-xs text-base-content/70">{{
-                        t('mods.bundle.config_file')
-                    }}</span>
-                </li>
-            </ul>
+                        <button
+                            type="button"
+                            class="btn btn-amber whitespace-nowrap"
+                            (click)="onGenerateConfig()"
+                            [disabled]="loading()"
+                            [attr.aria-busy]="loading()"
+                        >
+                            @if (loading()) {
+                                <span
+                                    class="loading loading-spinner loading-xs shrink-0"
+                                ></span>
+                            } @else {
+                                <svg
+                                    lucideIcon="file-text"
+                                    class="h-4 w-4 shrink-0"
+                                ></svg>
+                            }
+                            <span>{{ t('mods.bundle.generate_config') }}</span>
+                        </button>
+                    </div>
+
+                    <ul class="rounded-field border border-subtle bg-base-100">
+                        <li
+                            class="flex items-center gap-2.5 border-b border-subtle px-3 py-2 text-xs last:border-b-0"
+                        >
+                            <svg
+                                lucideIcon="folder"
+                                class="h-4 w-4 shrink-0 text-primary"
+                            ></svg>
+                            <code
+                                class="font-mono text-xs font-semibold text-base-content"
+                                >media/</code
+                            >
+                            <span
+                                class="min-w-0 flex-1 text-xs text-base-content/70"
+                                >{{ t('mods.bundle.media_folder') }}</span
+                            >
+                        </li>
+                        <li
+                            class="flex items-center gap-2.5 border-b border-subtle px-3 py-2 text-xs last:border-b-0"
+                        >
+                            <svg
+                                lucideIcon="file"
+                                class="h-4 w-4 shrink-0 text-base-content/70"
+                            ></svg>
+                            <code
+                                class="font-mono text-xs font-semibold text-base-content"
+                                >README.md</code
+                            >
+                            <span
+                                class="min-w-0 flex-1 text-xs text-base-content/70"
+                                >{{ t('mods.bundle.readme_file') }}</span
+                            >
+                        </li>
+                        <li
+                            class="flex items-center gap-2.5 border-b border-subtle px-3 py-2 text-xs last:border-b-0"
+                        >
+                            <svg
+                                lucideIcon="file"
+                                class="h-4 w-4 shrink-0 text-base-content/70"
+                            ></svg>
+                            <code
+                                class="font-mono text-xs font-semibold text-base-content"
+                                >CHANGELOG.md</code
+                            >
+                            <span
+                                class="min-w-0 flex-1 text-xs text-base-content/70"
+                                >{{ t('mods.bundle.changelog_file') }}</span
+                            >
+                        </li>
+                        <li
+                            class="flex items-center gap-2.5 border-b border-subtle px-3 py-2 text-xs last:border-b-0"
+                        >
+                            <svg
+                                lucideIcon="file-code"
+                                class="h-4 w-4 shrink-0 text-accent"
+                            ></svg>
+                            <code
+                                class="font-mono text-xs font-semibold text-base-content"
+                                >config.json</code
+                            >
+                            <span
+                                class="min-w-0 flex-1 text-xs text-base-content/70"
+                                >{{ t('mods.bundle.config_file') }}</span
+                            >
+                        </li>
+                    </ul>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-head">
+                    <h2 class="panel-title text-base-content">
+                        {{ t('mods.bundle.working_principle') }}
+                    </h2>
+                </div>
+                <div class="panel-body">
+                    <ol
+                        class="list-inside list-decimal space-y-1.5 text-sm text-base-content/70"
+                    >
+                        <li>{{ t('mods.bundle.step1') }}</li>
+                        <li>{{ t('mods.bundle.step2') }}</li>
+                        <li>{{ t('mods.bundle.step3') }}</li>
+                        <li>{{ t('mods.bundle.step4') }}</li>
+                        <li>{{ t('mods.bundle.step5') }}</li>
+                    </ol>
+                </div>
+            </section>
         </div>
-    </div>
 
-    <!-- Config Format Card -->
-    <div class="card bg-base-200 shadow-sm mb-4">
-        <div class="card-body p-4">
-            <h2 class="card-title text-base">
-                {{ t('mods.bundle.config_format') }}
-            </h2>
+        <section class="panel min-w-0">
+            <div class="panel-head">
+                <h2 class="panel-title text-base-content">
+                    {{ t('mods.bundle.config_format') }}
+                </h2>
+            </div>
+            <div class="panel-body space-y-3">
+                <p class="text-xs font-semibold text-base-content">
+                    {{ t('mods.bundle.config_fields') }}
+                </p>
+                <div>
+                    <div class="kv-row">
+                        <code class="font-mono text-xs text-primary"
+                            >title</code
+                        >
+                        <span class="text-right text-xs text-base-content/70">{{
+                            t('mods.bundle.field_title')
+                        }}</span>
+                    </div>
+                    <div class="kv-row">
+                        <code class="font-mono text-xs text-primary"
+                            >description</code
+                        >
+                        <span class="text-right text-xs text-base-content/70">{{
+                            t('mods.bundle.field_description')
+                        }}</span>
+                    </div>
+                    <div class="kv-row">
+                        <code class="font-mono text-xs text-primary"
+                            >authors</code
+                        >
+                        <span class="text-right text-xs text-base-content/70">{{
+                            t('mods.bundle.field_authors')
+                        }}</span>
+                    </div>
+                    <div class="kv-row">
+                        <code class="font-mono text-xs text-primary"
+                            >version</code
+                        >
+                        <span class="text-right text-xs text-base-content/70">{{
+                            t('mods.bundle.field_version')
+                        }}</span>
+                    </div>
+                    <div class="kv-row">
+                        <code class="font-mono text-xs text-primary"
+                            >game_version</code
+                        >
+                        <span class="text-right text-xs text-base-content/70">{{
+                            t('mods.bundle.field_game_version')
+                        }}</span>
+                    </div>
+                </div>
 
-            <div class="text-xs space-y-2">
-                <p class="font-bold">{{ t('mods.bundle.config_fields') }}:</p>
-                <ul
-                    class="list-disc list-inside space-y-1 text-base-content/70"
-                >
-                    <li>
-                        <code>title</code>: {{ t('mods.bundle.field_title') }}
-                    </li>
-                    <li>
-                        <code>description</code>:
-                        {{ t('mods.bundle.field_description') }}
-                    </li>
-                    <li>
-                        <code>authors</code>:
-                        {{ t('mods.bundle.field_authors') }}
-                    </li>
-                    <li>
-                        <code>version</code>:
-                        {{ t('mods.bundle.field_version') }}
-                    </li>
-                    <li>
-                        <code>game_version</code>:
-                        {{ t('mods.bundle.field_game_version') }}
-                    </li>
-                </ul>
-
-                <p class="font-bold mt-2">
-                    {{ t('mods.bundle.config_example') }}:
+                <p class="pt-1 text-xs font-semibold text-base-content">
+                    {{ t('mods.bundle.config_example') }}
                 </p>
                 <pre
-                    class="bg-base-300 p-2 rounded text-xs overflow-x-auto"
-                ><code>{{ configExample | json }}</code></pre>
+                    class="overflow-x-auto rounded-field border border-subtle bg-input-surface p-3 font-mono text-xs text-base-content"
+                ><code>{{ configExample(t) | json }}</code></pre>
             </div>
-        </div>
+        </section>
     </div>
 
-    <!-- Working Principle Card -->
-    <div class="card bg-base-200 shadow-sm">
-        <div class="card-body p-4">
-            <h2 class="card-title text-base">
-                {{ t('mods.bundle.working_principle') }}
-            </h2>
-            <ol class="text-sm list-decimal list-inside space-y-1">
-                <li>{{ t('mods.bundle.step1') }}</li>
-                <li>{{ t('mods.bundle.step2') }}</li>
-                <li>{{ t('mods.bundle.step3') }}</li>
-                <li>{{ t('mods.bundle.step4') }}</li>
-                <li>{{ t('mods.bundle.step5') }}</li>
-            </ol>
-        </div>
-    </div>
-
-    <!-- Error Alert -->
+    <!-- Result notice / Error Alert -->
     @if (error()) {
-        <div class="alert alert-error mt-4">
-            <i-lucide name="alert-circle" class="h-4 w-4"></i-lucide>
-            <span class="text-xs">{{ error() }}</span>
+        <div class="alert-box alert-err" role="alert">
+            <svg
+                lucideIcon="alert-circle"
+                class="mt-0.5 h-4 w-4 shrink-0 text-error"
+            ></svg>
+            <span class="min-w-0 flex-1 text-xs break-all text-base-content">{{
+                error()
+            }}</span>
+        </div>
+    } @else if (noticeKey()) {
+        <div
+            class="alert-box alert-ok cursor-pointer"
+            role="status"
+            (click)="clearNotice()"
+        >
+            <svg
+                lucideIcon="check"
+                class="mt-0.5 h-4 w-4 shrink-0 text-success"
+            ></svg>
+            <span class="min-w-0 flex-1 text-xs text-base-content">{{
+                t(noticeKey()!)
+            }}</span>
         </div>
     }
 </div>

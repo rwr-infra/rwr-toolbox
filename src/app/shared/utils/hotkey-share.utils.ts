@@ -13,13 +13,28 @@ export function transformProfileToShare(
     return { type: 'profile', value: profileWithoutId };
 }
 
+/** A usable profile timestamp: a safe integer within the JS Date range */
+export function toValidTimestamp(value: unknown): number | undefined {
+    return typeof value === 'number' &&
+        Number.isSafeInteger(value) &&
+        value > 0 &&
+        value <= 8_640_000_000_000_000
+        ? value
+        : undefined;
+}
+
 /** Transform share format back to profile create data (generate new id later) */
 export function transformShareToProfile(
     shareItem: IShareProfileItem,
-): IHotkeyProfileCreate {
+): IHotkeyProfileCreate & { createdAt?: number; updatedAt?: number } {
+    const createdAt = toValidTimestamp(shareItem.value.createdAt);
+    const updatedAt = toValidTimestamp(shareItem.value.updatedAt);
+
     return {
         title: shareItem.value.title,
         config: shareItem.value.config,
+        ...(createdAt !== undefined ? { createdAt } : {}),
+        ...(updatedAt !== undefined ? { updatedAt } : {}),
     };
 }
 

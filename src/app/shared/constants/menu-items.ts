@@ -4,9 +4,15 @@ import { MenuItem } from '../interfaces/menu-item.interface';
  * Main navigation menu structure for RWR Toolbox
  * Labels and descriptions are keys for Transloco translation
  *
- * Feature 003: T051-T054 - Restore Hotkeys menu entry
- * Hotkeys positioned between Data and Settings with Ctrl+5
- * Settings and About shortcuts shifted (+1)
+ * Visual order places Local Mods before Data; shortcuts stay strictly mapped
+ * via AppComponent.getShortcutEntries() (sorted by shortcut number):
+ *   Ctrl+1..4 -> Dashboard / Servers / Players / Data
+ *   Ctrl+5    -> RWRMI (/mods/install; its highlight also covers
+ *                /mods/bundle and /mods/assets)
+ *   Ctrl+6..8 -> Hotkeys / Settings / About
+ * The Local Mods group itself carries no shortcut: pressing Ctrl+N resolves
+ * against items that own both a shortcut and a link (group has none), so the
+ * mapping can never drift back to the old off-by-one behavior.
  */
 export const MAIN_MENU_ITEMS: MenuItem[] = [
     {
@@ -31,22 +37,15 @@ export const MAIN_MENU_ITEMS: MenuItem[] = [
         description: 'menu.players_desc',
     },
     {
-        label: 'menu.data',
-        icon: 'database',
-        link: '/data',
-        shortcut: 'Ctrl+4',
-        description: 'menu.data_desc',
-    },
-    {
         label: 'menu.mods',
         icon: 'package',
-        shortcut: 'Ctrl+5',
         description: 'menu.mods_desc',
         children: [
             {
                 label: 'menu.mods_rwrmi',
                 icon: 'package',
                 link: '/mods/install',
+                shortcut: 'Ctrl+5',
                 description: 'menu.mods_rwrmi_desc',
             },
             {
@@ -58,7 +57,11 @@ export const MAIN_MENU_ITEMS: MenuItem[] = [
         ],
     },
     {
-        divider: true,
+        label: 'menu.data',
+        icon: 'database',
+        link: '/data',
+        shortcut: 'Ctrl+4',
+        description: 'menu.data_desc',
     },
     {
         label: 'menu.hotkeys',
@@ -75,9 +78,6 @@ export const MAIN_MENU_ITEMS: MenuItem[] = [
         description: 'menu.settings_desc',
     },
     {
-        divider: true,
-    },
-    {
         label: 'menu.about',
         icon: 'info',
         link: '/about',
@@ -85,15 +85,3 @@ export const MAIN_MENU_ITEMS: MenuItem[] = [
         description: 'menu.about_desc',
     },
 ];
-
-/**
- * Removed menu items (Feature 001 - kept for reference and potential future use):
- * - Dashboard (/dashboard) - Ctrl+1
- * - Servers (/servers) - Ctrl+2
- * - Players (/players) - Ctrl+3
- * - Data children (local_data, extract, workshop) - now consolidated into /data route
- * - Mods (/mods) with children (install, bundle)
- * - Hotkeys (/hotkeys) - Ctrl+4
- *
- * These routes remain accessible via direct URL navigation but are hidden from sidebar
- */

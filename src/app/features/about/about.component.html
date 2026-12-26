@@ -1,79 +1,257 @@
-<div class="mx-auto max-w-2xl space-y-4 p-4" *transloco="let t">
+<div class="space-y-3.5" *transloco="let t">
     <app-page-header
         titleKey="about_page.title"
         icon="info"
         descriptionKey="about_page.description"
     >
-        <a
+        <button
             actions
-            href="https://github.com/rwr-infra/rwr-toolbox"
-            target="_blank"
-            rel="noreferrer"
-            class="btn btn-primary btn-sm gap-2"
+            type="button"
+            class="btn btn-primary btn-sm gap-1.5"
+            (click)="onOpenRepository()"
         >
-            <i-lucide name="github" class="h-4 w-4"></i-lucide>
+            <svg lucideIcon="github" class="h-3.5 w-3.5"></svg>
             {{ t('about_page.github_button') }}
-        </a>
+        </button>
+        <button
+            actions
+            type="button"
+            class="btn btn-sm gap-1.5"
+            (click)="onCopyRepositoryUrl()"
+        >
+            @if (copyState() === 'copied') {
+                <svg lucideIcon="check" class="h-3.5 w-3.5 text-success"></svg>
+            } @else if (copyState() === 'failed') {
+                <svg
+                    lucideIcon="alert-circle"
+                    class="h-3.5 w-3.5 text-error"
+                ></svg>
+            } @else {
+                <svg lucideIcon="copy" class="h-3.5 w-3.5"></svg>
+            }
+            {{ t('about_page.copyLink') }}
+        </button>
     </app-page-header>
 
+    <!-- Check-update banner: drives the real version-check service state. -->
+    <div class="alert-box alert-info items-center">
+        <div class="flex min-w-0 flex-1 items-start gap-2.5">
+            <svg
+                lucideIcon="download"
+                class="mt-0.5 h-4 w-4 shrink-0 text-info"
+            ></svg>
+            <div class="min-w-0 flex-1">
+                <span class="block text-sm font-semibold">
+                    {{ t('about_page.checkUpdateBannerTitle') }}
+                </span>
+                <span class="mt-0.5 block text-xs text-base-content/70">
+                    {{ t('about_page.checkUpdateBannerDesc') }}
+                </span>
+            </div>
+        </div>
+        <button
+            type="button"
+            class="btn btn-primary btn-sm shrink-0 whitespace-nowrap"
+            (click)="onCheckForUpdates()"
+            [disabled]="isChecking()"
+            [attr.aria-busy]="isChecking()"
+        >
+            @if (isChecking()) {
+                <span
+                    class="loading loading-spinner loading-xs shrink-0"
+                ></span>
+                {{ t('about_page.checking') }}
+            } @else {
+                <svg lucideIcon="refresh-cw" class="h-3.5 w-3.5 shrink-0"></svg>
+                {{ t('about_page.checkUpdate') }}
+            }
+        </button>
+    </div>
+
     @if (updateStatus().isAvailable) {
-        <div class="alert alert-soft alert-info">
-            <i-lucide name="download" class="h-4 w-4 shrink-0"></i-lucide>
-            <span class="flex-1 text-sm font-semibold">
-                {{
-                    t('about_page.updateAvailable', {
-                        version: updateStatus().availableVersion,
-                    })
-                }}
-            </span>
+        <div class="alert-box alert-ok items-center">
+            <div class="flex min-w-0 flex-1 items-center gap-2">
+                <svg
+                    lucideIcon="sparkles"
+                    class="h-4 w-4 shrink-0 text-success"
+                ></svg>
+                <span class="min-w-0 flex-1 text-sm font-semibold">
+                    {{
+                        t('about_page.updateAvailable', {
+                            version: updateStatus().availableVersion,
+                        })
+                    }}
+                </span>
+            </div>
             <button
-                class="btn btn-primary btn-sm"
+                type="button"
+                class="btn btn-primary btn-sm shrink-0"
                 (click)="onDownloadRelease()"
             >
                 {{ t('about_page.downloadRelease') }}
-                <i-lucide name="external-link" class="h-4 w-4"></i-lucide>
+                <svg lucideIcon="external-link" class="h-3.5 w-3.5"></svg>
             </button>
         </div>
     }
 
-    <section class="rounded-box border border-base-300 bg-base-100 p-4">
-        <app-section-title labelKey="about_page.versionHistoryTitle" />
+    <!-- App info -->
+    <section class="panel">
+        <div class="panel-head">
+            <app-section-title labelKey="about_page.appInfoTitle" icon="info" />
+            <span class="tag-mono tag-ok">v{{ appVersion() }}</span>
+        </div>
 
-        <div
-            class="changelog-container custom-scrollbar mt-3 max-h-96 w-full overflow-y-auto pr-2 text-sm leading-relaxed"
-        >
-            @if (changelogLoadFailed()) {
-                <p class="text-base-content/50">
-                    {{ t('about_page.changelogUnavailable') }}
-                </p>
-            } @else {
-                <div class="flex flex-col gap-4">
-                    @for (entry of changelogEntries(); track entry.version) {
-                        <article
-                            class="rounded-box border border-base-300 bg-base-200/40 p-3"
+        <div class="panel-body flex flex-col gap-3">
+            <div class="grid grid-cols-1 gap-2 min-[901px]:grid-cols-2">
+                <app-label-value
+                    labelKey="about_page.frontendStack"
+                    [mono]="true"
+                    [inline]="true"
+                >
+                    Angular 22 + Tailwind 4 + DaisyUI 5
+                </app-label-value>
+                <app-label-value
+                    labelKey="about_page.desktopKernel"
+                    [mono]="true"
+                    [inline]="true"
+                >
+                    Tauri 2 + Rust (quick-xml)
+                </app-label-value>
+                <app-label-value
+                    labelKey="about_page.viewportBaseline"
+                    [mono]="true"
+                    [inline]="true"
+                >
+                    800×600 – 3840×2160
+                </app-label-value>
+                <app-label-value
+                    labelKey="about_page.repoLabel"
+                    [mono]="true"
+                    [inline]="true"
+                >
+                    <button
+                        type="button"
+                        class="link link-primary inline-flex items-center gap-1"
+                        (click)="onOpenRepository()"
+                    >
+                        rwr-infra/rwr-toolbox
+                        <svg
+                            lucideIcon="external-link"
+                            class="h-3.5 w-3.5 shrink-0"
+                        ></svg>
+                    </button>
+                </app-label-value>
+            </div>
+
+            <!-- Update status row (suppressed when the alert-ok banner above is visible). -->
+            @if (!updateStatus().isAvailable) {
+                <div class="pt-1">
+                    @if (isChecking()) {
+                        <span
+                            class="inline-flex items-center gap-2 text-xs text-base-content/70"
                         >
-                            <div class="mb-2 flex items-center gap-2">
-                                <span
-                                    class="badge badge-primary badge-sm font-semibold"
-                                >
-                                    v{{ entry.version }}
+                            <span
+                                class="loading loading-spinner loading-xs"
+                            ></span>
+                            {{ t('about_page.checking') }}
+                        </span>
+                    } @else if (updateStatus().error) {
+                        <div class="alert-box alert-err">
+                            <div class="flex min-w-0 flex-col gap-0.5">
+                                <span class="text-xs font-semibold text-error">
+                                    {{ t('about_page.updateError') }}
                                 </span>
-                                <span class="text-xs text-base-content/50">
-                                    {{ entry.date }}
+                                <span
+                                    class="break-all font-mono text-xs text-base-content/70"
+                                >
+                                    {{ updateStatus().error }}
                                 </span>
                             </div>
-                            <div
-                                class="changelog-body"
-                                [innerHTML]="entry.bodyHtml"
-                            ></div>
-                        </article>
+                        </div>
+                    } @else if (updateEverChecked()) {
+                        <span class="text-xs text-base-content/70">
+                            {{
+                                t('about_page.updateUpToDate', {
+                                    version: appVersion(),
+                                })
+                            }}
+                        </span>
+                    } @else {
+                        <span class="text-xs text-base-content/50">
+                            {{ t('about_page.updateIdle') }}
+                        </span>
                     }
                 </div>
             }
         </div>
     </section>
 
-    <p class="text-center text-sm text-base-content/50">
+    <!-- Version history (CHANGELOG.md) -->
+    <section class="panel">
+        <div class="panel-head">
+            <app-section-title
+                labelKey="about_page.versionHistoryTitle"
+                icon="scroll-text"
+            />
+        </div>
+
+        <div class="panel-body">
+            <div
+                class="changelog-container custom-scrollbar max-h-96 w-full overflow-y-auto pr-1 text-sm leading-relaxed"
+            >
+                @if (changelogLoadFailed()) {
+                    <app-empty-state
+                        icon="alert-circle"
+                        size="sm"
+                        messageKey="about_page.changelogUnavailable"
+                    >
+                        @if (changelogError(); as err) {
+                            <p
+                                action
+                                class="max-w-[45ch] break-all font-mono text-xs text-base-content/50"
+                            >
+                                {{ err }}
+                            </p>
+                        }
+                    </app-empty-state>
+                } @else if (changelogEmpty()) {
+                    <app-empty-state
+                        icon="scroll-text"
+                        size="sm"
+                        messageKey="about_page.changelogEmpty"
+                    />
+                } @else {
+                    <div class="flex flex-col">
+                        @for (
+                            entry of changelogEntries();
+                            track entry.version
+                        ) {
+                            <article
+                                class="border-b border-subtle py-3 first:pt-0 last:border-b-0 last:pb-0"
+                            >
+                                <div class="mb-2 flex items-center gap-2">
+                                    <span class="tag-mono tag-ok">
+                                        v{{ entry.version }}
+                                    </span>
+                                    <span
+                                        class="font-mono text-xs tabular-nums text-base-content/50"
+                                    >
+                                        {{ entry.date }}
+                                    </span>
+                                </div>
+                                <div
+                                    class="changelog-body markdown-body"
+                                    [innerHTML]="entry.bodyHtml"
+                                ></div>
+                            </article>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </section>
+
+    <p class="pt-1 text-center text-xs text-base-content/50">
         {{ t('about_page.footer') }}
     </p>
 </div>

@@ -17,6 +17,7 @@ import {
     transformShareToProfile,
     validateShareFormat,
     serializeShareItem,
+    toValidTimestamp,
 } from '../../../shared/utils/hotkey-share.utils';
 
 /**
@@ -91,7 +92,7 @@ export class HotkeyService {
             map((result) => JSON.parse(result) as IHotkeyProfilesConfig),
             tap((config) => this.profilesState.set(config)),
             catchError((error) => {
-                this.errorState.set(`Failed to load profiles: ${error}`);
+                this.errorState.set('hotkeys.profiles_load_failed');
                 return throwError(() => error);
             }),
             finalize(() => {
@@ -184,7 +185,7 @@ export class HotkeyService {
             }),
             map(() => undefined),
             catchError((error) => {
-                this.errorState.set(`Failed to write hotkeys: ${error}`);
+                this.errorState.set('hotkeys.write_failed');
                 return throwError(() => error);
             }),
             finalize(() => {
@@ -228,9 +229,14 @@ export class HotkeyService {
             return throwError(() => 'Profile not found');
         }
 
+        const existing = current.profiles[profileIndex];
+        if (!existing) {
+            return throwError(() => 'Profile not found');
+        }
+
         const updatedProfiles = [...current.profiles];
         updatedProfiles[profileIndex] = {
-            ...updatedProfiles[profileIndex],
+            ...existing,
             ...updates,
             updatedAt: Date.now(),
         };
@@ -311,27 +317,35 @@ export class HotkeyService {
      * Import profile
      */
     async importProfile(): Promise<void> {
-        const filePath = await open({
-            filters: [
-                {
-                    name: 'RWR Hotkey Profile',
-                    extensions: ['json'],
-                },
-            ],
-        });
+        this.errorState.set(null);
 
-        if (filePath) {
+        try {
+            const filePath = await open({
+                filters: [
+                    {
+                        name: 'RWR Hotkey Profile',
+                        extensions: ['json'],
+                    },
+                ],
+            });
+
+            if (!filePath) {
+                return;
+            }
+
             const profileJson = await invoke<string>('import_profile', {
                 filePath,
             });
             const profile: IHotkeyProfile = JSON.parse(profileJson);
 
-            // Generate new ID to avoid conflicts
+            const now = Date.now();
+            // Generate new ID to avoid conflicts, keeping exported timestamps
             const newProfile: IHotkeyProfile = {
-                ...profile,
                 id: this.generateId(),
-                createdAt: Date.now(),
-                updatedAt: Date.now(),
+                title: profile.title,
+                config: profile.config,
+                createdAt: toValidTimestamp(profile.createdAt) ?? now,
+                updatedAt: toValidTimestamp(profile.updatedAt) ?? now,
             };
 
             const current = this.profilesState();
@@ -341,6 +355,9 @@ export class HotkeyService {
             };
 
             await this.saveProfiles(updated).toPromise();
+        } catch (error) {
+            this.errorState.set('hotkeys.import_failed');
+            throw error;
         }
     }
 
@@ -360,7 +377,7 @@ export class HotkeyService {
             this.errorState.set(null);
             await invoke('open_hotkeys_in_editor', { gamePath });
         } catch (error) {
-            this.errorState.set(`Failed to open editor: ${error}`);
+            this.errorState.set('hotkeys.open_editor_failed');
             throw error;
         }
     }
@@ -401,7 +418,7 @@ export class HotkeyService {
             }),
             map(() => undefined),
             catchError((error) => {
-                this.errorState.set(`Failed to save profiles: ${error}`);
+                this.errorState.set('hotkeys.save_failed');
                 return throwError(() => error);
             }),
         );
@@ -417,6 +434,7 @@ export class HotkeyService {
             (profile) => profile.title === title,
         );
 
+        const activeProfileId = existing ? existing.id : this.generateId();
         const profiles = existing
             ? current.profiles.map((profile) =>
                   profile.id === existing.id
@@ -430,17 +448,13 @@ export class HotkeyService {
             : [
                   ...current.profiles,
                   {
-                      id: this.generateId(),
+                      id: activeProfileId,
                       title,
                       config,
                       createdAt: now,
                       updatedAt: now,
                   },
               ];
-
-        const activeProfileId = existing
-            ? existing.id
-            : profiles[profiles.length - 1].id;
 
         return this.saveProfiles({
             profiles,
@@ -513,12 +527,13 @@ export class HotkeyService {
         }
 
         const profileData = transformShareToProfile(shareItem);
+        const now = Date.now();
         const newProfile: IHotkeyProfile = {
             id: this.generateId(),
             title: `${profileData.title} (Imported)`,
             config: profileData.config,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
+            createdAt: profileData.createdAt ?? now,
+            updatedAt: profileData.updatedAt ?? now,
         };
 
         const current = this.profilesState();

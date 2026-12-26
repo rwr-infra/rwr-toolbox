@@ -5,6 +5,7 @@ import {
 
 /**
  * All available server columns configuration
+ * Default visible order: name -> playerCount -> ping -> map -> playerNames -> action
  */
 export const SERVER_COLUMNS: ServerColumn[] = [
     {
@@ -13,6 +14,30 @@ export const SERVER_COLUMNS: ServerColumn[] = [
         i18nKey: 'servers.column.name',
         alignment: 'left',
         alwaysVisible: true,
+    },
+    {
+        key: 'playerCount',
+        label: 'Players',
+        i18nKey: 'servers.column.playerCount',
+        alignment: 'center',
+    },
+    {
+        key: 'ping',
+        label: 'Ping',
+        i18nKey: 'servers.column.ping',
+        alignment: 'center',
+    },
+    {
+        key: 'map',
+        label: 'Map',
+        i18nKey: 'servers.column.map',
+        alignment: 'left',
+    },
+    {
+        key: 'playerNames',
+        label: 'Player List',
+        i18nKey: 'servers.column.playerList',
+        alignment: 'left',
     },
     {
         key: 'address',
@@ -51,27 +76,9 @@ export const SERVER_COLUMNS: ServerColumn[] = [
         alignment: 'left',
     },
     {
-        key: 'map',
-        label: 'Map',
-        i18nKey: 'servers.column.map',
-        alignment: 'left',
-    },
-    {
         key: 'mapId',
         label: 'Map ID',
         i18nKey: 'servers.column.mapId',
-        alignment: 'left',
-    },
-    {
-        key: 'playerCount',
-        label: 'Players',
-        i18nKey: 'servers.column.playerCount',
-        alignment: 'center',
-    },
-    {
-        key: 'playerNames',
-        label: 'Player List',
-        i18nKey: 'servers.column.playerList',
         alignment: 'left',
     },
     {
@@ -105,12 +112,6 @@ export const SERVER_COLUMNS: ServerColumn[] = [
         alignment: 'left',
     },
     {
-        key: 'ping',
-        label: 'Ping',
-        i18nKey: 'servers.column.ping',
-        alignment: 'center',
-    },
-    {
         key: 'action',
         label: 'Action',
         i18nKey: 'servers.column.action',
@@ -121,25 +122,25 @@ export const SERVER_COLUMNS: ServerColumn[] = [
 
 /**
  * Default server column visibility settings
- * (Align with the reference defaults: focus on name/map/playerCount/playerList/action)
+ * (Focus on name/playerCount/ping/map/playerList/action)
  */
 export const DEFAULT_SERVER_COLUMN_VISIBILITY: ServerColumnVisibility = {
     name: true,
+    playerCount: true,
+    ping: true,
+    map: true,
+    playerNames: true,
     address: false,
     port: false,
     botCount: false,
     country: false,
     mode: false,
     realm: false,
-    map: true,
     mapId: false,
-    playerCount: true,
-    playerNames: true,
     comment: false,
     dedicated: false,
     mod: false,
     steamLink: false,
     version: false,
-    ping: false,
     action: true,
 };

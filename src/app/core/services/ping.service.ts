@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, from, of } from 'rxjs';
-import { map, catchError } from 'rxjs/operators';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { Observable, defer, from, of, firstValueFrom } from 'rxjs';
+import { map, catchError, finalize } from 'rxjs/operators';
 import { SettingsService } from './settings.service';
 
 /**
@@ -35,15 +36,28 @@ export interface ServerToPing {
 export class PingService {
     private settingsService = inject(SettingsService);
 
+    private activePings = 0;
     private pingingState = signal<boolean>(false);
     /** Pinging state signal (readonly) */
     readonly pingingSig = this.pingingState.asReadonly();
 
+    private beginPing(): void {
+        this.activePings += 1;
+        this.pingingState.set(true);
+    }
+
+    private endPing(): void {
+        this.activePings = Math.max(0, this.activePings - 1);
+        this.pingingState.set(this.activePings > 0);
+    }
+
+    private static readonly MAX_CONCURRENT_PINGS = 6;
+
     /**
      * Check if running in Tauri environment
      */
-    private isTauri(): boolean {
-        return typeof window !== 'undefined' && '__TAURI__' in window;
+    private isTauriRuntime(): boolean {
+        return typeof window !== 'undefined' && isTauri();
     }
 
     /**
@@ -53,15 +67,13 @@ export class PingService {
      * @returns Observable of ping result
      */
     pingServer(address: string, port: number): Observable<PingResult> {
-        this.pingingState.set(true);
-
-        if (this.isTauri()) {
-            // Use Tauri command
-            return this.pingServerTauri(address, port);
-        } else {
-            // Mock ping for web mode
-            return this.pingServerMock(address, port);
-        }
+        return defer(() => {
+            this.beginPing();
+            const source$ = this.isTauriRuntime()
+                ? this.pingServerTauri(address, port)
+                : this.pingServerMock(address, port);
+            return source$.pipe(finalize(() => this.endPing()));
+        });
     }
 
     /**
@@ -71,23 +83,25 @@ export class PingService {
         address: string,
         port: number,
     ): Observable<PingResult> {
-        // Dynamic import to avoid errors in web mode
         return from(
-            import('@tauri-apps/api/core').then(({ invoke }) => {
-                return invoke<number>('ping_server', {
-                    address,
-                    port,
-                    timeout: this.settingsService.settings().pingTimeout,
-                });
+            invoke<number | null>('ping_server', {
+                address,
+                port,
+                timeoutMs: this.settingsService.settings().pingTimeout,
             }),
         ).pipe(
-            map((ping) => ({ address: `${address}:${port}`, ping })),
+            map((ping) => ({
+                address: `${address}:${port}`,
+                ping:
+                    typeof ping === 'number' && Number.isFinite(ping)
+                        ? ping
+                        : null,
+            })),
             catchError((error) => {
-                this.pingingState.set(false);
                 return of({
                     address: `${address}:${port}`,
                     ping: null,
-                    error: error.toString(),
+                    error: String(error),
                 });
             }),
         );
@@ -103,12 +117,7 @@ export class PingService {
         return of({
             address: `${address}:${port}`,
             ping: Math.floor(Math.random() * 200) + 20,
-        }).pipe(
-            map((result) => {
-                this.pingingState.set(false);
-                return result;
-            }),
-        );
+        });
     }
 
     /**
@@ -117,34 +126,50 @@ export class PingService {
      * @returns Observable of ping results array
      */
     pingServers(servers: ServerToPing[]): Observable<PingResult[]> {
-        this.pingingState.set(true);
-
-        if (this.isTauri()) {
-            return this.pingServersTauri(servers);
-        } else {
-            return this.pingServersMock(servers);
+        if (servers.length === 0) {
+            return of([]);
         }
+        return defer(() => {
+            this.beginPing();
+            const source$ = this.isTauriRuntime()
+                ? this.pingServersTauri(servers)
+                : this.pingServersMock(servers);
+            return source$.pipe(finalize(() => this.endPing()));
+        });
     }
 
     /**
-     * Batch ping using Tauri
+     * Batch ping using Tauri with bounded concurrency to avoid spawning
+     * dozens of ping processes at once.
      */
     private pingServersTauri(
         servers: ServerToPing[],
     ): Observable<PingResult[]> {
-        const promises = servers.map((server) => {
-            return this.pingServerTauri(
-                server.address,
-                server.port,
-            ).toPromise();
-        });
+        const run = async (): Promise<PingResult[]> => {
+            const results: PingResult[] = new Array(servers.length);
+            let nextIndex = 0;
+            const workerCount = Math.min(
+                PingService.MAX_CONCURRENT_PINGS,
+                servers.length,
+            );
+            const workers = Array.from({ length: workerCount }, async () => {
+                while (nextIndex < servers.length) {
+                    const currentIndex = nextIndex;
+                    nextIndex += 1;
+                    const server = servers[currentIndex];
+                    if (!server) {
+                        continue;
+                    }
+                    results[currentIndex] = await firstValueFrom(
+                        this.pingServerTauri(server.address, server.port),
+                    );
+                }
+            });
+            await Promise.all(workers);
+            return results;
+        };
 
-        return from(Promise.all(promises)).pipe(
-            map((results) => {
-                this.pingingState.set(false);
-                return results as PingResult[];
-            }),
-        );
+        return from(run());
     }
 
     /**
@@ -156,11 +181,6 @@ export class PingService {
             ping: Math.floor(Math.random() * 200) + 20,
         }));
 
-        return of(results).pipe(
-            map((results) => {
-                this.pingingState.set(false);
-                return results;
-            }),
-        );
+        return of(results);
     }
 }

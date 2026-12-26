@@ -1,7 +1,14 @@
-import { Component, computed, inject, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import {
+    Component,
+    computed,
+    inject,
+    signal,
+    OnInit,
+    ChangeDetectionStrategy,
+} from '@angular/core';
+
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule } from 'lucide-angular';
+import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective } from '@jsverse/transloco';
 import { SettingsService } from '../../../core/services/settings.service';
 import { ModService } from '../services/mod.service';
@@ -24,12 +31,12 @@ import {
         PageHeaderComponent,
         EmptyStateComponent,
         SectionTitleComponent,
-        CommonModule,
         FormsModule,
-        LucideAngularModule,
+        LucideDynamicIcon,
         TranslocoDirective,
         MarkdownPipe,
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './install.component.html',
 })
 export class InstallComponent implements OnInit {
@@ -42,9 +49,6 @@ export class InstallComponent implements OnInit {
     readonly workshopError = this.modService.workshopErrorSig;
     readonly workshopLoading = this.modService.workshopLoadingSig;
 
-    /** Workshop item the user just installed, highlighted for a moment. */
-    readonly installedItemId = computed(() => this.lastInstalledItemId);
-    private lastInstalledItemId: string | null = null;
     workshopScanned = false;
     /** Whether the Workshop scan runs at all (settings `workshopScanEnabled`). */
     readonly workshopScanEnabled = computed(
@@ -66,6 +70,14 @@ export class InstallComponent implements OnInit {
     showFileList = false;
     showReadme = false;
     showChangelog = false;
+
+    /** Success/error notices as i18n keys instead of native dialogs. */
+    private readonly noticeState = signal<string | null>(null);
+    readonly noticeKey = this.noticeState.asReadonly();
+
+    /** Two-step guard for restoring the latest backup (replaces `confirm`). */
+    private readonly recoverConfirmState = signal(false);
+    readonly recoverConfirmPending = this.recoverConfirmState.asReadonly();
 
     ngOnInit(): void {
         this.scanWorkshop();
@@ -175,12 +187,12 @@ export class InstallComponent implements OnInit {
 
         const targetPath = this.modService.getTargetPath();
         if (!targetPath) {
-            alert('Game path not configured. Please set it in Settings first.');
+            this.noticeState.set('mods.install.errors.noTargetPath');
             return;
         }
 
         if (this.installOptions.selectedFiles.length === 0) {
-            alert('Please select at least one file to install.');
+            this.noticeState.set('mods.install.errors.noFilesSelected');
             return;
         }
 
@@ -188,7 +200,7 @@ export class InstallComponent implements OnInit {
             .installMod(this.selectedFilePath, targetPath, this.installOptions)
             .subscribe({
                 next: () => {
-                    alert('Mod installed successfully!');
+                    this.noticeState.set('mods.install.installSuccess');
                     this.reset();
                 },
                 error: (err) => {
@@ -204,7 +216,7 @@ export class InstallComponent implements OnInit {
 
         const targetPath = this.modService.getTargetPath();
         if (!targetPath) {
-            alert('Game path not configured. Please set it in Settings first.');
+            this.noticeState.set('mods.install.errors.noTargetPath');
             return;
         }
 
@@ -217,8 +229,8 @@ export class InstallComponent implements OnInit {
                 targetPath,
             )
             .subscribe({
-                next: (backupPath) => {
-                    alert(`Backup created at: ${backupPath}`);
+                next: () => {
+                    this.noticeState.set('mods.install.backupSuccess');
                 },
                 error: (err) => {
                     console.error('Backup failed:', err);
@@ -226,27 +238,42 @@ export class InstallComponent implements OnInit {
             });
     }
 
+    /** Opens the inline confirmation for restoring the latest backup. */
     onRecover(): void {
         const targetPath = this.modService.getTargetPath();
         if (!targetPath) {
-            alert('Game path not configured. Please set it in Settings first.');
+            this.noticeState.set('mods.install.errors.noTargetPath');
             return;
         }
+        this.recoverConfirmState.set(true);
+    }
 
-        if (
-            !confirm('This will replace current files with backup. Continue?')
-        ) {
+    confirmRecover(): void {
+        const targetPath = this.modService.getTargetPath();
+        if (!targetPath) {
+            this.recoverConfirmState.set(false);
+            this.noticeState.set('mods.install.errors.noTargetPath');
             return;
         }
 
         this.modService.recoverBackup(targetPath).subscribe({
             next: () => {
-                alert('Backup recovered successfully!');
+                this.recoverConfirmState.set(false);
+                this.noticeState.set('mods.install.recoverSuccess');
             },
             error: (err) => {
+                this.recoverConfirmState.set(false);
                 console.error('Recover failed:', err);
             },
         });
+    }
+
+    cancelRecover(): void {
+        this.recoverConfirmState.set(false);
+    }
+
+    clearNotice(): void {
+        this.noticeState.set(null);
     }
 
     onNext(): void {
@@ -258,6 +285,12 @@ export class InstallComponent implements OnInit {
     onPrev(): void {
         if (this.activeStep > 0) {
             this.activeStep--;
+        }
+    }
+
+    goToStep(step: 0 | 1 | 2): void {
+        if (step === 0 || this.modInfo) {
+            this.activeStep = step;
         }
     }
 
@@ -273,7 +306,31 @@ export class InstallComponent implements OnInit {
         this.showFileList = false;
         this.showReadme = false;
         this.showChangelog = false;
+        this.noticeState.set(null);
+        this.recoverConfirmState.set(false);
         this.modService.clearError();
+    }
+
+    /** File name of the item's installable archive, for the row subtitle. */
+    archiveFileName(item: WorkshopModView): string {
+        const parts = item.archive.split(/[\\/]/);
+        return parts[parts.length - 1] || item.archive;
+    }
+
+    /**
+     * Only real Workshop items can be hidden through
+     * `disabledWorkshopItems`. A manually configured directory carries no
+     * item id (`workshopItemId === null` once the backend exposes it) and
+     * must not offer per-item hiding — removing it would take out an
+     * unrelated directory. Today's scan only lists directory-derived ids;
+     * the guard keeps that red line intact if the view model grows the
+     * manual-dir flag.
+     */
+    canHide(item: WorkshopModView): boolean {
+        if (!('workshopItemId' in item)) {
+            return true;
+        }
+        return item.workshopItemId !== null;
     }
 
     toggleFileList(): void {
@@ -322,11 +379,10 @@ export class InstallComponent implements OnInit {
 
     installWorkshopItem(item: WorkshopModView): void {
         this.modService.installWorkshopItem(item).subscribe({
+            // The service raises its structured error banner on failure;
+            // success feedback is the shared signal notice below the lists.
             next: () => {
-                this.lastInstalledItemId = item.itemId;
-            },
-            error: () => {
-                this.lastInstalledItemId = null;
+                this.noticeState.set('mods.workshop.installSuccess');
             },
         });
     }
@@ -369,6 +425,8 @@ export class InstallComponent implements OnInit {
             'rwrmi.unsafe_path',
         ];
         const key = code.trim();
-        return known.includes(key) ? `mods.workshop.errors.${key.replace(/\./g, '_')}` : null;
+        return known.includes(key)
+            ? `mods.workshop.errors.${key.replace(/\./g, '_')}`
+            : null;
     }
 }

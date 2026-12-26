@@ -4,13 +4,18 @@ import {
     provideAppInitializer,
     inject,
 } from '@angular/core';
-import { provideRouter, withPreloading, PreloadAllModules } from '@angular/router';
+import {
+    provideRouter,
+    withPreloading,
+    PreloadAllModules,
+} from '@angular/router';
 import {
     provideHttpClient,
     withInterceptorsFromDi,
+    withXhr,
 } from '@angular/common/http';
-import { LUCIDE_ICONS, LucideIconProvider } from 'lucide-angular';
-import { provideAnimations } from '@angular/platform-browser/animations';
+import { provideLucideIcons } from '@lucide/angular';
+import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
 
 import { routes } from './app.routes';
 import { APP_ICONS } from './shared/icons';
@@ -24,13 +29,9 @@ export const appConfig: ApplicationConfig = {
             await inject(SettingsService).initialize();
         }),
         provideRouter(routes, withPreloading(PreloadAllModules)),
-        provideHttpClient(withInterceptorsFromDi()),
-        provideAnimations(),
-        {
-            provide: LUCIDE_ICONS,
-            multi: true,
-            useValue: new LucideIconProvider(APP_ICONS),
-        },
+        provideHttpClient(withXhr(), withInterceptorsFromDi()),
+        provideAnimationsAsync(),
+        provideLucideIcons(...APP_ICONS),
         provideTransloco({
             config: {
                 availableLangs: ['en', 'zh'],
