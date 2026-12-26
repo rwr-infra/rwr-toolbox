@@ -45,6 +45,8 @@ export class RextPluginsPanelComponent {
     readonly plugins = input.required<RextPluginView[]>();
     readonly enabledCount = input.required<number>();
     readonly loading = input.required<boolean>();
+    /** Whether the hard gate locks every sub-plugin operation. */
+    readonly gated = input(false);
 
     readonly move = output<RextPluginMove>();
     readonly enable = output<RextPluginView>();

@@ -7,7 +7,7 @@ import {
     signal,
     ChangeDetectionStrategy,
 } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, firstValueFrom } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
@@ -20,6 +20,7 @@ import {
 import {
     RextAvailableView,
     RextCoreUninstallReportView,
+    RextError,
     RextPluginView,
     RextProgressStep,
     RextUninstallReportView,
@@ -38,8 +39,11 @@ import {
 import {
     dependentNames,
     orderConflictPairs,
+    planRextInstallAll,
     sortByName,
     sortPlugins,
+    type RextInstallAllPlanError,
+    type RextInstallAllStep,
 } from './rext-view.utils';
 import { RextService } from './services/rext.service';
 
@@ -48,6 +52,19 @@ const PROGRESS_LABELS: Record<RextProgressStep, string> = {
     'game-check': 'rext.progress.gameCheck',
     mutating: 'rext.progress.mutating',
 };
+
+/** Action the hard-gate banner offers for the current core state. */
+type RextGateAction = 'install' | 'enable' | 'repair';
+
+/**
+ * Banner model locking sub-plugin operations while RExtCore cannot load
+ * plugins (prototype `#rextGateBanner`).
+ */
+interface RextCoreGate {
+    messageKey: string;
+    actionKey: string;
+    action: RextGateAction;
+}
 
 /**
  * REXT sub-plugin management page (spec §9.1 / §9.2 / §9.8–§9.12).
@@ -101,6 +118,29 @@ export class RextComponent implements OnInit {
     /** Uninstall confirmation modal target (`isCore` selects the core flow). */
     readonly uninstallTarget = signal<RextUninstallTarget | null>(null);
 
+    /** Active one-click install-all progress (`current/total · name`). */
+    readonly installAllProgress = signal<{
+        current: number;
+        total: number;
+        name: string;
+    } | null>(null);
+
+    /** True while either a backend call or a multi-step batch is running. */
+    readonly busy = computed(
+        () => this.loading() || this.installAllProgress() !== null,
+    );
+
+    /** Deterministic Core + dependency-sorted install-all plan for the current scan. */
+    readonly installAllPlan = computed(() => {
+        const view = this.scan();
+        return view ? planRextInstallAll(view) : null;
+    });
+
+    /** Step count offered by the Install All button (0 hides the action). */
+    readonly installAllCount = computed(
+        () => this.installAllPlan()?.steps.length ?? 0,
+    );
+
     /** Enabled plugins in `plugins.yaml` order, then the rest by name. */
     readonly plugins = computed(() => sortPlugins(this.scan()?.plugins ?? []));
 
@@ -113,6 +153,49 @@ export class RextComponent implements OnInit {
     );
 
     readonly warnings = computed(() => this.scan()?.warnings ?? []);
+
+    /**
+     * Hard gate over sub-plugin operations: plugins only load while RExtCore
+     * is `active`, so `null` / `disabled` / `broken` / the rare `installed`
+     * state lock the panels below and offer the action that lifts the lock.
+     * Absent while no scan has landed yet, so the initial load does not
+     * flash a "not installed" banner.
+     */
+    readonly coreGate = computed<RextCoreGate | null>(() => {
+        if (!this.scan()) {
+            return null;
+        }
+        const status = this.scan()?.core?.status ?? null;
+        switch (status) {
+            case 'active':
+                return null;
+            case 'disabled':
+                return {
+                    messageKey: 'rext.gate.lockedDisabled',
+                    actionKey: 'rext.gate.actionEnable',
+                    action: 'enable',
+                };
+            case 'broken':
+                return {
+                    messageKey: 'rext.gate.lockedBroken',
+                    actionKey: 'rext.gate.actionRepair',
+                    action: 'repair',
+                };
+            case 'installed':
+                // Core files present but the executable is not patched yet.
+                return {
+                    messageKey: 'rext.gate.lockedInstalled',
+                    actionKey: 'rext.gate.actionEnable',
+                    action: 'enable',
+                };
+            default:
+                return {
+                    messageKey: 'rext.gate.lockedNotInstalled',
+                    actionKey: 'rext.gate.actionInstall',
+                    action: 'install',
+                };
+        }
+    });
 
     private readonly destroyRef = inject(DestroyRef);
 
@@ -261,9 +344,109 @@ export class RextComponent implements OnInit {
             });
     }
 
+    /**
+     * One-click install: RExtCore first (install/update/enable), then every
+     * compatible Workshop sub-plugin topologically sorted by `dependencies`
+     * and enabled serially. Stops immediately on the first error so the
+     * backend's structured error banner and rollback stay intact.
+     */
+    async onInstallAll(): Promise<void> {
+        const view = this.scan();
+        if (!view || this.busy()) {
+            return;
+        }
+        const plan = planRextInstallAll(view);
+        if (plan.error) {
+            this.rextService.setError(this.formatInstallAllError(plan.error));
+            return;
+        }
+        if (plan.steps.length === 0) {
+            return;
+        }
+
+        this.rextService.clearError();
+        const total = plan.steps.length;
+        try {
+            for (let index = 0; index < total; index += 1) {
+                const step = plan.steps[index]!;
+                this.installAllProgress.set({
+                    current: index + 1,
+                    total,
+                    name: step.name,
+                });
+                const result = await this.executeInstallAllStep(step);
+                if (!result) {
+                    return;
+                }
+            }
+        } finally {
+            this.installAllProgress.set(null);
+            this.refreshAfterMutation();
+        }
+    }
+
+    private executeInstallAllStep(step: RextInstallAllStep): Promise<unknown> {
+        switch (step.kind) {
+            case 'install-core':
+                return firstValueFrom(this.rextService.installCore(step.path));
+            case 'update-core':
+                return firstValueFrom(this.rextService.updateCore(step.path));
+            case 'enable-core':
+                return firstValueFrom(this.rextService.enableCore());
+            case 'install-plugin':
+                return firstValueFrom(
+                    this.rextService.install(step.path, true),
+                );
+            case 'enable-plugin':
+                return firstValueFrom(this.rextService.enable(step.name));
+        }
+    }
+
+    private formatInstallAllError(error: RextInstallAllPlanError): RextError {
+        switch (error.code) {
+            case 'no-core':
+                return {
+                    code: 'rext.install_all.no_core',
+                    specRef: '§9.4',
+                    message: this.translocoService.translate(
+                        'rext.available.installAllNoCore',
+                    ),
+                };
+            case 'core-broken':
+                return {
+                    code: 'rext.install_all.core_broken',
+                    specRef: '§9.6',
+                    message: this.translocoService.translate(
+                        'rext.available.installAllCoreBroken',
+                    ),
+                };
+            case 'missing-dep':
+                return {
+                    code: 'rext.install_all.missing_dep',
+                    specRef: '§9.8',
+                    message: this.translocoService.translate(
+                        'rext.available.installAllMissingDep',
+                        {
+                            plugin: error.plugin,
+                            dependency: error.dependency,
+                        },
+                    ),
+                };
+            case 'cycle':
+                return {
+                    code: 'rext.install_all.cycle',
+                    specRef: '§5.2',
+                    message: this.translocoService.translate(
+                        'rext.available.installAllCycle',
+                        { names: error.names.join(', ') },
+                    ),
+                };
+        }
+    }
+
     /** Install one scanned Workshop package, optionally enabling it. */
     onInstallPackage(pkg: RextAvailableView, enable: boolean): void {
-        if (!pkg.compatible || this.loading()) {
+        if (!pkg.compatible || this.busy()) {
             return;
         }
         if (pkg.kind === 'core') {
@@ -314,6 +497,17 @@ export class RextComponent implements OnInit {
     /** Disable RExtCore by restoring the pristine EXE (spec §9.5). */
     onDisableCore(): void {
         this.rextService.disableCore().subscribe(this.onMutationResult);
+    }
+
+    /** Run the action the hard-gate banner offers for the current state. */
+    onGateAction(action: RextGateAction): void {
+        if (action === 'enable') {
+            this.onEnableCore();
+        } else if (action === 'repair') {
+            void this.onUpdateCoreFromFile();
+        } else {
+            void this.onInstallFromFile();
+        }
     }
 
     /** Move one enabled plugin up or down in the `plugins.yaml` order. */

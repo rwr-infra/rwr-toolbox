@@ -5,6 +5,80 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-26
+
+### Added
+
+- **Precision IDE UI (Scheme E)**: redesigned desktop workspace with cool slate light/dark themes aligned to daisyUI v5, a collapsible sidebar (`232px` ↔ `64px` rail at `<= 900px` with mobile expand overlay), breadcrumb topbar, compact `28px` status bar, and global overlays:
+  - `Ctrl/Cmd+K` command palette for jumping across pages and actions.
+  - `Ctrl+S` toggleable right status drawer.
+  - `Ctrl+/` keyboard shortcuts reference modal and `Ctrl+D` quick add directory.
+  - Layered `Esc` dismissal (modal → palette → drawer).
+- **REXT one-click Install All**: the Available Packages panel header now offers **Install All (N)** to install, update, or enable `RExtCore` first and then install and enable all compatible sub-plugins in topological dependency order (Kahn's algorithm, case-insensitive, alphabetical tie-break). Missing/broken core, missing dependencies, and cycles are reported before writing to disk; execution runs serially with live header progress and stops on first error to preserve rollback.
+- **Steam game install auto-detection**: detect the Running With Rifles installation directory from Steam automatically in Settings.
+- **Server list type filter & URL column**: filter servers by Official / Mod type and view server URLs in the table.
+
+### Changed
+
+- **Dashboard Quick Actions**: replaced the lower-frequency **Bundle Workshop** shortcut with **REXT Plugins** (`/mods/rext`).
+- **Action-flow & loading feedback**: buttons across Servers, Players, Dashboard, Data, Mods (Install / Bundle / Assets), REXT, Hotkeys, Settings, and About now prevent wrapping (`whitespace-nowrap` / `shrink-0`) and consistently expose `aria-busy` and spinner/rotation states while busy.
+- **Inline directory error guidance**: Settings displays `errorResolution` guidance inline next to validation errors rather than only inside hover tooltips.
+- **Scroll-mode toggle icons**: server table scrolling-mode toggle uses layout icons for clearer meaning.
+- **Icons**: migrated icon rendering across the app to `@lucide/angular`.
+
+### Fixed
+
+- **Servers "Ping Page" & "Join" UX**: **Ping Page** now shows a loading spinner while the server list or pings are in flight instead of appearing statically disabled; the sticky **Join** column is widened (`w-24 min-w-24`) so clicking **Join** never wraps onto two lines; sibling **Join** buttons lock while a launch is in flight; and the sidebar amber **Join selected server** CTA reflects active joining state with a spinner.
+- **Bundle button double indicator**: fixed Bundle / Generate Default Config buttons displaying both a spinner and static icon while loading.
+- **Theme switching**: `ThemeService.setTheme` applies light/dark immediately before best-effort persistence, and auto mode now follows dark system theme on Windows/macOS.
+- **Dashboard stat card heights**: all four summary cards stay equal height regardless of whether a description slot is populated.
+- **Shortcut mapping**: fixed `Ctrl+5..8` navigation mismatch so `Ctrl+4` opens Data, `Ctrl+5` opens RWRMI Mods, `Ctrl+6` opens Hotkeys, `Ctrl+7` opens Settings, and `Ctrl+8` opens About.
+- **macOS `.app` bundle path handling**: unified case-insensitive, trailing-slash-safe `normalize_macos_app` across directory validation, package resolution, Steam library root lookup, and hotkeys fallback.
+- **Hotkeys import**: importing a profile now preserves exported profile data.
+
+### Internal
+
+- Upgraded Angular `20.3` → `22.3.4` and Tauri `2.11` → `2.13.1`; pinned Node `24` via `mise.toml`.
+- Exposed sorted `dependencies` on REXT `AvailablePackage` / `AvailablePackageView` (`src-tauri/src/rext/` and `src/app/shared/models/rext.models.ts`).
+- Added `ShellStateService` and shared `ping-cell` component; enforced strict TypeScript indexing and hardened IPC boundaries; modularized Rust and Angular feature modules (settings, REXT, weapons, items, RWRMI installer, and unit tests).
+
+### 中文
+
+**新增**
+
+- **Precision IDE 界面（Scheme E）**：重构桌面工作台，采用对齐 daisyUI v5 的冷灰浅/暗主题、可折叠侧栏（`232px` ↔ `<= 900px` 下 `64px` 图标栏，支持临时展开浮层）、面包屑顶栏、`28px` 状态底栏与全局浮层：
+  - `Ctrl/Cmd+K` 全局命令面板，快速跳转页面与操作。
+  - `Ctrl+S` 可切换右侧状态抽屉。
+  - `Ctrl+/` 快捷键参考弹窗与 `Ctrl+D` 快速添加目录。
+  - `Esc` 分层关闭（弹窗 → 命令面板 → 抽屉）。
+- **REXT 一键全量安装**：在「可安装插件包」面板头新增 **「一键全量安装（N）」**，先安装/更新/启用 `RExtCore`，再按依赖拓扑顺序（Kahn 算法、大小写不敏感、字典序决胜）串行安装并启用全部兼容子插件；动手前预检缺失/损坏 Core、缺失依赖与循环依赖，执行中在顶栏展示实时进度，遇错即停以保留回滚。
+- **Steam 游戏目录自动检测**：支持在设置中自动检测 Running With Rifles 的 Steam 安装目录。
+- **服务器类型筛选与 URL 列**：支持按官方 / Mod 类型筛选服务器，并在表格中展示服务器 URL。
+
+**变更**
+
+- **仪表盘快捷操作**：将低频的「打包工坊」入口替换为高频的 **「REXT 插件」**（`/mods/rext`）。
+- **操作反馈与防换行**：统一排查并优化 Servers、Players、Dashboard、Data、Mods（安装/打包/归档）、REXT、Hotkeys、Settings、About 的按钮加载态（补齐 spinner / 旋转动画、`aria-busy`、`whitespace-nowrap` 与 `shrink-0`）。
+- **目录错误建议内联展示**：设置页校验错误修复建议从 hover tooltip 改为内联显示。
+- **滚动模式切换图标**：服务器列表滚动模式切换改为更直观的布局图标。
+- **图标体系**：全站图标迁移至 `@lucide/angular`。
+
+**修复**
+
+- **服务器「Ping 当前页」与「加入」体验**：进入页面加载及 Ping 过程中按钮显示 spinner 而非纯置灰；操作列加宽至 `w-24 min-w-24` 修复点击「加入」时换行问题，启动期间锁定其他行「加入」按钮；左上角琥珀色「加入选中服务器」同步显示 spinner 与禁用态。
+- **打包页双图标冲突**：修复「打包」与「生成默认配置」加载时 spinner 与静态图标同时显示的问题。
+- **主题切换**：`ThemeService.setTheme` 改为先应用 DOM 主题再尽力持久化，并修复 Windows/macOS 自动模式下跟随系统暗色主题的问题。
+- **仪表盘统计卡等高**：四张统计卡在有无副标题描述时保持一致高度。
+- **快捷键映射**：修复 `Ctrl+5..8` 错位，对齐侧栏顺序（`Ctrl+4` 数据、`Ctrl+5` RWRMI、`Ctrl+6` 热键、`Ctrl+7` 设置、`Ctrl+8` 关于）。
+- **macOS `.app` 路径归一化**：在目录校验、包解析、Steam 库根目录推导与热键回退路径中统一复用不区分大小写且兼容末尾斜杠的 `normalize_macos_app`。
+- **热键导入**：修复导入配置时丢失已导出数据的问题。
+
+**内部变更**
+
+- Angular 从 `20.3` 升级至 `22.3.4`，Tauri 从 `2.11` 升级至 `2.13.1`，通过 `mise.toml` 固定 Node `24`。
+- REXT `AvailablePackage` / `AvailablePackageView` 透出已排序的 `dependencies` 字段（前后端同步）。
+- 新增 `ShellStateService` 与共享 `ping-cell` 组件；开启严格 TypeScript 索引检查并加固 IPC 边界；拆分并模块化 Rust 与 Angular 各功能模块。
+
 ## [0.6.0] - 2026-12-19
 
 ### Added

@@ -5,6 +5,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { HttpClientService } from '../../../core/services/http-client.service';
 import { SettingsService } from '../../../core/services/settings.service';
 import { CacheService } from '../../../core/services/cache.service';
+import { RWR_API_HOST } from '../../../shared/constants/api.constants';
 import {
     Player,
     PlayerListResponse,
@@ -12,7 +13,7 @@ import {
     PlayerSort,
     PlayerDatabase,
 } from '../../../shared/models/player.models';
-import { HttpParams } from '@angular/common/http';
+import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 
 /**
  * Service for fetching and managing player data
@@ -26,8 +27,7 @@ export class PlayerService {
     private cacheService = inject(CacheService);
 
     private readonly CACHE_KEY_PREFIX = 'players_list_';
-    private readonly BASE_URL =
-        'http://rwr.runningwithrifles.com/rwr_stats/view_players.php';
+    private readonly BASE_URL = `http://${RWR_API_HOST}/rwr_stats/view_players.php`;
     private readonly xmlParser = new XMLParser({
         ignoreAttributes: false,
         attributeNamePrefix: '@_',
@@ -40,7 +40,7 @@ export class PlayerService {
     // State management with signals (Principle IX: Signal管状态)
     private playersState = signal<Player[]>([]);
     private loadingState = signal<boolean>(false);
-    private errorState = signal<string | null>(null);
+    private errorState = signal<PlayerServiceError | null>(null);
     private currentPageState = signal<number>(1);
     private hasNextPageState = signal<boolean>(false);
     private hasPreviousPageState = signal<boolean>(false);
@@ -105,14 +105,16 @@ export class PlayerService {
                     );
                 }),
                 catchError((error) => {
-                    this.errorState.set(error.message);
-
                     // Try to load from cache
                     const cached = this.cacheService.get<{
                         players: Player[];
                         timestamp: number;
                     }>(`${this.CACHE_KEY_PREFIX}${database}`);
                     if (cached) {
+                        this.errorState.set({
+                            ...classifyPlayerError(error),
+                            fromCache: true,
+                        });
                         this.playersState.set(cached.players);
                         return of({
                             players: cached.players,
@@ -124,6 +126,7 @@ export class PlayerService {
                         });
                     }
 
+                    this.errorState.set(classifyPlayerError(error));
                     return throwError(() => error);
                 }),
                 finalize(() => this.loadingState.set(false)),
@@ -514,4 +517,32 @@ export class PlayerService {
 
         return 0;
     }
+}
+
+/**
+ * The failure modes the players page can hit against the rwr_stats upstream,
+ * with stable codes the component maps to i18n keys. `message` carries the
+ * raw detail for the console; `fromCache` marks the degraded cache fallback.
+ */
+export interface PlayerServiceError {
+    code: 'network' | 'parse' | 'unknown';
+    message?: string;
+    fromCache?: boolean;
+}
+
+/**
+ * Map a thrown value onto a stable error code. Timeout/HTTP failures are
+ * network; an HttpErrorResponse is also network; anything else is unknown.
+ */
+function classifyPlayerError(error: unknown): PlayerServiceError {
+    if (error instanceof HttpErrorResponse) {
+        return { code: 'network', message: error.message };
+    }
+    if (error instanceof Error) {
+        if (error.name === 'TimeoutError') {
+            return { code: 'network', message: error.message };
+        }
+        return { code: 'unknown', message: error.message };
+    }
+    return { code: 'unknown', message: String(error) };
 }

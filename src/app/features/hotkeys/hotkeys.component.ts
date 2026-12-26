@@ -2,20 +2,31 @@ import {
     Component,
     inject,
     OnInit,
+    OnDestroy,
     ChangeDetectionStrategy,
+    computed,
+    effect,
+    signal,
 } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { HotkeyService } from './services/hotkey.service';
-import { IHotkeyConfigItem } from '../../shared/models/hotkeys.models';
-import { PageHeaderComponent } from '../../shared/components';
+import {
+    IHotkeyConfigItem,
+    IHotkeyConflict,
+} from '../../shared/models/hotkeys.models';
+import {
+    EmptyStateComponent,
+    PageHeaderComponent,
+} from '../../shared/components';
 
 @Component({
     selector: 'app-hotkeys',
     imports: [
         PageHeaderComponent,
+        EmptyStateComponent,
         FormsModule,
         LucideDynamicIcon,
         TranslocoDirective,
@@ -23,7 +34,7 @@ import { PageHeaderComponent } from '../../shared/components';
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './hotkeys.component.html',
 })
-export class HotkeysComponent implements OnInit {
+export class HotkeysComponent implements OnInit, OnDestroy {
     private hotkeyService = inject(HotkeyService);
     private transloco = inject(TranslocoService);
 
@@ -34,25 +45,84 @@ export class HotkeysComponent implements OnInit {
     readonly currentConfig = this.hotkeyService.currentConfigSig;
     readonly activeProfile = this.hotkeyService.activeProfileSig;
 
+    /** Currently selected profile in the inline editor (falls back to active, then first). */
+    readonly selectedProfileId = signal<string | null>(null);
+    readonly selectedProfile = computed(() => {
+        const list = this.profiles().profiles;
+        const id = this.selectedProfileId();
+        return (
+            list.find((p) => p.id === id) ??
+            this.activeProfile() ??
+            list[0] ??
+            null
+        );
+    });
+
+    // Inline editor draft state for selectedProfile()
+    inlineProfileId: string | null = null;
+    inlineLoadedUpdatedAt: number | null = null;
+    inlineTitle = '';
+    inlineConfig: IHotkeyConfigItem[] = [];
+    inlineDirty = false;
+
     // UI State
     activeTab: 'read' | 'profiles' = 'read';
     showCreateModal = false;
     showDeleteConfirm = false;
     profileToDelete: string | null = null;
     showImportFromClipboardModal = false;
-    showCreateDefaultHotkeysModal = false;
     clipboardImportError: string | null = null;
-    clipboardImportSuccess = false;
-    showShareSuccessModal = false;
     shareError: string | null = null;
+
+    /** Real missing-file state, set only from the readFromGame error path. */
+    readonly hotkeysFileMissing = signal(false);
+
+    /** Auto-dismissed success feedback (apply / share / import). */
+    readonly successMessageKey = signal<string | null>(null);
+    readonly successDescriptionKey = signal<string | null>(null);
+    private successTimer: ReturnType<typeof setTimeout> | undefined;
 
     // New/Edit Profile Form
     newProfileTitle = '';
     newProfileConfig: IHotkeyConfigItem[] = [];
     editingProfileId: string | null = null;
 
+    constructor() {
+        effect(() => {
+            const selected = this.selectedProfile();
+            if (!selected) {
+                this.inlineProfileId = null;
+                this.inlineLoadedUpdatedAt = null;
+                this.inlineTitle = '';
+                this.inlineConfig = [];
+                this.inlineDirty = false;
+                return;
+            }
+
+            const switched = selected.id !== this.inlineProfileId;
+            const refreshed =
+                !this.inlineDirty &&
+                selected.updatedAt !== this.inlineLoadedUpdatedAt;
+            if (switched || refreshed) {
+                this.inlineProfileId = selected.id;
+                this.inlineLoadedUpdatedAt = selected.updatedAt;
+                this.inlineTitle = selected.title;
+                this.inlineConfig = selected.config.map((item) => ({
+                    ...item,
+                }));
+                this.inlineDirty = false;
+            }
+        });
+    }
+
     ngOnInit(): void {
-        this.hotkeyService.initialize().subscribe();
+        this.hotkeyService.initialize().subscribe({
+            error: (err) => console.error('Failed to initialize:', err),
+        });
+    }
+
+    ngOnDestroy(): void {
+        clearTimeout(this.successTimer);
     }
 
     /**
@@ -61,6 +131,7 @@ export class HotkeysComponent implements OnInit {
     onReadFromGame(): void {
         this.hotkeyService.readFromGame().subscribe({
             next: (config) => {
+                this.hotkeysFileMissing.set(false);
                 const defaultProfileTitle = this.transloco.translate(
                     'hotkeys.default_profile_title',
                 );
@@ -69,26 +140,18 @@ export class HotkeysComponent implements OnInit {
                         defaultProfileTitle,
                         config,
                     )
-                    .subscribe();
-
-                // Preview is now automatically available via currentConfig signal
-                this.showCreateDefaultHotkeysModal = false;
+                    .subscribe({
+                        error: (err) =>
+                            console.error('Failed to sync profiles:', err),
+                    });
             },
             error: (err) => {
-                const message =
-                    typeof err === 'string'
-                        ? err
-                        : err instanceof Error
-                          ? err.message
-                          : String(err);
-
-                if (
-                    message === 'hotkeys.hotkeys_file_missing' ||
-                    message.includes('hotkeys.xml not found')
-                ) {
-                    this.showCreateDefaultHotkeysModal = true;
+                // The service maps Tauri errors to i18n keys; a missing
+                // hotkeys.xml surfaces the create-and-auto-import action.
+                if (err === 'hotkeys.hotkeys_file_missing') {
+                    this.hotkeysFileMissing.set(true);
                 }
-                console.error('Failed to read:', err);
+                console.error('Failed to read hotkeys:', err);
             },
         });
     }
@@ -102,7 +165,11 @@ export class HotkeysComponent implements OnInit {
             .createDefaultHotkeysAndActivateProfile(defaultProfileTitle)
             .subscribe({
                 next: () => {
-                    this.showCreateDefaultHotkeysModal = false;
+                    this.hotkeysFileMissing.set(false);
+                    this.showAutoDismissSuccess(
+                        'hotkeys.import_success',
+                        'hotkeys.create_default_success_desc',
+                    );
                 },
                 error: (err) =>
                     console.error('Failed to create default hotkeys:', err),
@@ -126,6 +193,7 @@ export class HotkeysComponent implements OnInit {
                 })
                 .subscribe({
                     next: () => {
+                        this.inlineDirty = false;
                         this.closeModal();
                     },
                     error: (err) =>
@@ -139,7 +207,8 @@ export class HotkeysComponent implements OnInit {
                     config: this.newProfileConfig,
                 })
                 .subscribe({
-                    next: () => {
+                    next: (created) => {
+                        this.selectedProfileId.set(created.id);
                         this.closeModal();
                     },
                     error: (err) =>
@@ -164,7 +233,9 @@ export class HotkeysComponent implements OnInit {
     openCreateModal(initialConfig?: IHotkeyConfigItem[]): void {
         this.editingProfileId = null;
         this.newProfileTitle = '';
-        this.newProfileConfig = initialConfig ? [...initialConfig] : [];
+        this.newProfileConfig = initialConfig
+            ? initialConfig.map((item) => ({ ...item }))
+            : [];
         this.showCreateModal = true;
     }
 
@@ -180,7 +251,7 @@ export class HotkeysComponent implements OnInit {
 
         this.editingProfileId = id;
         this.newProfileTitle = profile.title;
-        this.newProfileConfig = [...profile.config];
+        this.newProfileConfig = profile.config.map((item) => ({ ...item }));
         this.showCreateModal = true;
     }
 
@@ -208,8 +279,12 @@ export class HotkeysComponent implements OnInit {
 
     confirmDelete(): void {
         if (this.profileToDelete) {
-            this.hotkeyService.deleteProfile(this.profileToDelete).subscribe({
+            const deletedId = this.profileToDelete;
+            this.hotkeyService.deleteProfile(deletedId).subscribe({
                 next: () => {
+                    if (this.selectedProfileId() === deletedId) {
+                        this.selectedProfileId.set(null);
+                    }
                     this.showDeleteConfirm = false;
                     this.profileToDelete = null;
                 },
@@ -223,10 +298,12 @@ export class HotkeysComponent implements OnInit {
      */
     onApplyProfile(id: string): void {
         this.hotkeyService.applyProfile(id).subscribe({
-            next: () => {
-                alert('Profile applied successfully!');
-            },
-            error: (err) => console.error('Failed to apply:', err),
+            next: () =>
+                this.showAutoDismissSuccess(
+                    'hotkeys.apply_success',
+                    'hotkeys.apply_success_desc',
+                ),
+            error: (err) => console.error('Failed to apply profile:', err),
         });
     }
 
@@ -289,14 +366,17 @@ export class HotkeysComponent implements OnInit {
      */
     async onShareProfile(id: string): Promise<void> {
         this.shareError = null;
-        this.showShareSuccessModal = false;
 
         try {
             await this.hotkeyService.shareProfile(id);
-            this.showShareSuccessModal = true;
-            setTimeout(() => (this.showShareSuccessModal = false), 2000);
+            this.showAutoDismissSuccess(
+                'hotkeys.share_success',
+                'hotkeys.share_success_desc',
+            );
         } catch (err) {
-            this.shareError = typeof err === 'string' ? err : 'Failed to copy';
+            console.error('Failed to share profile:', err);
+            this.shareError =
+                typeof err === 'string' ? err : 'hotkeys.share_failed';
         }
     }
 
@@ -305,7 +385,6 @@ export class HotkeysComponent implements OnInit {
      */
     async onImportFromClipboard(): Promise<void> {
         this.clipboardImportError = null;
-        this.clipboardImportSuccess = false;
 
         try {
             const isValid = await this.hotkeyService.validateClipboard();
@@ -316,14 +395,31 @@ export class HotkeysComponent implements OnInit {
             }
 
             await this.hotkeyService.importProfileFromClipboard();
-            this.clipboardImportSuccess = true;
-            this.showImportFromClipboardModal = true;
-
-            setTimeout(() => (this.showImportFromClipboardModal = false), 2000);
+            this.showAutoDismissSuccess(
+                'hotkeys.import_success',
+                'hotkeys.import_success_desc',
+            );
         } catch (err) {
             this.clipboardImportError = this.mapClipboardErrorToKey(err);
             this.showImportFromClipboardModal = true;
         }
+    }
+
+    /**
+     * Show an inline success notice that dismisses itself after a short delay.
+     */
+    private showAutoDismissSuccess(
+        messageKey: string,
+        descriptionKey?: string,
+    ): void {
+        clearTimeout(this.successTimer);
+        this.successMessageKey.set(messageKey);
+        this.successDescriptionKey.set(descriptionKey ?? null);
+        this.successTimer = setTimeout(() => {
+            this.successMessageKey.set(null);
+            this.successDescriptionKey.set(null);
+            this.successTimer = undefined;
+        }, 2500);
     }
 
     getDisplayText(message: string | null): string {
@@ -357,35 +453,119 @@ export class HotkeysComponent implements OnInit {
     }
 
     /**
+     * Select a profile in the inline editor
+     */
+    selectProfile(id: string): void {
+        if (this.selectedProfileId() === id) {
+            return;
+        }
+        this.inlineDirty = false;
+        this.selectedProfileId.set(id);
+    }
+
+    onInlineEdit(): void {
+        this.inlineDirty = true;
+    }
+
+    onAddInlineHotkey(): void {
+        this.inlineConfig.push({ label: '', value: '' });
+        this.inlineDirty = true;
+    }
+
+    onRemoveInlineHotkey(index: number): void {
+        this.inlineConfig.splice(index, 1);
+        this.inlineDirty = true;
+    }
+
+    onCancelInlineEdit(): void {
+        const selected = this.selectedProfile();
+        if (!selected) {
+            return;
+        }
+        this.inlineTitle = selected.title;
+        this.inlineConfig = selected.config.map((item) => ({ ...item }));
+        this.inlineLoadedUpdatedAt = selected.updatedAt;
+        this.inlineDirty = false;
+    }
+
+    onSaveInlineProfile(): void {
+        const selected = this.selectedProfile();
+        if (
+            !selected ||
+            !this.inlineTitle.trim() ||
+            this.inlineConfig.length === 0
+        ) {
+            return;
+        }
+        this.hotkeyService
+            .updateProfile(selected.id, {
+                title: this.inlineTitle,
+                config: this.inlineConfig.map((item) => ({ ...item })),
+            })
+            .subscribe({
+                next: () => {
+                    this.inlineDirty = false;
+                },
+                error: (err) =>
+                    console.error('Failed to save inline profile:', err),
+            });
+    }
+
+    /**
+     * Dismiss the inline success notice manually
+     */
+    dismissSuccess(): void {
+        clearTimeout(this.successTimer);
+        this.successTimer = undefined;
+        this.successMessageKey.set(null);
+        this.successDescriptionKey.set(null);
+    }
+
+    /**
      * Close clipboard modal
      */
     closeClipboardModal(): void {
         this.showImportFromClipboardModal = false;
         this.clipboardImportError = null;
-        this.clipboardImportSuccess = false;
+    }
+
+    /**
+     * Duplicate values inside the profile being created/edited (empty rows
+     * do not count). Re-evaluated on every CD pass, which is fine for the
+     * small row counts of a hotkey profile.
+     */
+    get newProfileConflicts(): IHotkeyConflict[] {
+        return this.hotkeyService.detectConflicts(
+            this.newProfileConfig.filter(
+                (item) => item.value.trim().length > 0,
+            ),
+        );
+    }
+
+    get conflictValuesText(): string {
+        return this.newProfileConflicts
+            .map((conflict) => conflict.keyCombination)
+            .join(', ');
+    }
+
+    get inlineConflicts(): IHotkeyConflict[] {
+        return this.hotkeyService.detectConflicts(
+            this.inlineConfig.filter((item) => item.value.trim().length > 0),
+        );
+    }
+
+    get inlineConflictValuesText(): string {
+        return this.inlineConflicts
+            .map((conflict) => conflict.keyCombination)
+            .join(', ');
     }
 
     /**
      * Format timestamp to readable date string
      */
     formatDate(timestamp: number): string {
-        const date = new Date(timestamp);
-        const now = new Date();
-        const diffMs = now.getTime() - date.getTime();
-        const diffMins = Math.floor(diffMs / 60000);
-        const diffHours = Math.floor(diffMs / 3600000);
-        const diffDays = Math.floor(diffMs / 86400000);
-
-        if (diffMins < 1) {
-            return 'just now';
-        } else if (diffMins < 60) {
-            return `${diffMins}m ago`;
-        } else if (diffHours < 24) {
-            return `${diffHours}h ago`;
-        } else if (diffDays < 7) {
-            return `${diffDays}d ago`;
-        } else {
-            return date.toLocaleDateString();
-        }
+        const lang = this.transloco.getActiveLang();
+        const locale = lang?.startsWith('zh') ? 'zh-CN' : 'en-US';
+        return new Date(timestamp).toLocaleString(locale, { hour12: false });
     }
 }

@@ -66,6 +66,8 @@ export interface Server {
     isReachable: boolean;
     /** Ping time in milliseconds (added after ping) */
     ping?: number;
+    /** Latest ping outcome so timeout is distinct from unpinged */
+    pingStatus?: 'idle' | 'ok' | 'timeout';
 }
 
 /**

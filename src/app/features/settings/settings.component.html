@@ -1,9 +1,17 @@
-<div class="mx-auto max-w-5xl space-y-4 p-4" *transloco="let t">
-    <app-page-header titleKey="menu.settings" icon="settings" />
+<div class="mx-auto max-w-5xl space-y-3" *transloco="let t">
+    <app-page-header
+        titleKey="menu.settings"
+        icon="settings"
+        descriptionKey="menu.settings_desc"
+    />
 
     <app-settings-general class="block"></app-settings-general>
     <app-settings-steam-launch class="block"></app-settings-steam-launch>
-    <app-settings-mod-archive class="block"></app-settings-mod-archive>
-    <app-settings-game-log class="block"></app-settings-game-log>
+    <div class="grid grid-cols-1 gap-3 min-[1121px]:grid-cols-2">
+        <app-settings-mod-archive
+            class="block h-full"
+        ></app-settings-mod-archive>
+        <app-settings-game-log class="block h-full"></app-settings-game-log>
+    </div>
     <app-settings-directories class="block"></app-settings-directories>
 </div>

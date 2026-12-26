@@ -16,16 +16,21 @@ import { TranslocoPipe } from '@jsverse/transloco';
     changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [TranslocoPipe],
     template: `
-        <div class="min-w-0">
+        <div class="min-w-0" [class.kv-row]="inline()">
             <span
-                class="mb-1 block text-xs font-semibold tracking-wider text-base-content/50 uppercase"
+                class="text-xs font-medium text-base-content/70"
+                [class.mb-0.5]="!inline()"
+                [class.block]="!inline()"
+                [class.shrink-0]="inline()"
             >
                 {{ labelKey() | transloco }}
             </span>
             <div
-                class="text-sm"
+                class="min-w-0 text-sm text-base-content"
                 [class.font-mono]="mono()"
+                [class.tabular-nums]="mono()"
                 [class.truncate]="truncate()"
+                [class.text-right]="inline()"
             >
                 <ng-content />
             </div>
@@ -37,4 +42,6 @@ export class LabelValueComponent {
     /** Monospace value — file paths, ids, numeric keys. */
     readonly mono = input<boolean>(false);
     readonly truncate = input<boolean>(false);
+    /** Render horizontally as a compact key-value row. */
+    readonly inline = input<boolean>(false);
 }

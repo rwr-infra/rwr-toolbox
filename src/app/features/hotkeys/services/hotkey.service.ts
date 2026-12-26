@@ -92,7 +92,7 @@ export class HotkeyService {
             map((result) => JSON.parse(result) as IHotkeyProfilesConfig),
             tap((config) => this.profilesState.set(config)),
             catchError((error) => {
-                this.errorState.set(`Failed to load profiles: ${error}`);
+                this.errorState.set('hotkeys.profiles_load_failed');
                 return throwError(() => error);
             }),
             finalize(() => {
@@ -185,7 +185,7 @@ export class HotkeyService {
             }),
             map(() => undefined),
             catchError((error) => {
-                this.errorState.set(`Failed to write hotkeys: ${error}`);
+                this.errorState.set('hotkeys.write_failed');
                 return throwError(() => error);
             }),
             finalize(() => {
@@ -377,7 +377,7 @@ export class HotkeyService {
             this.errorState.set(null);
             await invoke('open_hotkeys_in_editor', { gamePath });
         } catch (error) {
-            this.errorState.set(`Failed to open editor: ${error}`);
+            this.errorState.set('hotkeys.open_editor_failed');
             throw error;
         }
     }
@@ -418,7 +418,7 @@ export class HotkeyService {
             }),
             map(() => undefined),
             catchError((error) => {
-                this.errorState.set(`Failed to save profiles: ${error}`);
+                this.errorState.set('hotkeys.save_failed');
                 return throwError(() => error);
             }),
         );

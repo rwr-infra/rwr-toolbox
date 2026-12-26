@@ -453,6 +453,9 @@ pub fn workshop_content_dir(library_root: &Path, app_id: &str) -> PathBuf {
 /// Derive the Steam library containing `game_dir` from the canonical
 /// `<lib>/steamapps/common/<Game>` layout.
 pub(crate) fn library_root_from_game_dir(game_dir: &Path) -> Option<PathBuf> {
+    // A macOS `.app` bundle path (any case, trailing slash included) sits one
+    // level below the game root.
+    let game_dir = crate::directories::normalize_macos_app(game_dir);
     let common = game_dir.parent()?;
     if !common
         .file_name()
@@ -918,6 +921,34 @@ mod tests {
             parse_libraryfolders_paths(vdf),
             vec![PathBuf::from(r"D:\Games\SteamLibrary")]
         );
+    }
+
+    #[test]
+    fn library_root_from_game_dir_strips_macos_app_bundle() {
+        let lib = PathBuf::from("lib").join("SteamLibrary");
+        let game = lib
+            .join("steamapps")
+            .join("common")
+            .join("RunningWithRifles");
+        let expected = Some(lib);
+
+        assert_eq!(library_root_from_game_dir(&game), expected);
+        assert_eq!(
+            library_root_from_game_dir(&game.join("RunningWithRifles.app")),
+            expected
+        );
+        assert_eq!(
+            library_root_from_game_dir(&game.join("runningwithrifles.app")),
+            expected
+        );
+        let trailing = PathBuf::from(format!("{}/", game.join("runningwithrifles.app").display()));
+        assert_eq!(library_root_from_game_dir(&trailing), expected);
+
+        assert_eq!(
+            library_root_from_game_dir(&game.join("RunningWithRifles.app").join("Contents")),
+            None
+        );
+        assert_eq!(library_root_from_game_dir(&game), expected);
     }
 
     #[test]

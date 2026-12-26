@@ -14,27 +14,52 @@
 
 <!-- Error Alert -->
 @if (hasError()) {
-    <div class="alert alert-error mb-4 py-2 px-3 text-sm">
-        <svg lucideIcon="alert-circle" class="h-4 w-4 shrink-0"></svg>
+    <div class="alert-box alert-err justify-start items-center mb-3 text-xs">
+        <svg
+            lucideIcon="alert-circle"
+            class="h-4 w-4 shrink-0 text-error"
+        ></svg>
         <span>{{ error() }}</span>
     </div>
 }
 
 <!-- Loading State -->
 @if (loading()) {
-    <div class="alert alert-soft alert-info mb-4 py-2 px-3 text-sm">
-        <span class="loading loading-spinner h-4 w-4"></span>
+    <div class="alert-box alert-info justify-start items-center mb-3 text-xs">
+        <span class="loading loading-spinner loading-xs text-info"></span>
         <span>{{ 'items.scanning' | transloco }}</span>
     </div>
 }
 
 <!-- Items Table -->
-<div class="border border-base-300 rounded-box bg-base-100 overflow-hidden">
+<div class="panel overflow-hidden">
+    <div class="panel-head">
+        <div class="panel-title">
+            <span>{{ 'items.title' | transloco }}</span>
+            <span class="tag-mono">{{
+                'items.itemCount' | transloco: { count: itemCount() }
+            }}</span>
+        </div>
+        @if (itemCount() > 0) {
+            <span class="font-mono text-xs tabular-nums text-base-content/70">
+                {{
+                    'items.pagination_info'
+                        | transloco
+                            : {
+                                  start: getDisplayRange().start,
+                                  end: getDisplayRange().end,
+                                  total: totalItems(),
+                              }
+                }}
+            </span>
+        }
+    </div>
+
     <!-- Header is rendered outside the virtual-scroll viewport to avoid sticky + transform issues -->
-    <div class="sticky top-0 z-20 border-b border-base-300 bg-base-100">
+    <div class="sticky top-0 z-20 bg-elevated border-b border-subtle">
         <div class="table-header-clip overflow-hidden">
             <table
-                class="table table-xs table-fixed table-header-table"
+                class="ide-table table-fixed table-header-table"
                 [style.width.px]="renderedTableWidthPx()"
                 [style.minWidth.px]="tableWidthPx()"
                 [style.transform]="headerTransform()"
@@ -52,22 +77,30 @@
                         ) {
                             <th
                                 [class.text-right]="col.alignment === 'right'"
-                                class="cursor-pointer hover:bg-base-200 transition-colors py-3 px-4"
+                                [class.text-center]="col.alignment === 'center'"
+                                class="cursor-pointer hover-surface transition-colors select-none"
                                 [title]="
-                                    'items.sort.' +
-                                        (getColumnSortDirection(col.key) ||
-                                            'unsorted') | transloco
+                                    (getColumnSortDirection(col.key) === 'asc'
+                                        ? 'items.sort.ascending'
+                                        : getColumnSortDirection(col.key) ===
+                                            'desc'
+                                          ? 'items.sort.descending'
+                                          : 'items.sort.unsorted'
+                                    ) | transloco
                                 "
                                 (click)="onColumnClick(col.key)"
                             >
                                 <div
-                                    class="flex items-center gap-1"
+                                    class="flex items-center gap-1 min-w-0"
                                     [class.justify-end]="
                                         col.alignment === 'right'
                                     "
+                                    [class.justify-center]="
+                                        col.alignment === 'center'
+                                    "
                                 >
                                     <span
-                                        class="uppercase tracking-wider text-xs text-base-content/70"
+                                        class="uppercase tracking-wider text-xs text-base-content/70 truncate"
                                         >{{ col.i18nKey | transloco }}</span
                                     >
                                     @if (
@@ -76,7 +109,7 @@
                                     ) {
                                         <svg
                                             lucideIcon="chevron-up"
-                                            class="h-3 w-3 text-primary"
+                                            class="h-3 w-3 text-primary shrink-0"
                                         ></svg>
                                     } @else if (
                                         getColumnSortDirection(col.key) ===
@@ -84,7 +117,7 @@
                                     ) {
                                         <svg
                                             lucideIcon="chevron-down"
-                                            class="h-3 w-3 text-primary"
+                                            class="h-3 w-3 text-primary shrink-0"
                                         ></svg>
                                     }
                                 </div>
@@ -96,274 +129,360 @@
         </div>
     </div>
 
-    <cdk-virtual-scroll-viewport
-        #itemsViewport
-        class="h-[calc(100vh-420px)] w-full"
-        (scroll)="onViewportScroll()"
-        [itemSize]="rowHeight"
-        [minBufferPx]="rowHeight * 8"
-        [maxBufferPx]="rowHeight * 30"
-    >
-        <table
-            class="table table-xs table-zebra table-fixed"
-            [style.width.px]="renderedTableWidthPx()"
-            [style.minWidth.px]="tableWidthPx()"
+    <div class="relative">
+        <cdk-virtual-scroll-viewport
+            #itemsViewport
+            class="h-[max(220px,calc(100vh-420px))] w-full custom-scrollbar"
+            [class.invisible]="itemCount() === 0"
+            (scroll)="onViewportScroll()"
+            [itemSize]="rowHeight"
+            [minBufferPx]="rowHeight * 8"
+            [maxBufferPx]="rowHeight * 30"
         >
-            <colgroup>
-                @for (col of visibleColumnsForDisplay(); track col.key) {
-                    <col [style.width.px]="getColumnWidthPx(col.key)" />
-                }
-            </colgroup>
-            <tbody>
-                <tr
-                    *cdkVirtualFor="
-                        let item of paginatedItems();
-                        trackBy: trackByItemId
-                    "
-                    class="cursor-pointer hover:bg-base-200 transition-colors group"
-                    [class.bg-base-300]="selectedItem()?.key === item.key"
-                    [class.border-l-2]="selectedItem()?.key === item.key"
-                    [class.border-l-primary]="selectedItem()?.key === item.key"
-                    (click)="selectItem(item)"
-                >
+            <table
+                class="ide-table table-fixed"
+                [style.width.px]="renderedTableWidthPx()"
+                [style.minWidth.px]="tableWidthPx()"
+            >
+                <colgroup>
                     @for (col of visibleColumnsForDisplay(); track col.key) {
-                        <td
-                            class="py-2 px-4"
-                            [class.text-right]="col.alignment === 'right'"
-                            [class.text-left]="col.alignment === 'left'"
-                        >
-                            @if (col.key === 'image') {
-                                <div
-                                    class="w-10 h-10 bg-base-200/50 rounded flex items-center justify-center p-1 relative"
-                                    [class.skeleton]="
-                                        loadingIcons().has(item.key || '')
-                                    "
-                                >
-                                    @if (loadingIcons().has(item.key || '')) {
-                                        <svg
-                                            lucideIcon="loader-2"
-                                            class="absolute h-4 w-4 animate-spin text-base-content/50"
-                                        ></svg>
-                                    }
-                                    @if (getItemIconUrl(item)) {
-                                        <img
-                                            [src]="getItemIconUrl(item)"
-                                            [alt]="item.name"
-                                            class="max-w-full max-h-full object-contain"
-                                            loading="lazy"
-                                        />
-                                    } @else if (
-                                        !loadingIcons().has(item.key || '')
-                                    ) {
-                                        <svg
-                                            lucideIcon="image-off"
-                                            class="w-5 h-5 text-base-content/30"
-                                        />
-                                    }
-                                </div>
-                            } @else if (col.field === 'filePath') {
-                                <div class="flex items-center gap-1 group/path">
-                                    <span
-                                        class="text-xs font-mono whitespace-normal break-all flex-1 text-base-content/70"
-                                        [title]="item.filePath"
-                                    >
-                                        {{ item.filePath }}
-                                    </span>
+                        <col [style.width.px]="getColumnWidthPx(col.key)" />
+                    }
+                </colgroup>
+                <tbody>
+                    <tr
+                        *cdkVirtualFor="
+                            let item of paginatedItems();
+                            trackBy: trackByItemId
+                        "
+                        class="cursor-pointer"
+                        [class.is-selected]="selectedItem()?.key === item.key"
+                        [class.active-surface]="
+                            selectedItem()?.key === item.key
+                        "
+                        (click)="selectItem(item)"
+                    >
+                        @for (
+                            col of visibleColumnsForDisplay();
+                            track col.key
+                        ) {
+                            <td
+                                [class.text-right]="col.alignment === 'right'"
+                                [class.text-left]="col.alignment === 'left'"
+                                [class.text-center]="col.alignment === 'center'"
+                            >
+                                @if (col.key === 'image') {
                                     <div
-                                        class="flex opacity-0 group-hover:opacity-100 transition-opacity"
+                                        class="w-8 h-8 mx-auto bg-input-surface border border-subtle rounded-field flex items-center justify-center p-0.5 relative"
+                                        [class.skeleton]="
+                                            loadingIcons().has(item.key || '')
+                                        "
                                     >
-                                        <button
-                                            class="btn btn-ghost btn-xs btn-square h-6 w-6"
-                                            [title]="
-                                                'items.actions.openInEditor'
-                                                    | transloco
-                                            "
-                                            (click)="
-                                                $event.stopPropagation();
-                                                onOpenInEditor(item)
-                                            "
-                                        >
+                                        @if (
+                                            loadingIcons().has(item.key || '')
+                                        ) {
                                             <svg
-                                                lucideIcon="square-pen"
-                                                class="h-3 w-3"
+                                                lucideIcon="loader-2"
+                                                class="absolute h-3.5 w-3.5 animate-spin text-base-content/50"
                                             ></svg>
-                                        </button>
-                                        <button
-                                            class="btn btn-ghost btn-xs btn-square h-6 w-6"
-                                            [title]="
-                                                'items.actions.copyPath'
-                                                    | transloco
-                                            "
-                                            (click)="
-                                                $event.stopPropagation();
-                                                onCopyPath(item)
-                                            "
-                                        >
+                                        }
+                                        @if (getItemIconUrl(item)) {
+                                            <img
+                                                [src]="getItemIconUrl(item)"
+                                                [alt]="item.name"
+                                                class="max-w-full max-h-full object-contain"
+                                                loading="lazy"
+                                            />
+                                        } @else if (
+                                            !loadingIcons().has(item.key || '')
+                                        ) {
                                             <svg
-                                                lucideIcon="copy"
-                                                class="h-3 w-3"
+                                                lucideIcon="image-off"
+                                                class="w-4 h-4 text-base-content/50"
                                             ></svg>
-                                        </button>
+                                        }
                                     </div>
-                                </div>
-                            } @else if (col.field === 'name') {
-                                <span
-                                    class="font-medium text-sm"
-                                    [innerHTML]="
-                                        item.name | highlight: searchTerm()
-                                    "
-                                ></span>
-                                @if (localizedName(item.name); as localized) {
+                                } @else if (col.field === 'filePath') {
+                                    <div
+                                        class="flex items-center gap-1 min-w-0"
+                                    >
+                                        <span
+                                            class="min-w-0 flex-1 text-xs font-mono truncate text-base-content/70"
+                                            [title]="item.filePath"
+                                        >
+                                            {{ item.filePath }}
+                                        </span>
+                                        <div
+                                            class="flex shrink-0 items-center gap-0.5"
+                                        >
+                                            <button
+                                                type="button"
+                                                class="btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-base-content"
+                                                [title]="
+                                                    'items.actions.openInEditor'
+                                                        | transloco
+                                                "
+                                                (click)="
+                                                    $event.stopPropagation();
+                                                    onOpenInEditor(item)
+                                                "
+                                            >
+                                                <svg
+                                                    lucideIcon="square-pen"
+                                                    class="h-3.5 w-3.5"
+                                                ></svg>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-base-content"
+                                                [title]="
+                                                    'items.actions.copyPath'
+                                                        | transloco
+                                                "
+                                                (click)="
+                                                    $event.stopPropagation();
+                                                    onCopyPath(item)
+                                                "
+                                            >
+                                                <svg
+                                                    lucideIcon="copy"
+                                                    class="h-3.5 w-3.5"
+                                                ></svg>
+                                            </button>
+                                        </div>
+                                    </div>
+                                } @else if (col.field === 'name') {
+                                    <div
+                                        class="flex flex-col justify-center min-w-0 leading-tight"
+                                    >
+                                        <span
+                                            class="font-medium text-sm truncate"
+                                            [title]="item.name"
+                                            [innerHTML]="
+                                                item.name
+                                                    | highlight: searchTerm()
+                                            "
+                                        ></span>
+                                        @if (
+                                            localizedName(item.name);
+                                            as localized
+                                        ) {
+                                            <span
+                                                class="text-xs text-base-content/70 truncate"
+                                                [title]="localized"
+                                                [innerHTML]="
+                                                    localized
+                                                        | highlight
+                                                            : searchTerm()
+                                                "
+                                            ></span>
+                                        }
+                                    </div>
+                                } @else if (col.field === 'itemType') {
                                     <span
-                                        class="block text-xs text-base-content/70"
+                                        class="tag-mono max-w-full overflow-hidden"
+                                        [title]="
+                                            'items.filters.' + item.itemType
+                                                | transloco
+                                        "
+                                    >
+                                        <span
+                                            class="truncate"
+                                            [innerHTML]="
+                                                'items.filters.' + item.itemType
+                                                    | transloco
+                                                    | highlight: searchTerm()
+                                            "
+                                        ></span>
+                                    </span>
+                                } @else if (col.field === 'key') {
+                                    <span
+                                        class="font-mono text-xs text-base-content/70 truncate block"
+                                        [title]="item.key"
                                         [innerHTML]="
-                                            localized | highlight: searchTerm()
+                                            item.key | highlight: searchTerm()
                                         "
                                     ></span>
-                                }
-                            } @else if (col.field === 'itemType') {
-                                <span
-                                    class="badge badge-ghost badge-sm font-mono text-xs text-base-content/70"
-                                    [innerHTML]="
-                                        'items.filters.' + item.itemType
-                                            | transloco
-                                            | highlight: searchTerm()
-                                    "
-                                ></span>
-                            } @else if (col.field === 'key') {
-                                <span
-                                    class="text-xs truncate block"
-                                    [title]="item.key"
-                                    [innerHTML]="
-                                        item.key | highlight: searchTerm()
-                                    "
-                                ></span>
-                            } @else if (col.field === 'capacity.value') {
-                                <span class="text-xs">{{
-                                    getExtendedValue(item, 'capacity.value')
-                                }}</span>
-                            } @else if (col.field === 'capacity.source') {
-                                <span class="text-xs">{{
-                                    getExtendedValue(item, 'capacity.source')
-                                }}</span>
-                            } @else if (col.field === 'commonness.value') {
-                                <span class="text-xs">{{
-                                    getExtendedValue(item, 'commonness.value')
-                                }}</span>
-                            } @else if (col.field === 'commonness.inStock') {
-                                @if (
-                                    getBooleanBadge(
-                                        item,
-                                        'commonness.inStock'
-                                    ) === 'true'
-                                ) {
+                                } @else if (col.field === 'capacity.value') {
                                     <span
-                                        class="badge badge-success badge-xs"
-                                        >{{ 'common.yes' | transloco }}</span
+                                        class="font-mono text-xs tabular-nums block truncate"
+                                        >{{
+                                            getExtendedValue(
+                                                item,
+                                                'capacity.value'
+                                            )
+                                        }}</span
+                                    >
+                                } @else if (col.field === 'capacity.source') {
+                                    <span
+                                        class="font-mono text-xs text-base-content/70 block truncate"
+                                        >{{
+                                            getExtendedValue(
+                                                item,
+                                                'capacity.source'
+                                            )
+                                        }}</span
+                                    >
+                                } @else if (col.field === 'commonness.value') {
+                                    <span
+                                        class="font-mono text-xs tabular-nums block truncate"
+                                        >{{
+                                            getExtendedValue(
+                                                item,
+                                                'commonness.value'
+                                            )
+                                        }}</span
                                     >
                                 } @else if (
-                                    getBooleanBadge(
-                                        item,
-                                        'commonness.inStock'
-                                    ) === 'false'
+                                    col.field === 'commonness.inStock'
                                 ) {
-                                    <span class="badge badge-error badge-xs">{{
-                                        'common.no' | transloco
-                                    }}</span>
-                                } @else {
-                                    <span class="text-base-content/50">-</span>
-                                }
-                            } @else if (
-                                col.field === 'commonness.canRespawnWith'
-                            ) {
-                                @if (
-                                    getBooleanBadge(
-                                        item,
-                                        'commonness.canRespawnWith'
-                                    ) === 'true'
+                                    @if (
+                                        getBooleanBadge(
+                                            item,
+                                            'commonness.inStock'
+                                        ) === 'true'
+                                    ) {
+                                        <span class="tag-mono tag-ok">{{
+                                            'common.yes' | transloco
+                                        }}</span>
+                                    } @else if (
+                                        getBooleanBadge(
+                                            item,
+                                            'commonness.inStock'
+                                        ) === 'false'
+                                    ) {
+                                        <span class="tag-mono tag-err">{{
+                                            'common.no' | transloco
+                                        }}</span>
+                                    } @else {
+                                        <span
+                                            class="font-mono text-xs text-base-content/50"
+                                            >-</span
+                                        >
+                                    }
+                                } @else if (
+                                    col.field === 'commonness.canRespawnWith'
+                                ) {
+                                    @if (
+                                        getBooleanBadge(
+                                            item,
+                                            'commonness.canRespawnWith'
+                                        ) === 'true'
+                                    ) {
+                                        <span class="tag-mono tag-ok">{{
+                                            'common.yes' | transloco
+                                        }}</span>
+                                    } @else if (
+                                        getBooleanBadge(
+                                            item,
+                                            'commonness.canRespawnWith'
+                                        ) === 'false'
+                                    ) {
+                                        <span class="tag-mono tag-err">{{
+                                            'common.no' | transloco
+                                        }}</span>
+                                    } @else {
+                                        <span
+                                            class="font-mono text-xs text-base-content/50"
+                                            >-</span
+                                        >
+                                    }
+                                } @else if (
+                                    col.field === 'transformOnConsume'
                                 ) {
                                     <span
-                                        class="badge badge-success badge-xs"
-                                        >{{ 'common.yes' | transloco }}</span
+                                        class="font-mono text-xs text-base-content/70 block truncate"
+                                        >{{
+                                            getExtendedValue(
+                                                item,
+                                                'transformOnConsume'
+                                            )
+                                        }}</span
                                     >
-                                } @else if (
-                                    getBooleanBadge(
-                                        item,
-                                        'commonness.canRespawnWith'
-                                    ) === 'false'
-                                ) {
-                                    <span class="badge badge-error badge-xs">{{
-                                        'common.no' | transloco
-                                    }}</span>
-                                } @else {
-                                    <span class="text-base-content/50">-</span>
-                                }
-                            } @else if (col.field === 'transformOnConsume') {
-                                <span class="text-xs">{{
-                                    getExtendedValue(item, 'transformOnConsume')
-                                }}</span>
-                            } @else if (col.field === 'timeToLive') {
-                                <span class="text-xs">{{
-                                    getExtendedValue(item, 'timeToLive')
-                                }}</span>
-                            } @else if (col.field === 'draggable') {
-                                @if (
-                                    getBooleanBadge(item, 'draggable') ===
-                                    'true'
-                                ) {
+                                } @else if (col.field === 'timeToLive') {
                                     <span
-                                        class="badge badge-success badge-xs"
-                                        >{{ 'common.yes' | transloco }}</span
+                                        class="font-mono text-xs tabular-nums block truncate"
+                                        >{{
+                                            getExtendedValue(item, 'timeToLive')
+                                        }}</span
                                     >
-                                } @else if (
-                                    getBooleanBadge(item, 'draggable') ===
-                                    'false'
-                                ) {
-                                    <span class="badge badge-ghost badge-xs">{{
-                                        'common.no' | transloco
-                                    }}</span>
+                                } @else if (col.field === 'draggable') {
+                                    @if (
+                                        getBooleanBadge(item, 'draggable') ===
+                                        'true'
+                                    ) {
+                                        <span class="tag-mono tag-ok">{{
+                                            'common.yes' | transloco
+                                        }}</span>
+                                    } @else if (
+                                        getBooleanBadge(item, 'draggable') ===
+                                        'false'
+                                    ) {
+                                        <span class="tag-mono">{{
+                                            'common.no' | transloco
+                                        }}</span>
+                                    } @else {
+                                        <span
+                                            class="font-mono text-xs text-base-content/50"
+                                            >-</span
+                                        >
+                                    }
                                 } @else {
-                                    <span class="text-base-content/50">-</span>
+                                    <span
+                                        class="font-mono text-xs block truncate"
+                                        [class.tabular-nums]="
+                                            col.dataType === 'number'
+                                        "
+                                        >{{
+                                            getColumnValue(item, col.key)
+                                        }}</span
+                                    >
                                 }
-                            } @else {
-                                <span class="text-xs">{{
-                                    getColumnValue(item, col.key)
-                                }}</span>
-                            }
-                        </td>
-                    }
-                </tr>
-            </tbody>
-        </table>
-    </cdk-virtual-scroll-viewport>
+                            </td>
+                        }
+                    </tr>
+                </tbody>
+            </table>
+        </cdk-virtual-scroll-viewport>
+
+        @if (itemCount() === 0 && !loading()) {
+            <div
+                class="absolute inset-0 flex items-center justify-center bg-base-100"
+            >
+                <app-empty-state
+                    icon="inbox"
+                    messageKey="items.noItems"
+                    size="lg"
+                />
+            </div>
+        }
+    </div>
+
+    @if (itemCount() > 0) {
+        <div class="px-3 py-2 bg-elevated border-t border-subtle">
+            <app-pagination
+                [currentPage]="pagination().currentPage"
+                [totalPages]="totalPages()"
+                [hasInfo]="true"
+                (pageChange)="onPageChange($event)"
+            >
+                <span info>
+                    {{
+                        'items.pagination_info'
+                            | transloco
+                                : {
+                                      start: getDisplayRange().start,
+                                      end: getDisplayRange().end,
+                                      total: totalItems(),
+                                  }
+                    }}
+                    <span class="mx-2 text-base-content/50">|</span>
+                    {{ 'items.itemCount' | transloco: { count: itemCount() } }}
+                </span>
+            </app-pagination>
+        </div>
+    }
 </div>
-
-@if (itemCount() === 0) {
-    <app-empty-state icon="inbox" messageKey="items.noItems" size="lg" />
-}
-
-@if (itemCount() > 0) {
-    <app-pagination
-        [currentPage]="pagination().currentPage"
-        [totalPages]="totalPages()"
-        [hasInfo]="true"
-        (pageChange)="onPageChange($event)"
-    >
-        <span info>
-            {{
-                'items.pagination_info'
-                    | transloco
-                        : {
-                              start: getDisplayRange().start,
-                              end: getDisplayRange().end,
-                              total: totalItems(),
-                          }
-            }}
-            <span class="mx-2 text-base-content/50">|</span>
-            {{ 'items.itemCount' | transloco: { count: itemCount() } }}
-        </span>
-    </app-pagination>
-}
 
 <app-item-detail-panel
     [isOpen]="isDetailPanelOpen()"

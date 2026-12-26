@@ -54,6 +54,8 @@ pub struct AvailablePackageView {
     pub path: String,
     /// Manifest `entryDll`.
     pub entry_dll: String,
+    /// Declared dependency plugin names (sorted, spec §3).
+    pub dependencies: Vec<String>,
     /// Package file modification time in milliseconds since the Unix epoch;
     /// the UI keys its preview cache on it. Best-effort: `0` when the file
     /// metadata cannot be read.

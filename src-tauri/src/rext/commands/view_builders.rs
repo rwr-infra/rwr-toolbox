@@ -408,6 +408,7 @@ pub(super) fn scan_view(report: &ScanReport) -> ScanView {
                     needs_update: package.needs_update,
                     path: package.path.display().to_string(),
                     entry_dll: package.entry_dll.clone(),
+                    dependencies: package.dependencies.clone(),
                     modified_ms: package.modified_ms,
                     workshop_item_id: workshop_item_id_of(&package.path),
                 });
@@ -425,6 +426,7 @@ pub(super) fn scan_view(report: &ScanReport) -> ScanView {
                     needs_update: package.needs_update,
                     path: package.path.display().to_string(),
                     entry_dll: package.entry_dll.clone(),
+                    dependencies: package.dependencies.clone(),
                     modified_ms: package.modified_ms,
                     workshop_item_id: workshop_item_id_of(&package.path),
                 });

@@ -144,22 +144,9 @@ fn validate_candidate(path: &Path) -> (bool, Option<usize>, Option<DetectWarning
     (false, None, Some(reason))
 }
 
-fn normalize_macos_app(path: PathBuf) -> PathBuf {
-    let is_app = path.file_name().is_some_and(|name| {
-        name.to_string_lossy()
-            .eq_ignore_ascii_case("RunningWithRifles.app")
-    });
-    if is_app {
-        if let Some(parent) = path.parent() {
-            return parent.to_path_buf();
-        }
-    }
-    path
-}
-
 fn normalize_candidate_path(platform: DetectPlatform, path: PathBuf) -> PathBuf {
     let path = if platform == DetectPlatform::MacOs {
-        normalize_macos_app(path)
+        directories::normalize_macos_app(&path)
     } else {
         path
     };

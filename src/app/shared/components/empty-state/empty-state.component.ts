@@ -26,7 +26,7 @@ export type EmptyStateSize = 'sm' | 'md' | 'lg';
         >
             <svg
                 [lucideIcon]="icon()"
-                [class]="'mb-3 text-base-content/30 ' + iconClass()"
+                [class]="'mb-2 text-base-content/50 ' + iconClass()"
             ></svg>
             <p
                 class="font-medium text-base-content/70"
@@ -35,13 +35,13 @@ export type EmptyStateSize = 'sm' | 'md' | 'lg';
                 {{ messageKey() | transloco }}
             </p>
             @if (descriptionKey()) {
-                <p class="mt-1 max-w-[45ch] text-sm text-base-content/50">
+                <p class="mt-1 max-w-[45ch] text-xs text-base-content/50">
                     {{ descriptionKey() | transloco }}
                 </p>
             }
             <!-- Collapses when nothing is projected, so the spacing below the
                  text only exists when there is an action. -->
-            <div class="mt-4 empty:hidden">
+            <div class="mt-3 empty:hidden">
                 <ng-content select="[action]" />
             </div>
         </div>
@@ -54,15 +54,24 @@ export class EmptyStateComponent {
     readonly size = input<EmptyStateSize>('md');
 
     protected readonly paddingClass = computed(
-        () => ({ sm: 'py-8', md: 'py-12', lg: 'py-20' })[this.size()],
+        () =>
+            ({
+                sm: 'py-5 px-3',
+                md: 'py-7 px-4',
+                lg: 'py-9 px-4',
+            })[this.size()],
     );
 
     protected readonly iconClass = computed(
         () =>
-            ({ sm: 'h-8 w-8', md: 'h-12 w-12', lg: 'h-16 w-16' })[this.size()],
+            ({
+                sm: 'h-4 w-4',
+                md: 'icon-lg',
+                lg: 'h-5 w-5',
+            })[this.size()],
     );
 
     protected readonly messageClass = computed(
-        () => ({ sm: 'text-sm', md: 'text-base', lg: 'text-lg' })[this.size()],
+        () => ({ sm: 'text-xs', md: 'text-sm', lg: 'text-base' })[this.size()],
     );
 }

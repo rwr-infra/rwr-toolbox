@@ -7,7 +7,10 @@ import {
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
-import { EmptyStateComponent } from '../../../shared/components';
+import {
+    EmptyStateComponent,
+    PageHeaderComponent,
+} from '../../../shared/components';
 import { WeaponsComponent } from '../weapons/weapons.component';
 import { ItemsComponent } from '../items/items.component';
 import { DirectoryService } from '../../settings/services/directory.service';
@@ -24,6 +27,7 @@ import { SettingsService } from '../../../core/services/settings.service';
         TranslocoPipe,
         LucideDynamicIcon,
         EmptyStateComponent,
+        PageHeaderComponent,
         WeaponsComponent,
         ItemsComponent,
         RouterLink,

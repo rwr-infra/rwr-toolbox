@@ -1,31 +1,81 @@
-<div class="p-2 sm:p-4" *transloco="let t">
+<div *transloco="let t">
     @if (!rextActive()) {
-        <div class="tabs tabs-box mb-3">
+        <!-- Scheme E equal-weight tab rail: three router links in one matte
+             panel; the active state uses the primary tint and border tokens. -->
+        <nav
+            class="mb-3.5 grid grid-cols-3 gap-1.5 rounded-box border border-subtle bg-base-100 p-1.5 max-[900px]:grid-cols-1"
+            role="tablist"
+            [attr.aria-label]="t('mods.title')"
+        >
             <a
-                class="tab gap-2"
+                class="flex min-h-[40px] items-center justify-center gap-2 rounded-field border px-2.5 text-sm font-semibold text-base-content/70 transition-colors hover-surface hover:text-base-content"
                 routerLink="/mods/install"
-                routerLinkActive="tab-active"
+                routerLinkActive
+                #rlaInstall="routerLinkActive"
                 [routerLinkActiveOptions]="{ exact: true }"
+                [ariaCurrentWhenActive]="'page'"
+                [attr.aria-selected]="rlaInstall.isActive"
+                [style.background-color]="
+                    rlaInstall.isActive ? 'var(--primary-tint)' : null
+                "
+                [style.border-color]="
+                    rlaInstall.isActive
+                        ? 'var(--primary-border)'
+                        : 'transparent'
+                "
+                [style.color]="
+                    rlaInstall.isActive ? 'var(--color-primary)' : null
+                "
+                role="tab"
             >
-                {{ t('menu.install') }}
+                <svg lucideIcon="cloud-download" class="h-4 w-4 shrink-0"></svg>
+                <span class="truncate">{{ t('mods.layout.tabInstall') }}</span>
             </a>
             <a
-                class="tab gap-2"
+                class="flex min-h-[40px] items-center justify-center gap-2 rounded-field border px-2.5 text-sm font-semibold text-base-content/70 transition-colors hover-surface hover:text-base-content"
                 routerLink="/mods/bundle"
-                routerLinkActive="tab-active"
+                routerLinkActive
+                #rlaBundle="routerLinkActive"
                 [routerLinkActiveOptions]="{ exact: true }"
+                [ariaCurrentWhenActive]="'page'"
+                [attr.aria-selected]="rlaBundle.isActive"
+                [style.background-color]="
+                    rlaBundle.isActive ? 'var(--primary-tint)' : null
+                "
+                [style.border-color]="
+                    rlaBundle.isActive ? 'var(--primary-border)' : 'transparent'
+                "
+                [style.color]="
+                    rlaBundle.isActive ? 'var(--color-primary)' : null
+                "
+                role="tab"
             >
-                {{ t('menu.bundle') }}
+                <svg lucideIcon="box" class="h-4 w-4 shrink-0"></svg>
+                <span class="truncate">{{ t('mods.layout.tabBundle') }}</span>
             </a>
             <a
-                class="tab gap-2"
+                class="flex min-h-[40px] items-center justify-center gap-2 rounded-field border px-2.5 text-sm font-semibold text-base-content/70 transition-colors hover-surface hover:text-base-content"
                 routerLink="/mods/assets"
-                routerLinkActive="tab-active"
+                routerLinkActive
+                #rlaAssets="routerLinkActive"
                 [routerLinkActiveOptions]="{ exact: true }"
+                [ariaCurrentWhenActive]="'page'"
+                [attr.aria-selected]="rlaAssets.isActive"
+                [style.background-color]="
+                    rlaAssets.isActive ? 'var(--primary-tint)' : null
+                "
+                [style.border-color]="
+                    rlaAssets.isActive ? 'var(--primary-border)' : 'transparent'
+                "
+                [style.color]="
+                    rlaAssets.isActive ? 'var(--color-primary)' : null
+                "
+                role="tab"
             >
-                {{ t('menu.assets') }}
+                <svg lucideIcon="archive" class="h-4 w-4 shrink-0"></svg>
+                <span class="truncate">{{ t('mods.layout.tabAssets') }}</span>
             </a>
-        </div>
+        </nav>
     }
 
     <router-outlet></router-outlet>

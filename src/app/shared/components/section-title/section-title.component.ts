@@ -16,11 +16,12 @@ import { LucideDynamicIcon } from '@lucide/angular';
     imports: [LucideDynamicIcon, TranslocoPipe],
     template: `
         <div class="flex items-center justify-between gap-2">
-            <h2
-                class="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-base-content/70 uppercase"
-            >
+            <h2 class="panel-title text-base-content">
                 @if (icon()) {
-                    <svg [lucideIcon]="icon()" class="h-3.5 w-3.5"></svg>
+                    <svg
+                        [lucideIcon]="icon()"
+                        class="h-3.5 w-3.5 shrink-0 text-base-content/70"
+                    ></svg>
                 }
                 @if (labelKey()) {
                     {{ labelKey() | transloco }}

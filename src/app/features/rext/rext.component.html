@@ -1,45 +1,65 @@
-<div class="space-y-4 p-4" *transloco="let t">
+<div class="space-y-3.5" *transloco="let t">
     <app-page-header
         titleKey="rext.title"
         icon="puzzle"
         descriptionKey="rext.description"
     >
         <div actions class="flex flex-wrap items-center gap-2">
-            @if (progressLabelKey(); as progressKey) {
-                <span
-                    class="flex items-center gap-2 text-xs text-base-content/70"
-                    role="status"
-                >
-                    <span class="loading loading-spinner loading-xs"></span>
+            @if (installAllProgress(); as prog) {
+                <span class="tag-mono tag-info gap-1.5" role="status">
+                    <span
+                        class="loading loading-spinner loading-xs shrink-0"
+                    ></span>
+                    {{
+                        t('rext.available.installAllProgress', {
+                            current: prog.current,
+                            total: prog.total,
+                            name: prog.name,
+                        })
+                    }}
+                </span>
+            } @else if (progressLabelKey(); as progressKey) {
+                <span class="tag-mono tag-info gap-1.5" role="status">
+                    <span
+                        class="loading loading-spinner loading-xs shrink-0"
+                    ></span>
                     {{ t(progressKey) }}
                 </span>
             }
             <button
-                class="btn btn-ghost btn-sm"
+                type="button"
+                class="btn btn-primary btn-sm whitespace-nowrap"
                 (click)="refresh()"
-                [disabled]="loading() || !gameDir()"
+                [disabled]="busy() || !gameDir()"
+                [attr.aria-busy]="busy()"
             >
-                @if (loading()) {
-                    <span class="loading loading-spinner loading-xs"></span>
+                @if (busy()) {
+                    <span
+                        class="loading loading-spinner loading-xs shrink-0"
+                    ></span>
                 } @else {
-                    <svg lucideIcon="refresh-cw" class="h-4 w-4"></svg>
+                    <svg
+                        lucideIcon="refresh-cw"
+                        class="h-3.5 w-3.5 shrink-0"
+                    ></svg>
                 }
                 {{ t('rext.refresh') }}
             </button>
             <button
-                class="btn btn-primary btn-sm"
+                type="button"
+                class="btn btn-sm whitespace-nowrap"
                 (click)="onInstallFromFile()"
-                [disabled]="loading() || !gameDir()"
+                [disabled]="busy() || !gameDir()"
             >
-                <svg lucideIcon="upload" class="h-4 w-4"></svg>
+                <svg lucideIcon="upload" class="h-3.5 w-3.5 shrink-0"></svg>
                 {{ t('rext.installFromFile') }}
             </button>
         </div>
     </app-page-header>
 
     @if (!gameDir()) {
-        <div class="card border border-base-300 bg-base-100">
-            <div class="card-body p-4">
+        <section class="panel">
+            <div class="panel-body">
                 <app-empty-state
                     size="lg"
                     icon="folder-open"
@@ -48,15 +68,16 @@
                 >
                     <button
                         action
+                        type="button"
                         class="btn btn-primary btn-sm"
                         routerLink="/settings"
                     >
-                        <svg lucideIcon="settings" class="h-4 w-4"></svg>
+                        <svg lucideIcon="settings" class="h-3.5 w-3.5"></svg>
                         {{ t('rext.openSettings') }}
                     </button>
                 </app-empty-state>
             </div>
-        </div>
+        </section>
     } @else {
         @if (error(); as err) {
             <app-rext-error-alert
@@ -70,19 +91,46 @@
             <app-rext-core-panel
                 class="block"
                 [core]="view.core"
-                [loading]="loading()"
+                [loading]="busy()"
                 (update)="onUpdateCoreFromFile()"
+                (installFromPackage)="onInstallFromFile()"
                 (enable)="onEnableCore()"
                 (disable)="onDisableCore()"
                 (uninstall)="openCoreUninstall()"
                 (openBackups)="onOpenBackups()"
             ></app-rext-core-panel>
 
+            <!-- State-aware hard gate: plugins only load while RExtCore
+                 is `active`, so every other state locks the panels below
+                 and offers the action that lifts the lock. -->
+            @if (coreGate(); as gate) {
+                <div class="alert-box alert-err items-start" role="alert">
+                    <svg
+                        lucideIcon="lock"
+                        class="mt-0.5 h-4 w-4 shrink-0 text-error"
+                    ></svg>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm text-base-content">
+                            {{ t(gate.messageKey) }}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm shrink-0 whitespace-nowrap"
+                        (click)="onGateAction(gate.action)"
+                        [disabled]="busy()"
+                    >
+                        {{ t(gate.actionKey) }}
+                    </button>
+                </div>
+            }
+
             <app-rext-plugins-panel
                 class="block"
                 [plugins]="plugins()"
                 [enabledCount]="view.enabled.length"
-                [loading]="loading()"
+                [loading]="busy()"
+                [gated]="coreGate() !== null"
                 (move)="onMovePlugin($event.plugin, $event.direction)"
                 (enable)="onEnable($event)"
                 (disable)="onDisable($event)"
@@ -95,27 +143,31 @@
                 [incompatible]="incompatible()"
                 [workshopDirs]="workshopDirs()"
                 [warnings]="warnings()"
-                [loading]="loading()"
+                [loading]="busy()"
                 [hasCore]="view.core !== null"
+                [gated]="coreGate() !== null"
+                [installAllCount]="installAllCount()"
+                [installAllActive]="installAllProgress() !== null"
                 (install)="onInstallPackage($event.pkg, $event.enable)"
+                (installAll)="onInstallAll()"
                 (removeWorkshop)="onRemoveWorkshopItem($event)"
             ></app-rext-available-panel>
         } @else if (loading()) {
-            <div class="card border border-base-300 bg-base-100">
-                <div class="card-body items-center p-8">
+            <section class="panel">
+                <div class="panel-body flex flex-col items-center py-8">
                     <span class="loading loading-spinner loading-lg"></span>
                     <p class="mt-2 text-sm text-base-content/70">
                         {{ t('rext.loading') }}
                     </p>
                 </div>
-            </div>
+            </section>
         }
     }
 
     @if (uninstallTarget(); as target) {
         <app-rext-uninstall-modal
             [target]="target"
-            [loading]="loading()"
+            [loading]="busy()"
             (confirm)="confirmUninstall($event)"
             (close)="closeUninstall()"
         ></app-rext-uninstall-modal>

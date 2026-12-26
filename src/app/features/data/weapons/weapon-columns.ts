@@ -111,15 +111,15 @@ export function getVisibleColumns(
  * Keep header/body column widths consistent when we render two separate tables.
  */
 export const WEAPON_COLUMN_WIDTHS: Record<string, number> = {
-    image: 56,
-    key: 220,
-    name: 240,
-    tag: 160,
-    class: 120,
-    magazineSize: 130,
-    killProbability: 130,
-    retriggerTime: 130,
-    filePath: 360,
+    image: 52,
+    key: 128,
+    name: 200,
+    tag: 124,
+    class: 88,
+    magazineSize: 100,
+    killProbability: 100,
+    retriggerTime: 100,
+    filePath: 274,
 };
 
 export function getColumnWidthPx(columnKey: string): number | null {

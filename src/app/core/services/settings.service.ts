@@ -79,6 +79,9 @@ export class SettingsService {
     /** Cached store instance promise */
     private storePromise: Promise<SettingsStore | null> | null = null;
 
+    /** Serialized persistence queue to prevent store.set/save races */
+    private writeChain: Promise<void> = Promise.resolve();
+
     private async getTauriStore(): Promise<SettingsStore | null> {
         if (this.storePromise) return this.storePromise;
 
@@ -178,8 +181,18 @@ export class SettingsService {
         const newSettings = { ...this.settingsState(), ...updates };
         this.settingsState.set(newSettings);
 
-        const store = await this.getTauriStore();
-        await persistSettings(store, this.LOCAL_STORAGE_KEY, newSettings);
+        const persistTask = this.writeChain
+            .catch(() => undefined)
+            .then(async () => {
+                const store = await this.getTauriStore();
+                await persistSettings(
+                    store,
+                    this.LOCAL_STORAGE_KEY,
+                    newSettings,
+                );
+            });
+        this.writeChain = persistTask;
+        await persistTask;
     }
 
     /**

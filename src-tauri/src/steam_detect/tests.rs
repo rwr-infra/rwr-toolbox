@@ -396,6 +396,26 @@ fn macos_uninstall_app_path_is_normalized_to_base_dir() {
 }
 
 #[test]
+fn macos_lowercase_app_path_with_trailing_slash_is_normalized_to_base_dir() {
+    let tmp = TempDir::new().unwrap();
+    let library = tmp.path().join("SteamLibrary");
+    let base = library.join("steamapps/common/RunningWithRifles");
+    let package = base.join("RunningWithRifles.app/Contents/Resources/media/packages/Base");
+    fs::create_dir_all(&package).unwrap();
+    let app_path = format!("{}/", base.join("runningwithrifles.app").display());
+
+    let mut registry = FakeRegistry::new();
+    registry.set(Hive::Hklm, UNINSTALL_KEY, "InstallLocation", &app_path);
+
+    let installs = detect_with(DetectPlatform::MacOs, &registry, &SteamEnv::empty());
+    assert_eq!(installs.len(), 1);
+    assert_eq!(installs[0].path, norm(&base));
+    assert_eq!(installs[0].source, InstallSource::Uninstall);
+    assert!(installs[0].valid);
+    assert_eq!(installs[0].package_count, Some(1));
+}
+
+#[test]
 fn legacy_flat_vdf_library_is_discovered() {
     let legacy = "\"libraryfolders\"\n{\n\t\"TimeNextStatsReport\"\t\"12345\"\n\t\"ContentStatsID\"\t\"-1\"\n\t\"1\"\t\"E:\\\\Gry\\\\Steam\"\n}\n";
     assert_eq!(

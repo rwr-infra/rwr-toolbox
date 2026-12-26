@@ -1,15 +1,27 @@
-<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6" *transloco="let t">
-    <!-- Language Settings -->
-    <div class="card bg-base-100 border border-base-300">
-        <div class="card-body">
-            <h2
-                class="card-title text-sm uppercase text-base-content/70 mb-2 tracking-wider"
-            >
-                {{ t('settings.language') }}
-            </h2>
+<section class="panel" *transloco="let t">
+    <div class="panel-head">
+        <h2 class="panel-title text-base-content">
+            <svg
+                lucideIcon="settings-2"
+                class="h-3.5 w-3.5 shrink-0 text-base-content/70"
+            ></svg>
+            {{ t('settings.language') }} / {{ t('settings.theme') }}
+        </h2>
+    </div>
+
+    <div class="panel-body">
+        <div class="grid grid-cols-1 gap-3 min-[801px]:grid-cols-2">
+            <!-- Language Settings -->
             <div class="flex flex-col gap-1">
+                <label
+                    for="settings-language-select"
+                    class="text-xs font-medium text-base-content/70"
+                >
+                    {{ t('settings.language') }}
+                </label>
                 <select
-                    class="select select-sm"
+                    id="settings-language-select"
+                    class="select select-sm w-full"
                     [value]="localeValue"
                     (change)="onLocaleChange($event)"
                 >
@@ -23,20 +35,18 @@
                     }
                 </select>
             </div>
-        </div>
-    </div>
 
-    <!-- Theme Settings -->
-    <div class="card bg-base-100 border border-base-300">
-        <div class="card-body">
-            <h2
-                class="card-title text-sm uppercase text-base-content/70 mb-2 tracking-wider"
-            >
-                {{ t('settings.theme') }}
-            </h2>
+            <!-- Theme Settings -->
             <div class="flex flex-col gap-1">
+                <label
+                    for="settings-theme-select"
+                    class="text-xs font-medium text-base-content/70"
+                >
+                    {{ t('settings.theme') }}
+                </label>
                 <select
-                    class="select select-sm"
+                    id="settings-theme-select"
+                    class="select select-sm w-full"
                     (change)="onThemeChange($event)"
                 >
                     <option value="auto" [selected]="currentTheme === 'auto'">
@@ -52,4 +62,4 @@
             </div>
         </div>
     </div>
-</div>
+</section>

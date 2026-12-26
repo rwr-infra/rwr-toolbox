@@ -54,8 +54,15 @@ export class RextAvailablePanelComponent {
     readonly warnings = input.required<RextWarning[]>();
     readonly loading = input.required<boolean>();
     readonly hasCore = input.required<boolean>();
+    /** Whether the hard gate locks sub-plugin installs. */
+    readonly gated = input(false);
+    /** Number of steps in the one-click install-all plan (0 hides the button). */
+    readonly installAllCount = input(0);
+    /** True while the one-click install-all batch is executing. */
+    readonly installAllActive = input(false);
 
     readonly install = output<RextPackageInstall>();
+    readonly installAll = output<void>();
     readonly removeWorkshop = output<RextAvailableView>();
 
     protected errorHeadline(error: RextError): string | null {

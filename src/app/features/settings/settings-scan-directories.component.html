@@ -1,126 +1,79 @@
-<div class="flex flex-col gap-2" *transloco="let t">
-    <div class="flex justify-between items-center mb-4">
-        <h2
-            class="card-title text-sm uppercase text-base-content/70 tracking-wider"
-        >
-            {{ t('settings.directoryList') }}
-        </h2>
+<div class="flex flex-col gap-2.5" *transloco="let t">
+    <app-section-title labelKey="settings.directoryList">
         <button
-            class="btn btn-primary btn-sm"
+            trailing
+            type="button"
+            class="btn btn-primary btn-sm shrink-0"
             (click)="onAddDirectory()"
             [disabled]="loadingSig()"
         >
             @if (loadingSig()) {
                 <span class="loading loading-spinner loading-xs"></span>
+            } @else {
+                <svg lucideIcon="plus" class="h-3.5 w-3.5"></svg>
             }
-            <svg lucideIcon="plus" class="h-4 w-4"></svg>
             {{ t('settings.addDirectory') }}
         </button>
-    </div>
+    </app-section-title>
 
     @if (isAnyValidatingSig()) {
-        <div class="mb-4">
-            <div class="flex justify-between text-xs mb-1 text-base-content/70">
+        <div>
+            <div class="mb-1 flex justify-between text-xs text-base-content/70">
                 <span>{{ t('settings.validatingDirectories') }}</span>
             </div>
             <progress
-                class="progress progress-primary w-full h-1"
+                class="progress progress-primary h-1 w-full"
                 [value]="validationProgressSig()"
                 max="100"
             ></progress>
         </div>
     }
     @if (directoriesSig().length === 0) {
-        <div
-            class="text-center py-8 bg-base-200/50 rounded-box border-2 border-dashed border-base-300"
-        >
-            <svg
-                lucideIcon="folder-open"
-                class="h-10 w-10 mx-auto text-base-content/30 mb-2"
-            ></svg>
-            <p class="text-sm text-base-content/50">
-                {{ t('settings.noDirectories') }}
-            </p>
+        <div class="rounded-field border border-subtle bg-elevated">
+            <app-empty-state
+                icon="folder-open"
+                size="sm"
+                messageKey="settings.noDirectories"
+            />
         </div>
     } @else {
         <div
-            class="space-y-2 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar"
+            class="custom-scrollbar max-h-[400px] space-y-2 overflow-y-auto pr-1"
         >
             @for (dir of directoriesSig(); track dir.id) {
                 <div
-                    class="directory-item flex items-center justify-between p-3 bg-base-200/50 rounded-box border border-transparent hover:border-base-300 hover:bg-base-200 transition-all duration-150 ease-in-out hover:-translate-y-[-1px] hover:shadow-lg"
+                    class="directory-item flex items-start justify-between gap-3 rounded-field border border-subtle bg-elevated p-2.5 transition-colors hover-surface"
                 >
-                    <div class="flex-1 min-w-0">
-                        <div class="flex items-center gap-3">
-                            <div class="flex-1 min-w-0">
-                                <div class="flex items-center gap-2">
-                                    <p
-                                        class="font-medium text-sm truncate"
-                                        [title]="dir.path"
-                                    >
-                                        {{ dir.displayName }}
-                                    </p>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-2">
+                            <p
+                                class="truncate text-sm font-medium"
+                                [title]="dir.path"
+                            >
+                                {{ dir.displayName }}
+                            </p>
 
-                                    <div
-                                        class="badge badge-xs gap-1 border-none px-1.5"
-                                        [class.bg-success]="
-                                            dir.status === 'valid'
-                                        "
-                                        [class.text-success-content]="
-                                            dir.status === 'valid'
-                                        "
-                                        [class.bg-error]="
-                                            dir.status === 'invalid'
-                                        "
-                                        [class.text-error-content]="
-                                            dir.status === 'invalid'
-                                        "
-                                        [class.bg-base-300]="
-                                            dir.status === 'pending'
-                                        "
-                                    >
-                                        @if (dir.status === 'valid') {
-                                            <svg
-                                                lucideIcon="check"
-                                                class="h-2.5 w-2.5"
-                                            ></svg>
-                                            <span class="text-xs">{{
-                                                t('settings.validDirectory')
-                                            }}</span>
-                                        } @else if (dir.status === 'invalid') {
-                                            <svg
-                                                lucideIcon="x"
-                                                class="h-2.5 w-2.5"
-                                            ></svg>
-                                            <span class="text-xs">{{
-                                                t('settings.invalidDirectory')
-                                            }}</span>
-                                        } @else {
-                                            <span
-                                                class="loading loading-spinner h-2.5 w-2.5"
-                                            ></span>
-                                        }
-                                    </div>
-                                </div>
-                                <p
-                                    class="text-xs text-base-content/50 truncate font-mono"
-                                    [title]="dir.path"
-                                >
-                                    {{ dir.path }}
-                                </p>
-                            </div>
-
-                            @if (dir.status === 'invalid' && dir.lastError) {
-                                <div
-                                    class="tooltip tooltip-error"
-                                    [attr.data-tip]="dir.lastError.message"
-                                >
+                            <span
+                                class="tag-mono shrink-0"
+                                [class.tag-ok]="dir.status === 'valid'"
+                                [class.tag-err]="dir.status === 'invalid'"
+                            >
+                                @if (dir.status === 'valid') {
                                     <svg
-                                        lucideIcon="alert-circle"
-                                        class="h-4 w-4 text-error"
+                                        lucideIcon="check"
+                                        class="h-3 w-3"
                                     ></svg>
-                                </div>
-                            }
+                                    {{ t('settings.validDirectory') }}
+                                } @else if (dir.status === 'invalid') {
+                                    <svg lucideIcon="x" class="h-3 w-3"></svg>
+                                    {{ t('settings.invalidDirectory') }}
+                                } @else {
+                                    <span
+                                        class="loading loading-spinner h-3 w-3"
+                                    ></span>
+                                }
+                            </span>
+
                             @if (validatingSig()[dir.id]) {
                                 <span
                                     class="loading loading-spinner loading-xs text-primary"
@@ -128,76 +81,107 @@
                             }
                         </div>
 
-                        <div
-                            class="flex gap-4 mt-2 text-xs text-base-content/70"
+                        <p
+                            class="mt-0.5 truncate font-mono text-xs text-base-content/50"
+                            [title]="dir.path"
                         >
-                            @if (dir.lastScannedAt > 0) {
-                                <span class="flex items-center gap-1">
-                                    <svg
-                                        lucideIcon="refresh-cw"
-                                        class="h-2.5 w-2.5"
-                                    ></svg>
-                                    {{
-                                        'settings.lastScanned'
-                                            | transloco
-                                                : {
-                                                      date: formatTimestamp(
-                                                          dir.lastScannedAt
-                                                      ),
-                                                  }
-                                    }}
-                                </span>
-                            }
-                            @if (
-                                dir.packageCount !== undefined &&
-                                dir.packageCount !== null
-                            ) {
-                                <span class="flex items-center gap-1">
-                                    <svg
-                                        lucideIcon="package"
-                                        class="h-2.5 w-2.5"
-                                    ></svg>
-                                    {{
-                                        'settings.packageCount'
-                                            | transloco
-                                                : {
-                                                      count: dir.packageCount,
-                                                  }
-                                    }}
-                                </span>
-                            }
-                        </div>
+                            {{ dir.path }}
+                        </p>
+
+                        @if (
+                            dir.lastScannedAt > 0 ||
+                            (dir.packageCount !== undefined &&
+                                dir.packageCount !== null)
+                        ) {
+                            <div
+                                class="mt-1.5 flex flex-wrap gap-3 text-xs text-base-content/70 tabular-nums"
+                            >
+                                @if (dir.lastScannedAt > 0) {
+                                    <span class="flex items-center gap-1">
+                                        <svg
+                                            lucideIcon="refresh-cw"
+                                            class="h-3 w-3 shrink-0"
+                                        ></svg>
+                                        {{
+                                            'settings.lastScanned'
+                                                | transloco
+                                                    : {
+                                                          date: formatTimestamp(
+                                                              dir.lastScannedAt
+                                                          ),
+                                                      }
+                                        }}
+                                    </span>
+                                }
+                                @if (
+                                    dir.packageCount !== undefined &&
+                                    dir.packageCount !== null
+                                ) {
+                                    <span class="flex items-center gap-1">
+                                        <svg
+                                            lucideIcon="package"
+                                            class="h-3 w-3 shrink-0"
+                                        ></svg>
+                                        {{
+                                            'settings.packageCount'
+                                                | transloco
+                                                    : {
+                                                          count: dir.packageCount,
+                                                      }
+                                        }}
+                                    </span>
+                                }
+                            </div>
+                        }
 
                         @if (dir.status === 'invalid' && dir.lastError) {
-                            <div
-                                class="mt-2 text-xs text-error bg-error/5 p-2 rounded border border-error/10"
-                            >
-                                <p class="font-bold">
-                                    {{ dir.lastError.message }}
-                                </p>
-                                <p class="mt-1 text-base-content/70">
-                                    {{
-                                        t(
-                                            'settings.errorResolution.' +
-                                                dir.lastError.errorCode
-                                        )
-                                    }}
-                                </p>
+                            <div class="alert-box alert-err mt-2">
+                                <div class="flex min-w-0 items-start gap-2">
+                                    <svg
+                                        lucideIcon="alert-circle"
+                                        class="mt-0.5 h-3.5 w-3.5 shrink-0 text-error"
+                                    ></svg>
+                                    <div class="min-w-0 flex-1 text-xs">
+                                        <p class="font-semibold text-error">
+                                            {{
+                                                dir.lastError.message.startsWith(
+                                                    'settings.'
+                                                )
+                                                    ? t(dir.lastError.message)
+                                                    : dir.lastError.message
+                                            }}
+                                        </p>
+                                        <p
+                                            class="mt-0.5 text-base-content/70 break-all"
+                                        >
+                                            {{
+                                                t(
+                                                    'settings.errorResolution.' +
+                                                        dir.lastError.errorCode
+                                                )
+                                            }}
+                                        </p>
+                                    </div>
+                                </div>
                             </div>
                         }
                     </div>
 
-                    <div class="flex gap-1 ml-4 items-center">
+                    <div class="flex shrink-0 items-center gap-1">
                         <button
-                            class="btn btn-ghost btn-xs btn-square transition-all duration-150 ease"
+                            type="button"
+                            [class]="
+                                'btn btn-ghost btn-sm btn-square ' +
+                                ((dir.active ?? true)
+                                    ? 'text-primary'
+                                    : 'text-base-content/50')
+                            "
                             (click)="onToggleActive(dir.id)"
-                            [class.text-primary]="dir.active ?? true"
-                            [class.text-base-content/50]="!(dir.active ?? true)"
-                            title="{{
+                            [title]="
                                 (dir.active ?? true)
                                     ? t('settings.activeDirectory')
                                     : t('settings.inactiveDirectory')
-                            }}"
+                            "
                         >
                             <svg
                                 class="h-4 w-4"
@@ -210,10 +194,11 @@
                         </button>
 
                         <button
-                            class="btn btn-ghost btn-xs btn-square"
+                            type="button"
+                            class="btn btn-ghost btn-sm btn-square"
                             (click)="onRevalidateDirectory(dir.id)"
                             [disabled]="validatingSig()[dir.id]"
-                            title="{{ t('settings.revalidate') }}"
+                            [title]="t('settings.revalidate')"
                         >
                             @if (validatingSig()[dir.id]) {
                                 <span
@@ -228,9 +213,10 @@
                         </button>
 
                         <button
-                            class="btn btn-ghost btn-xs btn-square text-error/60 hover:text-error hover:bg-error/10 transition-all duration-150 ease"
+                            type="button"
+                            class="btn btn-danger btn-sm btn-square"
                             (click)="onRemoveDirectory(dir.id)"
-                            title="{{ t('settings.removeDirectory') }}"
+                            [title]="t('settings.removeDirectory')"
                         >
                             <svg lucideIcon="trash-2" class="h-3.5 w-3.5"></svg>
                         </button>
@@ -239,10 +225,17 @@
             }
         </div>
     }
-    @if (errorSig()) {
-        <div class="alert alert-error mt-4 py-2 px-3 text-sm">
-            <svg lucideIcon="alert-circle" class="h-4 w-4 shrink-0"></svg>
-            <span>{{ errorSig() }}</span>
+    @if (errorSig(); as err) {
+        <div class="alert-box alert-err items-center">
+            <div class="flex items-center gap-2">
+                <svg
+                    lucideIcon="alert-circle"
+                    class="h-4 w-4 shrink-0 text-error"
+                ></svg>
+                <span class="text-xs font-medium text-error">
+                    {{ err.startsWith('settings.') ? t(err) : err }}
+                </span>
+            </div>
         </div>
     }
 </div>

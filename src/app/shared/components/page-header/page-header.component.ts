@@ -20,26 +20,26 @@ import { LucideDynamicIcon } from '@lucide/angular';
              first card's own border a few pixels below it. pb-4 plus the
              page's space-y-4 puts 32px under the header against 16px between
              content blocks, so the header reads as its own group. -->
-        <header class="flex flex-wrap items-start justify-between gap-3 pb-4">
+        <header class="flex flex-wrap items-start justify-between gap-3 pb-1">
             <div class="min-w-0">
                 <h1
-                    class="flex items-center gap-2 text-xl font-bold sm:text-2xl"
+                    class="flex items-center gap-2 text-lg font-bold tracking-tight"
                 >
                     @if (icon()) {
                         <svg
                             [lucideIcon]="icon()"
-                            class="h-5 w-5 shrink-0 text-primary"
+                            class="h-4 w-4 shrink-0 text-primary"
                         ></svg>
                     }
                     <span class="truncate">{{ titleKey() | transloco }}</span>
                 </h1>
                 @if (descriptionKey()) {
-                    <p class="mt-1 max-w-[65ch] text-sm text-base-content/70">
+                    <p class="mt-0.5 text-xs text-base-content/70">
                         {{ descriptionKey() | transloco }}
                     </p>
                 }
             </div>
-            <div class="flex shrink-0 items-center gap-2">
+            <div class="flex shrink-0 flex-wrap items-center gap-2">
                 <ng-content select="[actions]" />
             </div>
         </header>

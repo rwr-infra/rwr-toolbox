@@ -5,8 +5,8 @@
 }
 
 /* ==========================================================================
-   Design system — military toolbox theme
-   Warm olive-tinted neutrals, olive-drab primary, amber secondary.
+   Design system — Precision IDE theme (aligned with Scheme E)
+   Matte cool-slate neutrals, tactical green primary, amber secondary.
    These two blocks are the single source of truth for colour in the app.
    Never hardcode colour values elsewhere; never reintroduce daisyUI v4
    variable names (--b1/--bc/--p) — v5 uses --color-*.
@@ -18,28 +18,62 @@
     prefersdark: false;
     color-scheme: light;
 
-    --color-base-100: oklch(97.8% 0.005 95);
-    --color-base-200: oklch(94.8% 0.008 92);
-    --color-base-300: oklch(91% 0.011 90);
-    --color-base-content: oklch(27% 0.014 88);
+    --color-base-100: oklch(100% 0 0);
+    --color-base-200: oklch(96.7% 0.003 264.5);
+    --color-base-300: oklch(94.2% 0.006 260);
+    --color-base-content: oklch(21.8% 0.01 268);
 
-    --color-primary: oklch(48% 0.105 131);
-    --color-primary-content: oklch(97% 0.021 120);
-    --color-secondary: oklch(70% 0.14 72);
-    --color-secondary-content: oklch(28% 0.07 55);
-    --color-accent: oklch(72% 0.045 85);
-    --color-accent-content: oklch(28% 0.02 85);
-    --color-neutral: oklch(37% 0.02 90);
-    --color-neutral-content: oklch(94% 0.007 92);
+    --color-primary: oklch(54.5% 0.12 148);
+    --color-primary-content: oklch(98.5% 0.004 148);
+    --color-secondary: oklch(55.5% 0.118 72);
+    --color-secondary-content: oklch(98.5% 0.004 72);
+    --color-accent: oklch(68% 0.032 262);
+    --color-accent-content: oklch(21.8% 0.01 268);
+    --color-neutral: oklch(34% 0.018 265);
+    --color-neutral-content: oklch(94.5% 0.005 260);
 
-    --color-info: oklch(53% 0.1 240);
-    --color-info-content: oklch(97% 0.015 240);
-    --color-success: oklch(53% 0.12 150);
-    --color-success-content: oklch(97% 0.02 148);
-    --color-warning: oklch(75% 0.15 80);
-    --color-warning-content: oklch(29% 0.08 55);
-    --color-error: oklch(55% 0.19 26);
-    --color-error-content: oklch(97% 0.015 20);
+    --color-info: oklch(52% 0.137 253);
+    --color-info-content: oklch(98.5% 0.004 253);
+    --color-success: oklch(54.5% 0.12 148);
+    --color-success-content: oklch(98.5% 0.004 148);
+    --color-warning: oklch(55.5% 0.118 72);
+    --color-warning-content: oklch(98.5% 0.004 72);
+    --color-error: oklch(54.9% 0.179 25.3);
+    --color-error-content: oklch(98.5% 0.004 25.3);
+
+    /* Scheme E semantic surfaces, hairline borders, scrims and tints */
+    --bg-elevated: oklch(98.2% 0.003 264.5);
+    --bg-hover: oklch(94.6% 0.007 262);
+    --bg-active: oklch(91.7% 0.011 262);
+    --bg-input: oklch(100% 0 0);
+    --border-subtle: oklch(88.2% 0.009 262);
+    --border-strong: oklch(80.2% 0.015 262);
+    --scrim: oklch(15% 0.012 264 / 0.68);
+    --scrim-drawer: oklch(15% 0.012 264 / 0.5);
+    --primary-hover: color-mix(
+        in oklab,
+        var(--color-primary),
+        oklch(0% 0 0) 12%
+    );
+    --primary-tint: color-mix(in oklab, var(--color-primary) 12%, transparent);
+    --primary-border: color-mix(
+        in oklab,
+        var(--color-primary) 38%,
+        transparent
+    );
+    --amber-tint: color-mix(in oklab, var(--color-warning) 12%, transparent);
+    --amber-border: color-mix(in oklab, var(--color-warning) 48%, transparent);
+    --danger-tint: color-mix(in oklab, var(--color-error) 12%, transparent);
+    --danger-border: color-mix(in oklab, var(--color-error) 48%, transparent);
+    --info-tint: color-mix(in oklab, var(--color-info) 12%, transparent);
+    --info-border: color-mix(in oklab, var(--color-info) 45%, transparent);
+    --success-tint: color-mix(in oklab, var(--color-success) 12%, transparent);
+    --success-border: color-mix(
+        in oklab,
+        var(--color-success) 42%,
+        transparent
+    );
+    --shadow-popover: 0 12px 32px oklch(22% 0.03 260 / 0.16);
 
     --radius-selector: 0.25rem;
     --radius-field: 0.25rem;
@@ -49,7 +83,7 @@
     --size-field: 0.25rem;
 
     --border: 1px;
-    --depth: 1;
+    --depth: 0;
     --noise: 0;
 }
 
@@ -59,28 +93,62 @@
     prefersdark: true;
     color-scheme: dark;
 
-    --color-base-100: oklch(24% 0.012 90);
-    --color-base-200: oklch(21.5% 0.011 90);
-    --color-base-300: oklch(19% 0.01 90);
-    --color-base-content: oklch(91% 0.009 92);
+    --color-base-100: oklch(27.6% 0.012 264.4);
+    --color-base-200: oklch(24.3% 0.008 264.4);
+    --color-base-300: oklch(22.2% 0.008 264.4);
+    --color-base-content: oklch(92.7% 0.008 260.7);
 
-    --color-primary: oklch(68% 0.125 130);
-    --color-primary-content: oklch(22% 0.06 132);
-    --color-secondary: oklch(78% 0.14 82);
-    --color-secondary-content: oklch(28% 0.08 60);
-    --color-accent: oklch(75% 0.05 85);
-    --color-accent-content: oklch(25% 0.02 85);
-    --color-neutral: oklch(30% 0.014 90);
-    --color-neutral-content: oklch(90% 0.009 92);
+    --color-primary: oklch(66.7% 0.117 148.3);
+    --color-primary-content: oklch(19.3% 0.019 151.1);
+    --color-secondary: oklch(73.1% 0.142 77.6);
+    --color-secondary-content: oklch(20% 0.035 75);
+    --color-accent: oklch(72% 0.025 263);
+    --color-accent-content: oklch(22% 0.01 265);
+    --color-neutral: oklch(34.4% 0.021 266);
+    --color-neutral-content: oklch(92.7% 0.008 260.7);
 
-    --color-info: oklch(70% 0.11 235);
-    --color-info-content: oklch(22% 0.06 240);
-    --color-success: oklch(70% 0.135 152);
-    --color-success-content: oklch(22% 0.06 150);
-    --color-warning: oklch(80% 0.15 85);
-    --color-warning-content: oklch(28% 0.08 60);
-    --color-error: oklch(68% 0.16 22);
-    --color-error-content: oklch(22% 0.08 18);
+    --color-info: oklch(67.4% 0.139 250.1);
+    --color-info-content: oklch(19% 0.04 255);
+    --color-success: oklch(66.7% 0.117 148.3);
+    --color-success-content: oklch(19.3% 0.019 151.1);
+    --color-warning: oklch(73.1% 0.142 77.6);
+    --color-warning-content: oklch(20% 0.035 75);
+    --color-error: oklch(66% 0.162 22.8);
+    --color-error-content: oklch(19% 0.04 22);
+
+    /* Scheme E semantic surfaces, hairline borders, scrims and tints */
+    --bg-elevated: oklch(29.8% 0.014 265);
+    --bg-hover: oklch(31.2% 0.016 265);
+    --bg-active: oklch(34.4% 0.021 266);
+    --bg-input: oklch(23.1% 0.008 264.4);
+    --border-subtle: oklch(33.2% 0.018 265);
+    --border-strong: oklch(40.5% 0.022 265);
+    --scrim: oklch(15% 0.012 264 / 0.68);
+    --scrim-drawer: oklch(15% 0.012 264 / 0.5);
+    --primary-hover: color-mix(
+        in oklab,
+        var(--color-primary),
+        oklch(0% 0 0) 12%
+    );
+    --primary-tint: color-mix(in oklab, var(--color-primary) 14%, transparent);
+    --primary-border: color-mix(
+        in oklab,
+        var(--color-primary) 38%,
+        transparent
+    );
+    --amber-tint: color-mix(in oklab, var(--color-warning) 15%, transparent);
+    --amber-border: color-mix(in oklab, var(--color-warning) 48%, transparent);
+    --danger-tint: color-mix(in oklab, var(--color-error) 15%, transparent);
+    --danger-border: color-mix(in oklab, var(--color-error) 48%, transparent);
+    --info-tint: color-mix(in oklab, var(--color-info) 15%, transparent);
+    --info-border: color-mix(in oklab, var(--color-info) 45%, transparent);
+    --success-tint: color-mix(in oklab, var(--color-success) 14%, transparent);
+    --success-border: color-mix(
+        in oklab,
+        var(--color-success) 42%,
+        transparent
+    );
+    --shadow-popover: 0 12px 32px oklch(0% 0 0 / 0.48);
 
     --radius-selector: 0.25rem;
     --radius-field: 0.25rem;
@@ -90,7 +158,7 @@
     --size-field: 0.25rem;
 
     --border: 1px;
-    --depth: 1;
+    --depth: 0;
     --noise: 0;
 }
 
@@ -101,13 +169,11 @@
         'Microsoft YaHei', 'Noto Sans CJK SC', 'WenQuanYi Micro Hei',
         sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
     --font-mono:
-        ui-monospace, SFMono-Regular, Menlo, Consolas, 'Cascadia Mono',
-        'Noto Sans Mono CJK SC', monospace;
+        ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas,
+        'Noto Sans Mono CJK SC', 'Courier New', monospace;
 
-    /* Five elevation steps. Each is a wide soft shadow (direct light) plus a
-       tight dark one (ambient occlusion); the higher the element sits, the
-       larger and fainter the spread. Pick by z-position, not by taste:
-       sm=resting card · md=hover/sticky header · lg=dropdown · xl=dragging · 2xl=modal */
+    /* Five elevation steps. Reserve shadows for floating overlays, modals,
+       drawers and popovers; resting cards stay flat with hairline borders. */
     --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.1), 0 1px 2px rgb(0 0 0 / 0.14);
     --shadow-md: 0 3px 6px rgb(0 0 0 / 0.12), 0 2px 4px rgb(0 0 0 / 0.1);
     --shadow-lg: 0 10px 20px rgb(0 0 0 / 0.12), 0 3px 6px rgb(0 0 0 / 0.08);
@@ -115,25 +181,514 @@
     --shadow-2xl: 0 20px 40px rgb(0 0 0 / 0.18);
 }
 
-/* Sidebar active item uses the primary colour instead of daisyUI's neutral. */
+/* Body sits at 13px / 1.45 while html remains 16px so Tailwind text-xs stays 12px. */
+@layer base {
+    body {
+        font-family: var(--font-sans);
+        font-size: 13px;
+        line-height: 1.45;
+        background-color: var(--color-base-200);
+        color: var(--color-base-content);
+        -webkit-font-smoothing: antialiased;
+    }
+}
+
+/* Neutral sidebar active styling: --bg-active + left primary bar (not solid green). */
 .menu {
-    --menu-active-bg: var(--color-primary);
-    --menu-active-fg: var(--color-primary-content);
+    --menu-active-bg: var(--bg-active);
+    --menu-active-fg: var(--color-base-content);
+}
+
+/* Compact precision control density & 12px font-size floor via daisyUI CSS vars. */
+.btn {
+    --size: 2.25rem;
+    --btn-p: 0.75rem;
+}
+
+.btn-sm {
+    --size: 1.875rem;
+    --btn-p: 0.5625rem;
+    --fontsize: 0.75rem;
+}
+
+.btn-xs {
+    --fontsize: 0.75rem;
+    --size: 1.625rem;
+}
+
+.input,
+.select {
+    --size: 2.25rem;
+}
+
+.input-sm,
+.select-sm {
+    --size: 1.875rem;
+}
+
+.input-xs,
+.select-xs {
+    --size: 1.625rem;
+    --font-size: 0.75rem;
+}
+
+.select-xs {
+    font-size: 0.75rem;
+}
+
+/* Soft bordered action buttons matching Scheme E (unlayered so they beat
+   daisyUI .btn in @layer utilities while leaving :disabled intact). */
+.btn-amber:not(:disabled, [disabled], .btn-disabled) {
+    --btn-color: var(--color-warning);
+    --btn-bg: var(--amber-tint);
+    --btn-border: var(--amber-border);
+    --btn-fg: var(--color-warning);
+}
+
+.btn-amber:hover:not(:disabled, [disabled], .btn-disabled) {
+    --btn-bg: color-mix(in oklab, var(--color-warning) 24%, transparent);
+}
+
+.btn-danger:not(:disabled, [disabled], .btn-disabled) {
+    --btn-color: var(--color-error);
+    --btn-bg: var(--danger-tint);
+    --btn-border: var(--danger-border);
+    --btn-fg: var(--color-error);
+}
+
+.btn-danger:hover:not(:disabled, [disabled], .btn-disabled) {
+    --btn-bg: color-mix(in oklab, var(--color-error) 24%, transparent);
+}
+
+/* Enforce 12px minimum on tiny daisyUI modifiers when legacy templates use them. */
+.badge-xs {
+    --size: 1.25rem;
+    font-size: 0.75rem;
+}
+
+.kbd-xs {
+    --size: 1.25rem;
+    font-size: 0.75rem;
+}
+
+.table-xs :not(thead, tfoot) tr {
+    font-size: 0.75rem;
+}
+
+/* Sidebar navigation overrides (neutral active bar + clean rail mode). */
+.menu li > a.menu-active {
+    border: var(--border) solid var(--border-strong);
+    position: relative;
+    font-weight: 500;
+}
+
+.menu li > a.menu-active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background-color: var(--color-primary);
+}
+
+.menu li > a.nav-subitem.menu-active {
+    background-color: var(--primary-tint);
+    color: var(--color-primary);
+    border-color: var(--primary-border);
+    font-weight: 600;
+}
+
+.menu li > a.nav-subitem.menu-active::before {
+    content: none;
+}
+
+.menu .nav-sublist {
+    margin-inline-start: 1.0625rem;
+    padding-inline-start: 0.75rem;
+    border-inline-start: var(--border) solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 2px;
+}
+
+.menu .nav-sublist::before {
+    content: none;
+}
+
+.sidebar-rail .menu .nav-sublist {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+    border-inline-start: none;
+}
+
+.sidebar-rail .menu li > details > summary::after {
+    display: none;
+}
+
+@layer utilities {
+    /* Semantic surface, border and backdrop helpers */
+    .bg-elevated {
+        background-color: var(--bg-elevated);
+    }
+
+    .bg-input-surface {
+        background-color: var(--bg-input);
+    }
+
+    .hover-surface:hover {
+        background-color: var(--bg-hover);
+    }
+
+    .active-surface {
+        background-color: var(--bg-active);
+    }
+
+    .border-subtle {
+        border-color: var(--border-subtle);
+    }
+
+    .border-strong {
+        border-color: var(--border-strong);
+    }
+
+    .scrim-backdrop {
+        background-color: var(--scrim);
+    }
+
+    .scrim-backdrop-drawer {
+        background-color: var(--scrim-drawer);
+    }
+
+    .tabular-nums {
+        font-variant-numeric: tabular-nums;
+    }
+
+    .icon-lg {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+    }
+
+    /* Override daisyUI v5 @layer utilities .alert-info text color (--color-info-content). */
+    .alert-box.alert-info {
+        color: var(--color-base-content);
+    }
 }
 
 @layer components {
+    /* Flat matte panels */
+    .panel {
+        background-color: var(--color-base-100);
+        border: var(--border) solid var(--border-subtle);
+        border-radius: var(--radius-box);
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    .panel-head {
+        padding: 0.625rem 0.875rem;
+        border-bottom: var(--border) solid var(--border-subtle);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.625rem;
+        flex-wrap: wrap;
+    }
+
+    .panel-title {
+        font-size: 13px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-width: 0;
+    }
+
+    .panel-body {
+        padding: 0.875rem;
+        min-width: 0;
+    }
+
+    /* Alert banners */
+    .alert-box {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        padding: 0.625rem 0.875rem;
+        border-radius: var(--radius-box);
+        border: var(--border) solid var(--border-subtle);
+        background-color: var(--bg-elevated);
+        color: var(--color-base-content);
+        font-size: 13px;
+    }
+
+    .alert-box.alert-warn {
+        background-color: var(--amber-tint);
+        border-color: var(--amber-border);
+    }
+
+    .alert-box.alert-err {
+        background-color: var(--danger-tint);
+        border-color: var(--danger-border);
+    }
+
+    .alert-box.alert-ok {
+        background-color: var(--success-tint);
+        border-color: var(--success-border);
+    }
+
+    .alert-box.alert-info {
+        background-color: var(--info-tint);
+        border-color: var(--info-border);
+    }
+
+    /* Key-value rows & mono tags */
+    .kv-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        padding: 0.375rem 0.5rem;
+        border: var(--border) solid var(--border-subtle);
+        border-radius: var(--radius-field);
+        background-color: var(--bg-elevated);
+        font-size: 12px;
+    }
+
+    .tag-mono {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.125rem 0.4375rem;
+        border-radius: var(--radius-field);
+        border: var(--border) solid var(--border-subtle);
+        background-color: var(--bg-elevated);
+        color: var(--color-base-content);
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.25;
+        white-space: nowrap;
+    }
+
+    .tag-mono.tag-ok {
+        background-color: var(--success-tint);
+        border-color: var(--success-border);
+        color: var(--color-success);
+    }
+
+    .tag-mono.tag-warn {
+        background-color: var(--amber-tint);
+        border-color: var(--amber-border);
+        color: var(--color-warning);
+    }
+
+    .tag-mono.tag-err {
+        background-color: var(--danger-tint);
+        border-color: var(--danger-border);
+        color: var(--color-error);
+    }
+
+    .tag-mono.tag-info {
+        background-color: var(--info-tint);
+        border-color: var(--info-border);
+        color: var(--color-info);
+    }
+
+    /* Signal / ping strength bars */
+    .ping-wrap,
+    .ping-bars {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 14px;
+        margin-right: 6px;
+    }
+
+    .ping-bar {
+        width: 3px;
+        background-color: var(--border-strong);
+        border-radius: 1px;
+    }
+
+    .ping-bar.on-ok {
+        background-color: var(--color-success);
+    }
+
+    .ping-bar.on-warn {
+        background-color: var(--color-warning);
+    }
+
+    .ping-bar.on-err {
+        background-color: var(--color-error);
+    }
+
+    /* Precision IDE table */
+    table.ide-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+    }
+
+    table.ide-table th {
+        padding: 0.5rem 0.625rem;
+        font-size: 12px;
+        font-weight: 600;
+        color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+        border-bottom: var(--border) solid var(--border-subtle);
+        background-color: var(--bg-elevated);
+        white-space: nowrap;
+    }
+
+    table.ide-table td {
+        padding: 0.5rem 0.625rem;
+        border-bottom: var(--border) solid var(--border-subtle);
+        vertical-align: middle;
+        font-size: 13px;
+    }
+
+    table.ide-table tbody tr {
+        transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    table.ide-table tbody tr:hover {
+        background-color: var(--bg-hover);
+    }
+
+    table.ide-table tbody tr.is-selected {
+        background-color: var(--primary-tint);
+    }
+
+    table.ide-table .sticky-l,
+    table.ide-table .sticky-l2,
+    table.ide-table .sticky-r {
+        position: sticky;
+        background-color: var(--color-base-100);
+        z-index: 1;
+    }
+
+    table.ide-table .sticky-l {
+        left: 0;
+    }
+
+    table.ide-table .sticky-l2 {
+        left: 44px;
+    }
+
+    table.ide-table .sticky-r {
+        right: 0;
+    }
+
+    table.ide-table th.sticky-l,
+    table.ide-table th.sticky-l2,
+    table.ide-table th.sticky-r {
+        background-color: var(--bg-elevated);
+        z-index: 3;
+    }
+
+    table.ide-table tbody tr:hover td.sticky-l,
+    table.ide-table tbody tr:hover td.sticky-l2,
+    table.ide-table tbody tr:hover td.sticky-r {
+        background-color: var(--bg-hover);
+    }
+
+    table.ide-table tbody tr.is-selected td.sticky-l,
+    table.ide-table tbody tr.is-selected td.sticky-l2,
+    table.ide-table tbody tr.is-selected td.sticky-r {
+        background-color: var(--color-base-100);
+        background-image: linear-gradient(
+            var(--primary-tint),
+            var(--primary-tint)
+        );
+    }
+
+    /* Update status chip in the bottom status bar */
+    .update-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        padding: 1px 8px;
+        border-radius: var(--radius-field);
+        border: var(--border) solid var(--border-subtle);
+        background-color: var(--color-base-100);
+        font-size: 12px;
+        line-height: 1.25;
+        color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+    }
+
+    .update-chip.is-available {
+        border-color: var(--amber-border);
+        background-color: var(--amber-tint);
+        color: var(--color-warning);
+    }
+
+    .update-chip.is-err {
+        border-color: var(--danger-border);
+        background-color: var(--danger-tint);
+        color: var(--color-error);
+    }
+
+    /* Elevated modal chrome bars */
+    .modal-head {
+        padding: 0.75rem 1rem;
+        border-bottom: var(--border) solid var(--border-subtle);
+        background-color: var(--bg-elevated);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.625rem;
+    }
+
+    .modal-body {
+        padding: 0.875rem 1rem;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    .modal-foot {
+        padding: 0.625rem 1rem;
+        border-top: var(--border) solid var(--border-subtle);
+        background-color: var(--bg-elevated);
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.5rem;
+    }
+
+    /* Command palette active row */
+    .palette-item-active {
+        background-color: var(--bg-active);
+        border-color: var(--border-strong);
+        position: relative;
+    }
+
+    .palette-item-active::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 6px;
+        bottom: 6px;
+        width: 3px;
+        border-radius: 0 2px 2px 0;
+        background-color: var(--color-primary);
+    }
+
     /* Rendered markdown (changelog, mod readme). Utility classes can't reach
        into HTML produced at runtime, so this stays a component class. */
     .markdown-body {
-        --md-bg-color: var(--color-base-200);
+        --md-bg-color: transparent;
         --md-text-color: var(--color-base-content);
         --md-link-color: var(--color-primary);
-        --md-code-bg: var(--color-base-300);
-        --md-border-color: color-mix(
-            in oklab,
-            var(--color-base-content) 20%,
-            transparent
-        );
+        --md-code-bg: var(--bg-input);
+        --md-border-color: var(--border-subtle);
 
         background-color: var(--md-bg-color);
         color: var(--md-text-color);
@@ -300,16 +855,17 @@
         background-color: var(--color-base-200);
     }
 
-    /* Query/filter toolbar. Temporary — replaced by <app-filter-toolbar>. */
+    /* Query/filter toolbar. Temporary — styled as a flat panel until
+       weapons/items migrate to <app-filter-toolbar>. */
     .control-area {
         display: flex;
         flex-wrap: wrap;
         align-items: flex-end;
-        gap: 1rem;
-        padding: 1rem;
-        margin-bottom: 1rem;
-        background-color: var(--color-base-200);
+        gap: 0.625rem;
+        padding: 0.625rem 0.875rem;
+        margin-bottom: 0.75rem;
+        background-color: var(--color-base-100);
         border-radius: var(--radius-box);
-        border: var(--border) solid var(--color-base-300);
+        border: var(--border) solid var(--border-subtle);
     }
 }

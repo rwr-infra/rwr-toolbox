@@ -1,28 +1,57 @@
-<div class="space-y-4 p-4" *transloco="let t">
-    <app-page-header titleKey="players.title" icon="users">
-        <div actions class="join">
-            <!-- Column Toggle Button -->
+<div class="space-y-3.5" *transloco="let t">
+    <app-page-header
+        titleKey="players.title"
+        icon="users"
+        descriptionKey="players.subtitle"
+    >
+        <div actions class="flex flex-wrap items-center gap-2">
+            <!-- Scrolling Mode Toggle Button -->
+            <button
+                type="button"
+                class="btn btn-sm gap-1.5"
+                (click)="toggleScrollingMode()"
+                [title]="'scrolling.toggleTooltip' | transloco"
+            >
+                <svg
+                    [lucideIcon]="
+                        isTableOnlyMode() ? 'layout-list' : 'layout-grid'
+                    "
+                    class="h-3.5 w-3.5"
+                ></svg>
+                <span class="hidden sm:inline">{{
+                    t(
+                        isTableOnlyMode()
+                            ? 'scrolling.tableOnly'
+                            : 'scrolling.fullPage'
+                    )
+                }}</span>
+            </button>
+            <!-- Column Toggle Dropdown -->
             <div class="dropdown dropdown-end">
                 <button
+                    type="button"
                     tabindex="0"
-                    class="btn join-item btn-sm"
+                    class="btn btn-sm gap-1.5"
                     [title]="t('players.column_toggle')"
                 >
-                    <svg lucideIcon="settings-2" class="h-4 w-4"></svg>
+                    <svg lucideIcon="settings-2" class="h-3.5 w-3.5"></svg>
+                    <span class="hidden sm:inline">{{
+                        t('players.column_toggle')
+                    }}</span>
                 </button>
                 <ul
                     tabindex="0"
-                    class="dropdown-content menu z-[1] w-48 rounded-box bg-base-100 p-2 shadow-lg"
+                    class="dropdown-content menu z-40 mt-1 w-52 rounded-box border border-strong bg-base-100 p-1.5 shadow-lg"
                 >
                     @for (column of columns; track column.key) {
                         @if (!column.alwaysVisible) {
                             <li>
                                 <label
-                                    class="label cursor-pointer justify-start gap-2"
+                                    class="cursor-pointer justify-start gap-2"
                                 >
                                     <input
                                         type="checkbox"
-                                        class="checkbox checkbox-xs"
+                                        class="checkbox checkbox-primary checkbox-xs"
                                         [checked]="isColumnVisible(column.key)"
                                         (change)="toggleColumn(column.key)"
                                     />
@@ -35,465 +64,1044 @@
                     }
                 </ul>
             </div>
-            <!-- Scrolling Mode Toggle Button -->
             <button
-                class="btn join-item btn-sm"
-                (click)="toggleScrollingMode()"
-                [title]="'scrolling.toggleTooltip' | transloco"
-            >
-                <svg
-                    [lucideIcon]="
-                        isTableOnlyMode() ? 'layout-list' : 'layout-grid'
-                    "
-                    class="h-4 w-4"
-                ></svg>
-            </button>
-            <button
-                class="btn join-item btn-sm"
+                type="button"
+                class="btn btn-primary btn-sm gap-1.5 whitespace-nowrap"
                 (click)="onRefresh()"
                 [disabled]="loading()"
+                [attr.aria-busy]="loading()"
             >
                 <svg
                     lucideIcon="refresh-cw"
-                    [class.animate-spin]="loading()"
-                    class="h-4 w-4"
+                    [class]="
+                        loading()
+                            ? 'h-3.5 w-3.5 shrink-0 animate-spin'
+                            : 'h-3.5 w-3.5 shrink-0'
+                    "
                 ></svg>
-                <span class="hidden xs:inline">{{ t('players.refresh') }}</span>
+                <span class="hidden sm:inline">{{ t('players.refresh') }}</span>
             </button>
         </div>
     </app-page-header>
 
-    @if (error()) {
-        <div class="alert alert-warning py-2 text-sm">
-            <svg lucideIcon="alert-triangle" class="h-4 w-4"></svg>
-            <span>{{ error() }}</span>
-        </div>
-    }
-
-    <app-filter-toolbar>
-        <label class="flex flex-col gap-1">
-            <span class="text-sm text-base-content/70">{{
-                t('players.database')
-            }}</span>
-            <select
-                class="select select-sm w-full"
-                [value]="selectedDatabase()"
-                (change)="onDatabaseChange($event)"
-            >
-                @for (db of databases; track db) {
-                    <option [value]="db">{{ getDatabaseLabel(db) }}</option>
-                }
-            </select>
-        </label>
-
-        <label class="flex flex-col gap-1">
-            <span class="text-sm text-base-content/70">{{
-                t('players.search')
-            }}</span>
-            <div class="join w-full">
-                <input
-                    type="text"
-                    [placeholder]="t('players.search_placeholder')"
-                    class="input join-item input-sm flex-1"
-                    [value]="searchInput()"
-                    (input)="onSearchInput($event)"
-                    (keydown)="onSearchKeydown($event)"
-                />
-                <button
-                    class="btn join-item btn-primary btn-sm"
-                    (click)="onSearchClick()"
-                    [disabled]="loading()"
-                >
-                    <svg lucideIcon="search" class="h-3.5 w-3.5"></svg>
-                </button>
-                @if (searchInput()) {
-                    <button
-                        class="btn join-item btn-sm"
-                        (click)="clearSearch()"
-                        [disabled]="loading()"
-                    >
-                        <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
-                    </button>
-                }
-            </div>
-        </label>
-
-        <label class="flex flex-col gap-1">
-            <span class="text-sm text-base-content/70">{{
-                t('players.page_size')
-            }}</span>
-            <select
-                class="select select-sm w-full"
-                [value]="pageSize()"
-                (change)="onPageSizeChange($event)"
-            >
-                @for (size of pageSizeOptions; track size) {
-                    <option [value]="size">{{ getPageSizeLabel(size) }}</option>
-                }
-            </select>
-        </label>
-
-        <label class="flex cursor-pointer items-center gap-2 pb-2">
-            <input
-                type="checkbox"
-                class="checkbox checkbox-primary checkbox-sm"
-                [checked]="filter().isFavorite"
-                (change)="onFavoritesToggleChange($event)"
-            />
-            <span class="text-sm">{{ t('players.show_favorites') }}</span>
-        </label>
-    </app-filter-toolbar>
-
-    @if (loading()) {
-        <div class="flex h-32 items-center justify-center">
-            <span class="loading loading-spinner loading-md"></span>
-        </div>
-    }
-
-    @let players = filteredPlayers();
-    @if (!loading() && players.length > 0) {
+    @if (hasError()) {
         <div
-            [class]="
-                isTableOnlyMode()
-                    ? 'h-[600px] overflow-y-auto'
-                    : 'overflow-x-auto'
-            "
-            class="rounded-box border border-base-300"
+            role="alert"
+            class="alert-box items-center"
+            [class.alert-warn]="errorFromCache()"
+            [class.alert-err]="!errorFromCache()"
         >
-            <table
-                class="table-sticky-zebra table-zebra table min-w-max table-xs sm:table-sm"
+            <div class="flex min-w-0 flex-1 items-start gap-2">
+                <svg
+                    lucideIcon="alert-triangle"
+                    [class]="
+                        errorFromCache()
+                            ? 'mt-0.5 h-4 w-4 shrink-0 text-warning'
+                            : 'mt-0.5 h-4 w-4 shrink-0 text-error'
+                    "
+                ></svg>
+                <div class="min-w-0 flex-1">
+                    <span class="font-medium">{{ t(errorKey()) }}</span>
+                    @if (errorFromCache()) {
+                        <span class="block text-xs text-base-content/70">{{
+                            t('players.errors.cached_fallback')
+                        }}</span>
+                    } @else if (errorDetail()) {
+                        <span
+                            class="block truncate font-mono text-xs text-base-content/50"
+                            [title]="errorDetail()"
+                            >{{ errorDetail() }}</span
+                        >
+                    }
+                </div>
+            </div>
+            <button
+                type="button"
+                class="btn btn-sm shrink-0 gap-1.5"
+                (click)="onRefresh()"
             >
-                <thead>
-                    <tr>
-                        <!-- Left sticky: Row # -->
-                        <th
-                            class="sticky left-0 z-30 w-10 max-w-10 min-w-10 bg-base-200 text-center"
-                        >
-                            {{ t('players.column.rowNumber') }}
-                        </th>
-                        <!-- Left sticky: Username -->
-                        <th
-                            (click)="onColumnSort('username')"
-                            class="sticky left-10 z-30 cursor-pointer border-r border-base-300 bg-base-200 hover:bg-base-300"
-                        >
-                            <span class="inline-flex items-center gap-1">
-                                {{ t('players.column.username') }}
-                                @if (sortField() === 'username') {
-                                    <svg
-                                        lucideIcon="chevron-down"
-                                        class="h-3 w-3"
-                                    ></svg>
+                <svg lucideIcon="refresh-cw" class="h-3.5 w-3.5"></svg>
+                {{ t('common.retry') }}
+            </button>
+        </div>
+    }
+
+    <section class="panel">
+        <div class="panel-body px-3.5 py-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+                <select
+                    class="select select-sm bg-input-surface border-subtle max-w-[180px]"
+                    [attr.aria-label]="t('players.database')"
+                    [value]="selectedDatabase()"
+                    (change)="onDatabaseChange($event)"
+                >
+                    @for (db of databases; track db) {
+                        <option [value]="db">{{ getDatabaseLabel(db) }}</option>
+                    }
+                </select>
+
+                <div class="flex min-w-[200px] flex-1 items-center gap-2">
+                    <!-- Relative container + pl-9 icon gutter: the magnifier sits
+                         on the padding track, so it can never overlap typed text
+                         in either theme or the focus state -->
+                    <div class="relative min-w-0 flex-1">
+                        <svg
+                            lucideIcon="search"
+                            class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-base-content/50"
+                        ></svg>
+                        <input
+                            type="text"
+                            [attr.aria-label]="t('players.search')"
+                            [placeholder]="t('players.search_placeholder')"
+                            class="input input-sm bg-input-surface border-subtle w-full pl-9 pr-8"
+                            [value]="searchInput()"
+                            (input)="onSearchInput($event)"
+                            (keydown)="onSearchKeydown($event)"
+                        />
+                        @if (searchInput()) {
+                            <button
+                                type="button"
+                                class="btn btn-square btn-ghost btn-xs absolute top-1/2 right-1 -translate-y-1/2"
+                                [title]="t('players.clear_search')"
+                                (click)="clearSearch()"
+                            >
+                                <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
+                            </button>
+                        }
+                    </div>
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm shrink-0 gap-1.5 whitespace-nowrap"
+                        (click)="onSearchClick()"
+                        [disabled]="loading()"
+                        [attr.aria-busy]="loading()"
+                    >
+                        @if (loading()) {
+                            <span
+                                class="loading loading-spinner loading-xs shrink-0"
+                            ></span>
+                        } @else {
+                            <svg
+                                lucideIcon="search"
+                                class="h-3.5 w-3.5 shrink-0"
+                            ></svg>
+                        }
+                        <span class="hidden sm:inline">{{
+                            t('players.search_btn')
+                        }}</span>
+                    </button>
+                </div>
+
+                <label
+                    class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-base-content/70"
+                >
+                    <input
+                        type="checkbox"
+                        class="checkbox checkbox-primary checkbox-xs"
+                        [checked]="isFavoritesOnly()"
+                        (change)="onFavoritesToggleChange($event)"
+                    />
+                    <span>{{ t('players.show_favorites') }}</span>
+                </label>
+            </div>
+            <p class="mt-1.5 text-xs text-base-content/50">
+                {{ t('players.search_hint') }}
+            </p>
+        </div>
+    </section>
+
+    @let players = visiblePlayers();
+    @let activePlayer = selectedPlayer();
+    <div
+        class="grid grid-cols-1 items-start gap-3 min-[1121px]:grid-cols-[minmax(0,1.72fr)_minmax(280px,1fr)]"
+    >
+        <!-- Left: Players table panel -->
+        <section class="panel overflow-hidden">
+            <div class="panel-head">
+                <div class="panel-title">
+                    <span class="truncate">{{
+                        getDatabaseLabel(selectedDatabase())
+                    }}</span>
+                    <span class="tag-mono tabular-nums">
+                        @if (isInSidMode()) {
+                            {{
+                                t('players.sid_window_range', {
+                                    from: sidWindowFrom(),
+                                    to: sidWindowTo(),
+                                })
+                            }}
+                        } @else {
+                            {{
+                                t('players.showing_count', {
+                                    count: players.length,
+                                })
+                            }}
+                        }
+                    </span>
+                </div>
+                <div class="flex shrink-0 items-center gap-2">
+                    <select
+                        class="select select-sm bg-input-surface border-subtle w-20"
+                        [attr.aria-label]="t('players.page_size')"
+                        [value]="pageSize()"
+                        (change)="onPageSizeChange($event)"
+                    >
+                        @for (size of pageSizeOptions; track size) {
+                            <option [value]="size">
+                                {{ getPageSizeLabel(size) }}
+                            </option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            @if (loading()) {
+                <div class="flex h-36 items-center justify-center">
+                    <span class="loading loading-spinner loading-md"></span>
+                </div>
+            } @else if (players.length > 0) {
+                <div
+                    [class]="
+                        isTableOnlyMode()
+                            ? 'max-h-[calc(100vh-300px)] overflow-auto'
+                            : 'overflow-x-auto'
+                    "
+                >
+                    <table class="ide-table min-w-max">
+                        <thead>
+                            <tr>
+                                <!-- Left sticky: Row # (44px matches .sticky-l2) -->
+                                <th
+                                    class="sticky-l top-0 w-11 max-w-11 min-w-11 px-1 text-center"
+                                >
+                                    {{ t('players.column.rowNumber') }}
+                                </th>
+                                <!-- Left sticky: Username -->
+                                <th
+                                    (click)="onColumnSort('username')"
+                                    class="sticky-l2 border-subtle top-0 cursor-pointer border-r hover-surface"
+                                >
+                                    <span
+                                        class="inline-flex items-center gap-1"
+                                    >
+                                        {{ t('players.column.username') }}
+                                        @if (sortField() === 'username') {
+                                            <svg
+                                                lucideIcon="arrow-down"
+                                                class="h-3 w-3 text-primary"
+                                            ></svg>
+                                        }
+                                    </span>
+                                </th>
+                                <!-- Middle columns (scrollable) -->
+                                @for (column of columns; track column.key) {
+                                    @if (
+                                        column.key !== 'rowNumber' &&
+                                        column.key !== 'username' &&
+                                        column.key !== 'action' &&
+                                        isColumnVisible(column.key)
+                                    ) {
+                                        @if (isColumnSortable(column.key)) {
+                                            <th
+                                                (click)="
+                                                    onColumnSort(column.key)
+                                                "
+                                                class="sticky top-0 z-[2] cursor-pointer hover-surface {{
+                                                    getColumnAlignment(
+                                                        column.alignment
+                                                    )
+                                                }}"
+                                            >
+                                                <span
+                                                    class="inline-flex items-center gap-1"
+                                                >
+                                                    {{ t(column.i18nKey) }}
+                                                    @if (
+                                                        sortField() ===
+                                                        column.key
+                                                    ) {
+                                                        <svg
+                                                            lucideIcon="arrow-down"
+                                                            class="h-3 w-3 text-primary"
+                                                        ></svg>
+                                                    }
+                                                </span>
+                                            </th>
+                                        } @else {
+                                            <th
+                                                class="sticky top-0 z-[2] {{
+                                                    getColumnAlignment(
+                                                        column.alignment
+                                                    )
+                                                }}"
+                                            >
+                                                {{ t(column.i18nKey) }}
+                                            </th>
+                                        }
+                                    }
                                 }
-                            </span>
-                        </th>
-                        <!-- Middle columns (scrollable) -->
-                        @for (column of columns; track column.key) {
-                            @if (
-                                column.key !== 'rowNumber' &&
-                                column.key !== 'username' &&
-                                column.key !== 'action' &&
-                                isColumnVisible(column.key)
-                            ) {
-                                @if (isColumnSortable(column.key)) {
-                                    <th
-                                        (click)="onColumnSort(column.key)"
-                                        class="cursor-pointer hover:bg-base-300 {{
-                                            getColumnAlignment(column.alignment)
-                                        }}"
+                                <!-- Right sticky: Action -->
+                                <th
+                                    class="sticky-r border-subtle top-0 w-24 min-w-24 border-l px-1 text-center"
+                                >
+                                    {{ t('players.column.action') }}
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- SID proximity banner row -->
+                            @if (isInSidMode()) {
+                                <tr class="active-surface">
+                                    <td
+                                        [attr.colspan]="sidColspan()"
+                                        class="p-0 text-left"
+                                    >
+                                        <div
+                                            class="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                                        >
+                                            <span
+                                                class="font-mono text-xs text-base-content/70"
+                                            >
+                                                {{
+                                                    t('players.sid_mode_label')
+                                                }}
+                                                <strong
+                                                    class="text-base-content"
+                                                    >{{ sidAnchor() }}</strong
+                                                >
+                                            </span>
+                                            <button
+                                                type="button"
+                                                class="btn btn-xs"
+                                                (click)="exitSidMode()"
+                                            >
+                                                {{ t('players.sid_exit') }}
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                            @for (player of players; track player.id) {
+                                @let isSidRow = player.username === sidAnchor();
+                                <tr
+                                    class="cursor-pointer"
+                                    (click)="onSelectPlayer(player)"
+                                    [class.is-selected]="
+                                        activePlayer?.id === player.id ||
+                                        isSidRow
+                                    "
+                                    [class.outline]="isSidRow"
+                                    [class.outline-1]="isSidRow"
+                                    [class.-outline-offset-1]="isSidRow"
+                                    [class.outline-warning]="isSidRow"
+                                >
+                                    <!-- Left sticky: Row # -->
+                                    <td
+                                        class="sticky-l border-subtle w-11 max-w-11 min-w-11 border-r px-1 text-center"
                                     >
                                         <span
-                                            class="inline-flex items-center gap-1"
+                                            class="font-mono text-xs tabular-nums text-base-content/50"
+                                            >{{ player.rowNumber }}</span
                                         >
-                                            {{ t(column.i18nKey) }}
-                                            @if (sortField() === column.key) {
-                                                <svg
-                                                    lucideIcon="chevron-down"
-                                                    class="h-3 w-3"
-                                                ></svg>
-                                            }
-                                        </span>
-                                    </th>
-                                } @else {
-                                    <th
-                                        class="{{
-                                            getColumnAlignment(column.alignment)
-                                        }}"
-                                    >
-                                        {{ t(column.i18nKey) }}
-                                    </th>
-                                }
-                            }
-                        }
-                        <!-- Right sticky: Action -->
-                        <th
-                            class="sticky right-0 z-30 w-12 min-w-12 border-l border-base-300 bg-base-200 text-center"
-                        >
-                            {{ t('players.column.action') }}
-                        </th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @for (player of players; track player.id) {
-                        <tr>
-                            <!-- Left sticky: Row # -->
-                            <td
-                                class="sticky left-0 z-20 border-r border-base-300 text-center"
-                            >
-                                <span class="text-xs text-base-content/50">{{
-                                    player.rowNumber
-                                }}</span>
-                            </td>
-                            <!-- Left sticky: Username -->
-                            <td
-                                class="sticky left-10 z-20 border-r border-base-300"
-                            >
-                                <span
-                                    class="inline-block max-w-[140px] truncate font-medium sm:max-w-[220px]"
-                                    [innerHTML]="
-                                        player.username
-                                            | highlight: filter().search || ''
-                                    "
-                                ></span>
-                            </td>
-                            <!-- Middle cells (scrollable) -->
-                            @for (column of columns; track column.key) {
-                                @if (
-                                    column.key !== 'rowNumber' &&
-                                    column.key !== 'username' &&
-                                    column.key !== 'action' &&
-                                    isColumnVisible(column.key)
-                                ) {
-                                    <td
-                                        class="{{
-                                            getColumnAlignment(column.alignment)
-                                        }}"
-                                    >
-                                        @switch (column.key) {
-                                            @case ('kills') {
-                                                <span class="font-mono text-xs">
-                                                    {{
-                                                        player.kills.toLocaleString()
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('deaths') {
-                                                <span
-                                                    class="font-mono text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.deaths.toLocaleString()
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('kd') {
-                                                <span
-                                                    class="font-mono text-xs"
-                                                    [class.text-success]="
-                                                        player.kd >= 1.5
-                                                    "
-                                                    [class.text-warning]="
-                                                        player.kd >= 1.0 &&
-                                                        player.kd < 1.5
-                                                    "
-                                                    [class.text-error]="
-                                                        player.kd < 1.0
-                                                    "
-                                                >
-                                                    {{ player.kd.toFixed(2) }}
-                                                </span>
-                                            }
-                                            @case ('score') {
-                                                <span
-                                                    class="font-mono text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.score.toLocaleString()
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('timePlayed') {
-                                                <span
-                                                    class="text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.timePlayedFormatted
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('longestKillStreak') {
-                                                <span
-                                                    class="font-mono text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.longestKillStreak.toLocaleString()
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('targetsDestroyed') {
-                                                <span
-                                                    class="font-mono text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.targetsDestroyed.toLocaleString()
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('vehiclesDestroyed') {
-                                                <span
-                                                    class="font-mono text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.vehiclesDestroyed.toLocaleString()
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('soldiersHealed') {
-                                                <span
-                                                    class="font-mono text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.soldiersHealed.toLocaleString()
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('teamkills') {
-                                                <span
-                                                    class="font-mono text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.teamkills.toLocaleString()
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('distanceMoved') {
-                                                <span
-                                                    class="text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.distanceMoved
-                                                            ? (
-                                                                  player.distanceMoved /
-                                                                  1000
-                                                              ).toFixed(1) +
-                                                              ' km'
-                                                            : '-'
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('shotsFired') {
-                                                <span
-                                                    class="font-mono text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.shotsFired?.toLocaleString() ??
-                                                            '-'
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('throwablesThrown') {
-                                                <span
-                                                    class="font-mono text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.throwablesThrown?.toLocaleString() ??
-                                                            '-'
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('rankProgression') {
-                                                <span
-                                                    class="font-mono text-xs text-base-content/70"
-                                                >
-                                                    {{
-                                                        player.rankProgression?.toLocaleString() ??
-                                                            '-'
-                                                    }}
-                                                </span>
-                                            }
-                                            @case ('rankName') {
-                                                <span
-                                                    class="text-xs"
-                                                    [innerHTML]="
-                                                        player.rankName
-                                                            | highlight
-                                                                : filter()
-                                                                      .search ||
-                                                                      ''
-                                                    "
-                                                ></span>
-                                            }
-                                        }
                                     </td>
-                                }
+                                    <!-- Left sticky: Username -->
+                                    <td
+                                        class="sticky-l2 border-subtle max-w-[200px] border-r"
+                                    >
+                                        <span
+                                            class="block truncate font-semibold"
+                                            [title]="player.username"
+                                            [innerHTML]="
+                                                player.username
+                                                    | highlight
+                                                        : filter().search || ''
+                                            "
+                                        ></span>
+                                    </td>
+                                    <!-- Middle cells (scrollable) -->
+                                    @for (column of columns; track column.key) {
+                                        @if (
+                                            column.key !== 'rowNumber' &&
+                                            column.key !== 'username' &&
+                                            column.key !== 'action' &&
+                                            isColumnVisible(column.key)
+                                        ) {
+                                            <td
+                                                class="{{
+                                                    getColumnAlignment(
+                                                        column.alignment
+                                                    )
+                                                }}"
+                                            >
+                                                @switch (column.key) {
+                                                    @case ('kills') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums"
+                                                        >
+                                                            {{
+                                                                player.kills.toLocaleString()
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('deaths') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.deaths.toLocaleString()
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('kd') {
+                                                        <span
+                                                            class="tag-mono tabular-nums {{
+                                                                getKdTagClass(
+                                                                    player.kd
+                                                                )
+                                                            }}"
+                                                        >
+                                                            {{
+                                                                player.kd.toFixed(
+                                                                    2
+                                                                )
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('score') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.score.toLocaleString()
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('timePlayed') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.timePlayedFormatted
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('longestKillStreak') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.longestKillStreak.toLocaleString()
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('targetsDestroyed') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.targetsDestroyed.toLocaleString()
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('vehiclesDestroyed') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.vehiclesDestroyed.toLocaleString()
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('soldiersHealed') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.soldiersHealed.toLocaleString()
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('teamkills') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.teamkills.toLocaleString()
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('distanceMoved') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.distanceMoved
+                                                                    ? (
+                                                                          player.distanceMoved /
+                                                                          1000
+                                                                      ).toFixed(
+                                                                          1
+                                                                      ) + ' km'
+                                                                    : '-'
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('shotsFired') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.shotsFired?.toLocaleString() ??
+                                                                    '-'
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('throwablesThrown') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.throwablesThrown?.toLocaleString() ??
+                                                                    '-'
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('rankProgression') {
+                                                        <span
+                                                            class="font-mono text-xs tabular-nums text-base-content/70"
+                                                        >
+                                                            {{
+                                                                player.rankProgression?.toLocaleString() ??
+                                                                    '-'
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('rankName') {
+                                                        <span
+                                                            class="text-xs"
+                                                            [innerHTML]="
+                                                                player.rankName
+                                                                    | highlight
+                                                                        : filter()
+                                                                              .search ||
+                                                                              ''
+                                                            "
+                                                        ></span>
+                                                    }
+                                                }
+                                            </td>
+                                        }
+                                    }
+                                    <!-- Right sticky: Action -->
+                                    <td
+                                        class="sticky-r border-subtle w-24 min-w-24 border-l px-1 text-center"
+                                    >
+                                        <div
+                                            class="flex items-center justify-center gap-0.5"
+                                        >
+                                            <button
+                                                type="button"
+                                                class="btn btn-square btn-ghost btn-xs"
+                                                (click)="
+                                                    $event.stopPropagation();
+                                                    onToggleFavorite(player)
+                                                "
+                                                [title]="t('players.favorite')"
+                                            >
+                                                <svg
+                                                    lucideIcon="star"
+                                                    [class]="
+                                                        isFavorite(player.id)
+                                                            ? 'h-3.5 w-3.5 fill-warning text-warning'
+                                                            : 'h-3.5 w-3.5'
+                                                    "
+                                                    [attr.fill]="
+                                                        isFavorite(player.id)
+                                                            ? 'currentColor'
+                                                            : 'none'
+                                                    "
+                                                ></svg>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-ghost btn-xs px-1.5 font-mono"
+                                                (click)="
+                                                    $event.stopPropagation();
+                                                    enterSidMode(
+                                                        player.username
+                                                    )
+                                                "
+                                                [disabled]="isSidRow"
+                                                [title]="
+                                                    t('players.sid_tooltip')
+                                                "
+                                            >
+                                                SID
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-square btn-ghost btn-xs"
+                                                (click)="
+                                                    $event.stopPropagation();
+                                                    openShareCard(player)
+                                                "
+                                                [title]="
+                                                    t('players.share_card')
+                                                "
+                                            >
+                                                <svg
+                                                    lucideIcon="share-2"
+                                                    class="h-3.5 w-3.5"
+                                                ></svg>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
                             }
-                            <!-- Right sticky: Action (Favorite) -->
-                            <td
-                                class="sticky right-0 z-20 border-l border-base-300 text-center"
-                            >
-                                <button
-                                    class="btn btn-square btn-ghost btn-xs"
-                                    (click)="onToggleFavorite(player)"
-                                    [title]="t('players.favorite')"
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Cursor-based paging: the API exposes next/previous, not page numbers -->
+                <nav
+                    class="flex flex-wrap items-center justify-between gap-2 border-t border-subtle bg-elevated px-3.5 py-2"
+                >
+                    <span
+                        class="font-mono text-xs tabular-nums text-base-content/70"
+                    >
+                        @if (isInSidMode()) {
+                            {{
+                                t('players.sid_window_range', {
+                                    from: sidWindowFrom(),
+                                    to: sidWindowTo(),
+                                })
+                            }}
+                        } @else {
+                            {{
+                                t('players.showing_count', {
+                                    count: players.length,
+                                })
+                            }}
+                        }
+                    </span>
+
+                    <div class="join">
+                        <button
+                            type="button"
+                            class="btn join-item btn-sm gap-1"
+                            (click)="onPreviousPage()"
+                            [disabled]="
+                                isInSidMode()
+                                    ? !sidHasPrevious()
+                                    : !hasPreviousPage()
+                            "
+                        >
+                            <svg
+                                lucideIcon="chevron-left"
+                                class="h-3.5 w-3.5"
+                            ></svg>
+                            <span class="hidden sm:inline">{{
+                                t('players.previous')
+                            }}</span>
+                        </button>
+                        <span
+                            class="btn join-item pointer-events-none btn-sm font-mono font-medium tabular-nums"
+                        >
+                            @if (isInSidMode()) {
+                                {{ t('players.sid_page_label') }}
+                            } @else {
+                                {{
+                                    t('players.page', {
+                                        current: currentPage(),
+                                    })
+                                }}
+                            }
+                        </span>
+                        <button
+                            type="button"
+                            class="btn join-item btn-sm gap-1"
+                            (click)="onNextPage()"
+                            [disabled]="
+                                isInSidMode() ? !sidHasNext() : !hasNextPage()
+                            "
+                        >
+                            <span class="hidden sm:inline">{{
+                                t('players.next')
+                            }}</span>
+                            <svg
+                                lucideIcon="chevron-right"
+                                class="h-3.5 w-3.5"
+                            ></svg>
+                        </button>
+                    </div>
+                </nav>
+            } @else if (hasError()) {
+                <app-empty-state
+                    icon="users"
+                    messageKey="players.errors.empty_title"
+                    descriptionKey="players.errors.empty_desc"
+                    size="sm"
+                />
+            } @else if (isInSidMode()) {
+                <app-empty-state
+                    icon="users"
+                    messageKey="players.no_players"
+                    descriptionKey="players.errors.sid_missing_desc"
+                    size="sm"
+                />
+            } @else {
+                <app-empty-state
+                    icon="users"
+                    messageKey="players.no_players"
+                    descriptionKey="players.no_players_desc"
+                />
+            }
+        </section>
+
+        <!-- Right: Live Player Inspector (frontend-only, derived from selectedPlayer) -->
+        <aside
+            class="panel overflow-hidden min-[1121px]:sticky min-[1121px]:top-4"
+        >
+            <div class="panel-head">
+                <div class="panel-title">
+                    <svg
+                        lucideIcon="users"
+                        class="h-4 w-4 shrink-0 text-base-content/70"
+                    ></svg>
+                    <span class="truncate">{{
+                        t('players.inspector_title')
+                    }}</span>
+                </div>
+                <div class="flex shrink-0 items-center gap-1.5">
+                    <span class="tag-mono tag-info">{{
+                        getDatabaseLabel(selectedDatabase())
+                    }}</span>
+                    <button
+                        type="button"
+                        class="btn btn-sm gap-1.5"
+                        [disabled]="!activePlayer"
+                        [title]="t('players.share_card')"
+                        (click)="activePlayer && openShareCard(activePlayer)"
+                    >
+                        <svg lucideIcon="share-2" class="h-3.5 w-3.5"></svg>
+                        <span class="hidden sm:inline">{{
+                            t('players.share_card')
+                        }}</span>
+                    </button>
+                </div>
+            </div>
+
+            @if (activePlayer; as p) {
+                <div class="panel-body space-y-3">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span
+                                    class="tag-mono tabular-nums text-base-content/70"
+                                    >#{{ p.rowNumber }}</span
                                 >
-                                    <svg
-                                        lucideIcon="star"
-                                        class="h-3.5 w-3.5"
-                                        [class.fill-warning]="
-                                            isFavorite(player.id)
-                                        "
-                                        [class.text-warning]="
-                                            isFavorite(player.id)
-                                        "
-                                    ></svg>
-                                </button>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+                                <h2 class="truncate text-base font-bold">
+                                    {{ p.username }}
+                                </h2>
+                            </div>
+                            <p
+                                class="mt-1 font-mono text-xs tabular-nums text-base-content/70"
+                            >
+                                {{ p.rankName || '-' }} ·
+                                {{ p.timePlayedFormatted }}
+                            </p>
+                        </div>
+                        <span
+                            class="tag-mono shrink-0 tabular-nums {{
+                                getKdTagClass(p.kd)
+                            }}"
+                        >
+                            {{ p.kd.toFixed(2) }}
+                        </span>
+                    </div>
 
-        <!-- Cursor-based paging: the API exposes next/previous, not page numbers -->
-        <nav class="flex flex-wrap items-center justify-between gap-3">
-            <span class="text-sm text-base-content/70">
-                {{ t('players.showing_count', { count: players.length }) }}
-            </span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            class="btn btn-sm gap-1.5"
+                            (click)="onToggleFavorite(p)"
+                        >
+                            <svg
+                                lucideIcon="star"
+                                [class]="
+                                    isFavorite(p.id)
+                                        ? 'h-3.5 w-3.5 fill-warning text-warning'
+                                        : 'h-3.5 w-3.5'
+                                "
+                                [attr.fill]="
+                                    isFavorite(p.id) ? 'currentColor' : 'none'
+                                "
+                            ></svg>
+                            {{ t('players.favorite') }}
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm font-mono"
+                            [disabled]="p.username === sidAnchor()"
+                            [title]="t('players.sid_tooltip')"
+                            (click)="enterSidMode(p.username)"
+                        >
+                            SID
+                        </button>
+                    </div>
 
-            <div class="join">
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.kills')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.kills.toLocaleString()
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.deaths')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.deaths.toLocaleString()
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.score')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.score.toLocaleString()
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.rankProgression')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.rankProgression?.toLocaleString() ?? '-'
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.longestKillStreak')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.longestKillStreak.toLocaleString()
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.targetsDestroyed')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.targetsDestroyed.toLocaleString()
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.vehiclesDestroyed')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.vehiclesDestroyed.toLocaleString()
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.soldiersHealed')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.soldiersHealed.toLocaleString()
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.teamkills')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.teamkills.toLocaleString()
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.distanceMoved')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.distanceMoved
+                                    ? (p.distanceMoved / 1000).toFixed(1) +
+                                      ' km'
+                                    : '-'
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.shotsFired')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.shotsFired?.toLocaleString() ?? '-'
+                            }}</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="truncate text-base-content/70">{{
+                                t('players.column.throwablesThrown')
+                            }}</span>
+                            <span class="font-mono tabular-nums">{{
+                                p.throwablesThrown?.toLocaleString() ?? '-'
+                            }}</span>
+                        </div>
+                    </div>
+                </div>
+            } @else {
+                <app-empty-state
+                    icon="users"
+                    size="sm"
+                    messageKey="players.no_players"
+                    descriptionKey="players.no_players_desc"
+                />
+            }
+        </aside>
+    </div>
+</div>
+
+<!-- Share card modal -->
+@if (shareTarget(); as target) {
+    <div class="modal modal-open" *transloco="let t">
+        <div
+            class="modal-box max-w-md overflow-hidden border border-strong bg-base-100 p-0 shadow-lg"
+        >
+            <div class="modal-head">
+                <div class="min-w-0 flex-1">
+                    <h3 class="truncate text-sm font-semibold">
+                        {{ target.username }}
+                    </h3>
+                    <p
+                        class="truncate font-mono text-xs tabular-nums text-base-content/70"
+                    >
+                        {{ target.rankName || '-' }} ·
+                        {{ target.timePlayedFormatted }}
+                    </p>
+                </div>
+                <span class="tag-mono tag-info shrink-0">{{
+                    getDatabaseLabel(selectedDatabase())
+                }}</span>
                 <button
-                    class="btn join-item btn-sm"
-                    (click)="onPreviousPage()"
-                    [disabled]="!hasPreviousPage()"
+                    type="button"
+                    class="btn btn-ghost btn-square btn-sm shrink-0"
+                    [attr.aria-label]="t('common.close')"
+                    (click)="closeShareCard()"
                 >
-                    <svg lucideIcon="chevron-left" class="h-4 w-4"></svg>
-                    <span class="hidden xs:inline">{{
-                        t('players.previous')
-                    }}</span>
-                </button>
-                <span
-                    class="btn join-item pointer-events-none btn-sm font-medium"
-                >
-                    {{ t('players.page', { current: currentPage() }) }}
-                </span>
-                <button
-                    class="btn join-item btn-sm"
-                    (click)="onNextPage()"
-                    [disabled]="!hasNextPage()"
-                >
-                    <span class="hidden xs:inline">{{
-                        t('players.next')
-                    }}</span>
-                    <svg lucideIcon="chevron-right" class="h-4 w-4"></svg>
+                    <svg lucideIcon="x" class="h-4 w-4"></svg>
                 </button>
             </div>
-        </nav>
-    }
-
-    @if (!loading() && players.length === 0) {
-        <app-empty-state
-            icon="users"
-            messageKey="players.no_players"
-            descriptionKey="players.no_players_desc"
-        />
-    }
-</div>
+            <div class="modal-body">
+                <div class="grid grid-cols-2 gap-2">
+                    <div
+                        class="rounded-field border border-subtle bg-elevated p-2.5 text-center"
+                    >
+                        <div class="text-xs text-base-content/70">
+                            {{ t('players.column.kd') }}
+                        </div>
+                        <div
+                            class="mt-0.5 font-mono text-lg font-bold tabular-nums"
+                            [class.text-success]="target.kd >= 1.5"
+                            [class.text-warning]="
+                                target.kd >= 1.0 && target.kd < 1.5
+                            "
+                            [class.text-error]="target.kd < 1.0"
+                        >
+                            {{ target.kd.toFixed(2) }}
+                        </div>
+                    </div>
+                    <div
+                        class="rounded-field border border-subtle bg-elevated p-2.5 text-center"
+                    >
+                        <div class="text-xs text-base-content/70">
+                            {{ t('players.column.kills') }}
+                        </div>
+                        <div
+                            class="mt-0.5 font-mono text-lg font-bold tabular-nums"
+                        >
+                            {{ target.kills.toLocaleString() }}
+                        </div>
+                    </div>
+                    <div
+                        class="rounded-field border border-subtle bg-elevated p-2.5 text-center"
+                    >
+                        <div class="text-xs text-base-content/70">
+                            {{ t('players.column.deaths') }}
+                        </div>
+                        <div
+                            class="mt-0.5 font-mono text-lg font-bold tabular-nums"
+                        >
+                            {{ target.deaths.toLocaleString() }}
+                        </div>
+                    </div>
+                    <div
+                        class="rounded-field border border-subtle bg-elevated p-2.5 text-center"
+                    >
+                        <div class="text-xs text-base-content/70">
+                            {{ t('players.column.rankProgression') }}
+                        </div>
+                        <div
+                            class="mt-0.5 font-mono text-lg font-bold tabular-nums"
+                        >
+                            {{ (target.rankProgression ?? 0).toLocaleString() }}
+                        </div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="kv-row">
+                        <span class="truncate text-base-content/70">{{
+                            t('players.column.score')
+                        }}</span>
+                        <span class="font-mono tabular-nums">{{
+                            target.score.toLocaleString()
+                        }}</span>
+                    </div>
+                    <div class="kv-row">
+                        <span class="truncate text-base-content/70">{{
+                            t('players.column.timePlayed')
+                        }}</span>
+                        <span class="font-mono tabular-nums">{{
+                            target.timePlayedFormatted
+                        }}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-foot">
+                @if (shareState() === 'copied') {
+                    <span class="mr-auto text-xs text-success">{{
+                        t('players.share_copied')
+                    }}</span>
+                } @else if (shareState() === 'failed') {
+                    <span class="mr-auto text-xs text-error">{{
+                        t('players.share_failed')
+                    }}</span>
+                }
+                <button
+                    type="button"
+                    class="btn btn-sm"
+                    (click)="closeShareCard()"
+                >
+                    {{ t('common.close') }}
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-primary btn-sm gap-1.5"
+                    (click)="onShareCard(target)"
+                    [disabled]="shareState() === 'busy'"
+                >
+                    <svg lucideIcon="copy" class="h-3.5 w-3.5"></svg>
+                    {{ t('players.share_copy') }}
+                </button>
+            </div>
+        </div>
+        <button
+            type="button"
+            class="modal-backdrop scrim-backdrop"
+            [attr.aria-label]="t('common.close')"
+            (click)="closeShareCard()"
+        ></button>
+    </div>
+}

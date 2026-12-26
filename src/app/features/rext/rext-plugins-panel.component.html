@@ -1,75 +1,78 @@
 <!-- Installed plugins -->
-<div class="card border border-base-300 bg-base-100" *transloco="let t">
-    <div class="card-body p-4">
+<section class="panel" *transloco="let t">
+    <div class="panel-head flex-wrap gap-2">
         <app-section-title labelKey="rext.plugins.title" icon="puzzle">
-            <span trailing class="badge badge-sm badge-neutral">{{
+            <span trailing class="tag-mono tabular-nums">{{
                 plugins().length
             }}</span>
         </app-section-title>
+    </div>
 
-        @if (plugins().length === 0) {
+    @if (plugins().length === 0) {
+        <div class="panel-body">
             <app-empty-state
                 size="sm"
                 icon="puzzle"
                 messageKey="rext.plugins.empty"
                 descriptionKey="rext.plugins.emptyDesc"
             ></app-empty-state>
-        } @else {
-            <div class="mt-3 space-y-2">
-                @for (plugin of plugins(); track plugin.name) {
-                    <div
-                        class="flex flex-wrap items-center justify-between gap-2 rounded-box bg-base-200/50 p-3"
-                    >
-                        <div class="min-w-0 flex-1">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <svg
-                                    lucideIcon="puzzle"
-                                    class="h-4 w-4 shrink-0 text-base-content/50"
-                                ></svg>
-                                <p
-                                    class="truncate text-sm font-medium"
-                                    [title]="plugin.name"
+        </div>
+    } @else {
+        <ul>
+            @for (plugin of plugins(); track plugin.name) {
+                <li
+                    class="flex flex-wrap items-center justify-between gap-3 border-b border-subtle px-3.5 py-2.5 transition-colors last:border-b-0 hover-surface"
+                >
+                    <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <svg
+                                lucideIcon="puzzle"
+                                class="h-4 w-4 shrink-0 text-base-content/50"
+                            ></svg>
+                            <p
+                                class="min-w-0 truncate text-sm font-medium text-base-content"
+                                [title]="plugin.name"
+                            >
+                                {{ plugin.name }}
+                            </p>
+                            @if (plugin.version) {
+                                <span class="tag-mono tabular-nums"
+                                    >v{{ plugin.version }}</span
                                 >
-                                    {{ plugin.name }}
-                                </p>
-                                @if (plugin.version) {
-                                    <span class="badge badge-xs badge-neutral"
-                                        >v{{ plugin.version }}</span
+                            }
+                            <span
+                                class="tag-mono gap-1"
+                                [class.tag-ok]="plugin.status === 'enabled'"
+                                [class.tag-err]="plugin.status === 'broken'"
+                            >
+                                <svg
+                                    [lucideIcon]="
+                                        pluginStatusIcon(plugin.status)
+                                    "
+                                    class="h-3 w-3"
+                                ></svg>
+                                @if (
+                                    plugin.status === 'enabled' &&
+                                    plugin.order !== null
+                                ) {
+                                    <span class="tabular-nums"
+                                        >#{{ plugin.order }}</span
                                     >
                                 }
-                                <span
-                                    class="badge badge-sm gap-1"
-                                    [class.badge-success]="
-                                        plugin.status === 'enabled'
-                                    "
-                                    [class.badge-ghost]="
-                                        plugin.status !== 'enabled' &&
-                                        plugin.status !== 'broken'
-                                    "
-                                    [class.badge-error]="
-                                        plugin.status === 'broken'
-                                    "
-                                >
-                                    <svg
-                                        [lucideIcon]="
-                                            pluginStatusIcon(plugin.status)
-                                        "
-                                        class="h-3 w-3"
-                                    ></svg>
-                                    @if (
-                                        plugin.status === 'enabled' &&
-                                        plugin.order !== null
-                                    ) {
-                                        <span class="font-mono"
-                                            >#{{ plugin.order }}</span
-                                        >
-                                    }
-                                    {{ t(pluginBadgeKey(plugin.status)) }}
-                                </span>
-                            </div>
+                                {{ t(pluginBadgeKey(plugin.status)) }}
+                            </span>
+                        </div>
 
-                            @if (plugin.brokenReasons.length > 0) {
-                                <ul class="mt-1.5 space-y-0.5">
+                        @if (plugin.brokenReasons.length > 0) {
+                            <div
+                                class="alert-box alert-err mt-2 items-start"
+                                role="alert"
+                            >
+                                <svg
+                                    lucideIcon="alert-circle"
+                                    class="mt-0.5 h-3.5 w-3.5 shrink-0 text-error"
+                                ></svg>
+                                <ul class="min-w-0 flex-1 space-y-0.5">
                                     @for (
                                         reason of plugin.brokenReasons;
                                         track $index
@@ -80,7 +83,7 @@
                                                 as headlineKey
                                             ) {
                                                 <span
-                                                    class="block font-medium"
+                                                    class="block font-medium text-base-content"
                                                     >{{ t(headlineKey) }}</span
                                                 >
                                             }
@@ -95,83 +98,87 @@
                                         </li>
                                     }
                                 </ul>
-                            }
-                        </div>
+                            </div>
+                        }
+                    </div>
 
-                        <div class="flex flex-wrap items-center gap-1">
-                            <!-- Load-order controls
-                                 (plugins.yaml order defines
-                                 the hook registration
-                                 priority, spec §5.2). -->
-                            @if (isListed(plugin)) {
-                                <button
-                                    class="btn btn-ghost btn-xs"
-                                    (click)="onMove(plugin, -1)"
-                                    [disabled]="loading() || plugin.order === 1"
-                                    [title]="t('rext.plugins.moveUp')"
-                                    [attr.aria-label]="t('rext.plugins.moveUp')"
-                                >
-                                    <svg
-                                        lucideIcon="arrow-up"
-                                        class="h-3.5 w-3.5"
-                                    ></svg>
-                                </button>
-                                <button
-                                    class="btn btn-ghost btn-xs"
-                                    (click)="onMove(plugin, 1)"
-                                    [disabled]="
-                                        loading() ||
-                                        plugin.order === enabledCount()
-                                    "
-                                    [title]="t('rext.plugins.moveDown')"
-                                    [attr.aria-label]="
-                                        t('rext.plugins.moveDown')
-                                    "
-                                >
-                                    <svg
-                                        lucideIcon="arrow-down"
-                                        class="h-3.5 w-3.5"
-                                    ></svg>
-                                </button>
-                                <button
-                                    class="btn btn-ghost btn-xs"
-                                    (click)="onDisable(plugin)"
-                                    [disabled]="loading()"
-                                >
-                                    <svg
-                                        lucideIcon="toggle-left"
-                                        class="h-3.5 w-3.5"
-                                    ></svg>
-                                    {{ t('rext.plugins.disable') }}
-                                </button>
-                            } @else if (plugin.status !== 'broken') {
-                                <button
-                                    class="btn btn-ghost btn-xs"
-                                    (click)="onEnable(plugin)"
-                                    [disabled]="loading()"
-                                >
-                                    <svg
-                                        lucideIcon="toggle-right"
-                                        class="h-3.5 w-3.5"
-                                    ></svg>
-                                    {{ t('rext.plugins.enable') }}
-                                </button>
-                            }
+                    <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <!-- Load-order controls (plugins.yaml order defines
+                             the hook registration priority, spec §5.2). -->
+                        @if (isListed(plugin)) {
                             <button
-                                class="btn btn-ghost btn-xs text-error"
-                                (click)="onUninstall(plugin)"
-                                [disabled]="loading()"
+                                type="button"
+                                class="btn btn-sm btn-square"
+                                (click)="onMove(plugin, -1)"
+                                [disabled]="
+                                    loading() || gated() || plugin.order === 1
+                                "
+                                [title]="t('rext.plugins.moveUp')"
+                                [attr.aria-label]="t('rext.plugins.moveUp')"
                             >
                                 <svg
-                                    lucideIcon="trash-2"
+                                    lucideIcon="arrow-up"
                                     class="h-3.5 w-3.5"
                                 ></svg>
-                                {{ t('rext.plugins.uninstall') }}
                             </button>
-                        </div>
+                            <button
+                                type="button"
+                                class="btn btn-sm btn-square"
+                                (click)="onMove(plugin, 1)"
+                                [disabled]="
+                                    loading() ||
+                                    gated() ||
+                                    plugin.order === enabledCount()
+                                "
+                                [title]="t('rext.plugins.moveDown')"
+                                [attr.aria-label]="t('rext.plugins.moveDown')"
+                            >
+                                <svg
+                                    lucideIcon="arrow-down"
+                                    class="h-3.5 w-3.5"
+                                ></svg>
+                            </button>
+                            <button
+                                type="button"
+                                class="btn btn-sm whitespace-nowrap"
+                                (click)="onDisable(plugin)"
+                                [disabled]="loading() || gated()"
+                            >
+                                <svg
+                                    lucideIcon="toggle-left"
+                                    class="h-3.5 w-3.5 shrink-0"
+                                ></svg>
+                                {{ t('rext.plugins.disable') }}
+                            </button>
+                        } @else if (plugin.status !== 'broken') {
+                            <button
+                                type="button"
+                                class="btn btn-sm whitespace-nowrap"
+                                (click)="onEnable(plugin)"
+                                [disabled]="loading() || gated()"
+                            >
+                                <svg
+                                    lucideIcon="toggle-right"
+                                    class="h-3.5 w-3.5 shrink-0"
+                                ></svg>
+                                {{ t('rext.plugins.enable') }}
+                            </button>
+                        }
+                        <button
+                            type="button"
+                            class="btn btn-danger btn-sm whitespace-nowrap"
+                            (click)="onUninstall(plugin)"
+                            [disabled]="loading() || gated()"
+                        >
+                            <svg
+                                lucideIcon="trash-2"
+                                class="h-3.5 w-3.5 shrink-0"
+                            ></svg>
+                            {{ t('rext.plugins.uninstall') }}
+                        </button>
                     </div>
-                }
-            </div>
-        }
-    </div>
-</div>
+                </li>
+            }
+        </ul>
+    }
+</section>

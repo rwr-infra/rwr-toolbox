@@ -63,8 +63,14 @@ export class ThemeService {
         };
 
         this.themeSig.set(preference);
-        await invoke('set_theme_preference', { preference });
         this.applyTheme(lightOrDark);
+
+        // Persisting is best-effort; failure must not block applying the theme.
+        try {
+            await invoke('set_theme_preference', { preference });
+        } catch (error) {
+            console.error('Failed to persist theme preference:', error);
+        }
     }
 
     private async detectAndApplySystemTheme(): Promise<void> {

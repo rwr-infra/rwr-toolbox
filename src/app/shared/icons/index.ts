@@ -78,6 +78,13 @@ import {
     LucideLoader2,
     LucidePuzzle,
     LucideCpu,
+    LucideSun,
+    LucideMoon,
+    LucideMonitor,
+    LucideLock,
+    LucidePanelLeft,
+    LucideEyeOff,
+    LucideTerminal,
 } from '@lucide/angular';
 
 /**
@@ -176,4 +183,11 @@ export const APP_ICONS = [
     LucideCpu,
     LucideArrowUp,
     LucideArrowDown,
+    LucideSun,
+    LucideMoon,
+    LucideMonitor,
+    LucideLock,
+    LucidePanelLeft,
+    LucideEyeOff,
+    LucideTerminal,
 ];

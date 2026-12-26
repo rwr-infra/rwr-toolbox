@@ -26,10 +26,12 @@ const ELLIPSIS = -1;
     template: `
         @if (totalPages() > 1 || hasInfo()) {
             <nav
-                class="flex flex-wrap items-center justify-between gap-3"
+                class="flex flex-wrap items-center justify-between gap-2"
                 [attr.aria-label]="'pagination.label' | transloco"
             >
-                <div class="text-sm text-base-content/70">
+                <div
+                    class="font-mono text-xs tabular-nums text-base-content/70"
+                >
                     <ng-content select="[info]" />
                 </div>
 
@@ -44,14 +46,14 @@ const ELLIPSIS = -1;
                         >
                             <svg
                                 lucideIcon="chevron-left"
-                                class="h-4 w-4"
+                                class="h-3.5 w-3.5"
                             ></svg>
                         </button>
 
                         @for (page of pageNumbers(); track $index) {
                             @if (page === ellipsis) {
                                 <span
-                                    class="btn join-item btn-sm pointer-events-none text-base-content/50"
+                                    class="btn join-item btn-sm pointer-events-none font-mono text-base-content/50"
                                     aria-hidden="true"
                                 >
                                     …
@@ -59,7 +61,7 @@ const ELLIPSIS = -1;
                             } @else {
                                 <button
                                     type="button"
-                                    class="btn join-item btn-sm"
+                                    class="btn join-item btn-sm font-mono tabular-nums"
                                     [class.btn-primary]="page === currentPage()"
                                     [attr.aria-current]="
                                         page === currentPage() ? 'page' : null
@@ -80,7 +82,7 @@ const ELLIPSIS = -1;
                         >
                             <svg
                                 lucideIcon="chevron-right"
-                                class="h-4 w-4"
+                                class="h-3.5 w-3.5"
                             ></svg>
                         </button>
                     </div>

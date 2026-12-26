@@ -1,21 +1,23 @@
-<div class="space-y-4" *transloco="let t">
+<div class="space-y-3.5" *transloco="let t">
     <!-- Fail-soft scan warnings -->
     @if (warnings().length > 0) {
-        <div
-            class="alert alert-soft alert-warning items-start text-base-content"
-        >
-            <svg lucideIcon="alert-triangle" class="h-4 w-4 shrink-0"></svg>
-            <div class="min-w-0">
-                <p class="text-sm font-medium">
+        <div class="alert-box alert-warn items-start" role="alert">
+            <svg
+                lucideIcon="alert-triangle"
+                class="mt-0.5 h-4 w-4 shrink-0 text-warning"
+            ></svg>
+            <div class="min-w-0 flex-1">
+                <p class="text-sm font-semibold text-base-content">
                     {{ t('rext.warnings.title') }}
                 </p>
                 <ul class="mt-1 space-y-1">
                     @for (warning of warnings(); track $index) {
                         <li class="text-xs break-all">
                             @if (errorHeadline(warning); as headlineKey) {
-                                <span class="block font-medium">{{
-                                    t(headlineKey)
-                                }}</span>
+                                <span
+                                    class="block font-medium text-base-content"
+                                    >{{ t(headlineKey) }}</span
+                                >
                             }
                             <span class="font-mono text-base-content/70">{{
                                 warning.code
@@ -31,209 +33,233 @@
     }
 
     <!-- Workshop packages -->
-    <div class="card border border-base-300 bg-base-100">
-        <div class="card-body p-4">
+    <section class="panel">
+        <div class="panel-head flex-wrap gap-2">
             <app-section-title labelKey="rext.available.title" icon="package">
-                <span trailing class="badge badge-sm badge-neutral">{{
+                <span trailing class="tag-mono tabular-nums">{{
                     available().length
                 }}</span>
             </app-section-title>
-
-            @if (
-                workshopDirs().length === 0 &&
-                available().length === 0 &&
-                incompatible().length === 0
-            ) {
-                <div
-                    class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-box bg-base-200/50 p-3"
+            @if (installAllCount() > 0 || installAllActive()) {
+                <button
+                    type="button"
+                    class="btn btn-primary btn-sm whitespace-nowrap"
+                    [disabled]="loading()"
+                    [attr.aria-busy]="installAllActive()"
+                    [title]="t('rext.available.installAllHint')"
+                    (click)="installAll.emit()"
                 >
-                    <p class="text-xs text-base-content/70">
-                        {{ t('rext.available.noWorkshop') }}
-                    </p>
-                    <button class="btn btn-ghost btn-xs" routerLink="/settings">
-                        <svg lucideIcon="settings" class="h-3.5 w-3.5"></svg>
-                        {{ t('rext.openSettings') }}
-                    </button>
-                </div>
-            } @else if (
-                available().length === 0 && incompatible().length === 0
-            ) {
+                    @if (installAllActive()) {
+                        <span
+                            class="loading loading-spinner loading-xs shrink-0"
+                        ></span>
+                    } @else {
+                        <svg
+                            lucideIcon="layers"
+                            class="h-3.5 w-3.5 shrink-0"
+                        ></svg>
+                    }
+                    <span>{{
+                        t('rext.available.installAll', {
+                            count: installAllCount(),
+                        })
+                    }}</span>
+                </button>
+            }
+        </div>
+
+        @if (
+            workshopDirs().length === 0 &&
+            available().length === 0 &&
+            incompatible().length === 0
+        ) {
+            <div
+                class="panel-body flex flex-wrap items-center justify-between gap-2"
+            >
+                <p class="text-xs text-base-content/70">
+                    {{ t('rext.available.noWorkshop') }}
+                </p>
+                <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    routerLink="/settings"
+                >
+                    <svg lucideIcon="settings" class="h-3.5 w-3.5"></svg>
+                    {{ t('rext.openSettings') }}
+                </button>
+            </div>
+        } @else if (available().length === 0) {
+            <div class="panel-body">
                 <app-empty-state
                     size="sm"
                     icon="package"
                     messageKey="rext.available.empty"
                     descriptionKey="rext.available.emptyDesc"
                 ></app-empty-state>
-            } @else {
-                @if (available().length > 0) {
-                    <div class="mt-3 space-y-2">
-                        @for (pkg of available(); track pkg.path) {
-                            <div
-                                class="flex flex-wrap items-start justify-between gap-2 rounded-box bg-base-200/50 p-3"
-                            >
-                                <div
-                                    class="flex min-w-0 flex-1 items-start gap-3"
-                                >
-                                    <app-rext-preview
-                                        [path]="pkg.path"
-                                    ></app-rext-preview>
-                                    <div class="min-w-0 flex-1">
-                                        <div
-                                            class="flex flex-wrap items-center gap-2"
-                                        >
-                                            <p
-                                                class="truncate text-sm font-medium"
-                                                [title]="pkg.name"
-                                            >
-                                                {{ pkg.name }}
-                                            </p>
-                                            <span
-                                                class="badge badge-xs badge-neutral"
-                                                >v{{ pkg.version }}</span
-                                            >
-                                            @if (pkg.kind === 'core') {
-                                                <span
-                                                    class="badge badge-xs badge-soft badge-info"
-                                                >
-                                                    {{
-                                                        t(
-                                                            'rext.available.corePackage'
-                                                        )
-                                                    }}
-                                                </span>
-                                            }
-                                            @if (pkg.needsUpdate) {
-                                                <span
-                                                    class="badge badge-xs badge-soft badge-warning"
-                                                >
-                                                    {{
-                                                        t(
-                                                            'rext.available.needsUpdate'
-                                                        )
-                                                    }}
-                                                </span>
-                                            }
-                                            @if (pkg.kind !== 'core') {
-                                                <span
-                                                    class="badge badge-xs badge-soft"
-                                                    [class.badge-success]="
-                                                        pkg.compatible
-                                                    "
-                                                    [class.badge-error]="
-                                                        !pkg.compatible
-                                                    "
-                                                >
-                                                    {{
-                                                        t(
-                                                            pkg.compatible
-                                                                ? 'rext.available.compatible'
-                                                                : 'rext.available.incompatible'
-                                                        )
-                                                    }}
-                                                </span>
-                                            }
-                                        </div>
-                                        <p
-                                            class="mt-1 break-all font-mono text-xs text-base-content/70"
-                                        >
-                                            {{ pkg.path }}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div class="flex flex-wrap items-center gap-1">
-                                    <button
-                                        class="btn btn-primary btn-xs"
-                                        (click)="onInstall(pkg, false)"
-                                        [disabled]="
-                                            loading() || !pkg.compatible
-                                        "
-                                    >
-                                        <svg
-                                            lucideIcon="download"
-                                            class="h-3.5 w-3.5"
-                                        ></svg>
-                                        {{
-                                            pkg.kind === 'core' && hasCore()
-                                                ? t('rext.core.update')
-                                                : t('rext.install')
-                                        }}
-                                    </button>
-                                    @if (pkg.kind !== 'core') {
-                                        <button
-                                            class="btn btn-outline btn-xs"
-                                            (click)="onInstall(pkg, true)"
-                                            [disabled]="
-                                                loading() || !pkg.compatible
-                                            "
-                                        >
-                                            <svg
-                                                lucideIcon="play"
-                                                class="h-3.5 w-3.5"
-                                            ></svg>
-                                            {{ t('rext.installAndEnable') }}
-                                        </button>
-                                    }
-                                    @if (pkg.workshopItemId) {
-                                        <button
-                                            class="btn btn-ghost btn-xs"
-                                            (click)="onRemoveWorkshop(pkg)"
-                                            [disabled]="loading()"
-                                            [title]="
-                                                t('rext.available.removeHint')
-                                            "
-                                        >
-                                            <svg
-                                                lucideIcon="x"
-                                                class="h-3.5 w-3.5"
-                                            ></svg>
-                                            {{ t('rext.available.remove') }}
-                                        </button>
-                                    }
-                                </div>
-                            </div>
-                        }
-                    </div>
-                }
-
-                @if (incompatible().length > 0) {
-                    <div class="divider my-3"></div>
-                    <app-section-title
-                        labelKey="rext.incompatible.title"
-                        icon="alert-triangle"
-                    ></app-section-title>
-                    <ul class="mt-2 space-y-2">
-                        @for (pkg of incompatible(); track pkg.path) {
-                            <li class="rounded-box bg-base-200/50 p-3">
+            </div>
+        } @else {
+            <ul>
+                @for (pkg of available(); track pkg.path) {
+                    <li
+                        class="flex flex-wrap items-start justify-between gap-3 border-b border-subtle px-3.5 py-2.5 transition-colors last:border-b-0 hover-surface"
+                    >
+                        <div class="flex min-w-0 flex-1 items-start gap-3">
+                            <app-rext-preview
+                                [path]="pkg.path"
+                            ></app-rext-preview>
+                            <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <p
-                                        class="truncate text-sm font-medium"
+                                        class="min-w-0 truncate text-sm font-medium text-base-content"
                                         [title]="pkg.name"
                                     >
                                         {{ pkg.name }}
                                     </p>
-                                    <span
-                                        class="badge badge-xs badge-soft badge-error"
-                                        >{{
-                                            t('rext.available.incompatible')
-                                        }}</span
+                                    <span class="tag-mono tabular-nums"
+                                        >v{{ pkg.version }}</span
                                     >
+                                    @if (pkg.kind === 'core') {
+                                        <span class="tag-mono tag-info">
+                                            {{
+                                                t('rext.available.corePackage')
+                                            }}
+                                        </span>
+                                    }
+                                    @if (pkg.needsUpdate) {
+                                        <span class="tag-mono tag-warn">
+                                            {{
+                                                t('rext.available.needsUpdate')
+                                            }}
+                                        </span>
+                                    }
+                                    @if (pkg.kind !== 'core') {
+                                        <span
+                                            class="tag-mono"
+                                            [class.tag-ok]="pkg.compatible"
+                                            [class.tag-err]="!pkg.compatible"
+                                        >
+                                            {{
+                                                t(
+                                                    pkg.compatible
+                                                        ? 'rext.available.compatible'
+                                                        : 'rext.available.incompatible'
+                                                )
+                                            }}
+                                        </span>
+                                    }
                                 </div>
                                 <p
-                                    class="mt-1 break-all font-mono text-xs text-base-content/70"
+                                    class="mt-1 break-all font-mono text-xs text-base-content/50"
                                 >
-                                    {{ pkg.error.code }}
+                                    {{ pkg.path }}
                                 </p>
-                                <p
-                                    class="break-all text-xs text-base-content/70"
+                            </div>
+                        </div>
+
+                        <div
+                            class="flex shrink-0 flex-wrap items-center gap-1.5"
+                        >
+                            <!-- Installing/updating the core is the action that
+                                 lifts the hard gate, so only sub-plugin
+                                 packages stay locked while it is active. -->
+                            <button
+                                type="button"
+                                class="btn btn-primary btn-sm whitespace-nowrap"
+                                (click)="onInstall(pkg, false)"
+                                [disabled]="
+                                    loading() ||
+                                    (gated() && pkg.kind !== 'core') ||
+                                    !pkg.compatible
+                                "
+                            >
+                                <svg
+                                    lucideIcon="download"
+                                    class="h-3.5 w-3.5 shrink-0"
+                                ></svg>
+                                {{
+                                    pkg.kind === 'core' && hasCore()
+                                        ? t('rext.core.update')
+                                        : t('rext.install')
+                                }}
+                            </button>
+                            @if (pkg.kind !== 'core') {
+                                <button
+                                    type="button"
+                                    class="btn btn-sm whitespace-nowrap"
+                                    (click)="onInstall(pkg, true)"
+                                    [disabled]="
+                                        loading() || gated() || !pkg.compatible
+                                    "
                                 >
-                                    {{ pkg.error.message }}
-                                </p>
-                            </li>
-                        }
-                    </ul>
+                                    <svg
+                                        lucideIcon="play"
+                                        class="h-3.5 w-3.5 shrink-0"
+                                    ></svg>
+                                    {{ t('rext.installAndEnable') }}
+                                </button>
+                            }
+                            @if (pkg.workshopItemId) {
+                                <button
+                                    type="button"
+                                    class="btn btn-sm whitespace-nowrap"
+                                    (click)="onRemoveWorkshop(pkg)"
+                                    [disabled]="loading()"
+                                    [title]="t('rext.available.removeHint')"
+                                >
+                                    <svg
+                                        lucideIcon="eye-off"
+                                        class="h-3.5 w-3.5 shrink-0"
+                                    ></svg>
+                                    {{ t('rext.available.remove') }}
+                                </button>
+                            }
+                        </div>
+                    </li>
                 }
-            }
-        </div>
-    </div>
+            </ul>
+        }
+    </section>
+
+    <!-- Incompatible packages -->
+    @if (incompatible().length > 0) {
+        <section class="panel">
+            <div class="panel-head flex-wrap gap-2">
+                <app-section-title
+                    labelKey="rext.incompatible.title"
+                    icon="alert-triangle"
+                >
+                    <span trailing class="tag-mono tag-err tabular-nums">{{
+                        incompatible().length
+                    }}</span>
+                </app-section-title>
+            </div>
+            <ul>
+                @for (pkg of incompatible(); track pkg.path) {
+                    <li
+                        class="border-b border-subtle px-3.5 py-2.5 transition-colors last:border-b-0 hover-surface"
+                    >
+                        <div class="flex flex-wrap items-center gap-2">
+                            <p
+                                class="min-w-0 truncate text-sm font-medium text-base-content"
+                                [title]="pkg.name"
+                            >
+                                {{ pkg.name }}
+                            </p>
+                            <span class="tag-mono tag-err">{{
+                                t('rext.available.incompatible')
+                            }}</span>
+                        </div>
+                        <p
+                            class="mt-1 break-all font-mono text-xs text-base-content/70"
+                        >
+                            {{ pkg.error.code }}
+                        </p>
+                        <p class="break-all text-xs text-base-content/70">
+                            {{ pkg.error.message }}
+                        </p>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
 </div>

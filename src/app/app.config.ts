@@ -15,7 +15,7 @@ import {
     withXhr,
 } from '@angular/common/http';
 import { provideLucideIcons } from '@lucide/angular';
-import { provideAnimations } from '@angular/platform-browser/animations';
+import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
 
 import { routes } from './app.routes';
 import { APP_ICONS } from './shared/icons';
@@ -30,7 +30,7 @@ export const appConfig: ApplicationConfig = {
         }),
         provideRouter(routes, withPreloading(PreloadAllModules)),
         provideHttpClient(withXhr(), withInterceptorsFromDi()),
-        provideAnimations(),
+        provideAnimationsAsync(),
         provideLucideIcons(...APP_ICONS),
         provideTransloco({
             config: {

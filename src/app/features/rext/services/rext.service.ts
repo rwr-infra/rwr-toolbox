@@ -457,6 +457,10 @@ export class RextService {
         this.errorState.set(null);
     }
 
+    setError(error: RextError | null): void {
+        this.errorState.set(error);
+    }
+
     /**
      * Hold the shared loading flag while a native dialog is open, so no other
      * command can start behind the dialog.

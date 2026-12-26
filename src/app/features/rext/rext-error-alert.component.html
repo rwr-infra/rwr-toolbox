@@ -1,30 +1,37 @@
-<div class="alert alert-error items-start" role="alert" *transloco="let t">
-    <svg lucideIcon="alert-circle" class="h-4 w-4 shrink-0"></svg>
-    <div class="min-w-0">
-        <p class="text-sm font-semibold">
+<div
+    class="alert-box alert-err flex-nowrap items-start"
+    role="alert"
+    *transloco="let t"
+>
+    <svg
+        lucideIcon="alert-circle"
+        class="mt-0.5 h-4 w-4 shrink-0 text-error"
+    ></svg>
+    <div class="min-w-0 flex-1">
+        <p class="text-sm font-semibold text-error">
             {{ t('rext.error.title') }}
         </p>
         @if (errorHeadline(error()); as headlineKey) {
-            <p class="mt-1 text-sm">{{ t(headlineKey) }}</p>
+            <p class="mt-1 text-sm text-base-content">{{ t(headlineKey) }}</p>
             @if (dependencyContext(error()); as context) {
-                <p class="mt-0.5 text-sm text-error-content/70">
+                <p class="mt-0.5 text-sm text-base-content/70">
                     {{ context }}
                 </p>
             }
         }
-        <p class="mt-1 font-mono text-xs break-all text-error-content/70">
+        <p class="mt-1 font-mono text-xs break-all text-base-content/70">
             {{ error().code }}
             @if (error().specRef) {
                 <span> &middot; {{ error().specRef }}</span>
             }
         </p>
         @if (error().message) {
-            <p class="mt-0.5 text-xs break-all text-error-content/70">
+            <p class="mt-0.5 text-xs break-all text-base-content/70">
                 {{ error().message }}
             </p>
         }
         @if (dependentNames(error()).length > 0) {
-            <p class="mt-1 text-xs break-all">
+            <p class="mt-1 text-xs break-all text-base-content">
                 {{
                     t('rext.error.dependents', {
                         names: dependentNames(error()).join(', '),
@@ -35,10 +42,10 @@
     </div>
     <button
         type="button"
-        class="btn btn-ghost btn-xs btn-square shrink-0 text-error-content"
+        class="btn btn-ghost btn-sm btn-square shrink-0 text-base-content/70 hover:text-base-content"
         (click)="dismiss.emit()"
         [attr.aria-label]="t('common.close')"
     >
-        <svg lucideIcon="x" class="h-4 w-4"></svg>
+        <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
     </button>
 </div>

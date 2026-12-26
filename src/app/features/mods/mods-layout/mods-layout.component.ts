@@ -5,6 +5,7 @@ import {
     signal,
     ChangeDetectionStrategy,
 } from '@angular/core';
+import { LucideDynamicIcon } from '@lucide/angular';
 import {
     Router,
     RouterLink,
@@ -16,7 +17,13 @@ import { TranslocoDirective } from '@jsverse/transloco';
 
 @Component({
     selector: 'app-mods-layout',
-    imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslocoDirective],
+    imports: [
+        RouterOutlet,
+        RouterLink,
+        RouterLinkActive,
+        LucideDynamicIcon,
+        TranslocoDirective,
+    ],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './mods-layout.component.html',
 })
@@ -27,8 +34,6 @@ export class ModsLayoutComponent {
     );
 
     constructor() {
-        console.time('mods-layout:ctor');
-        console.timeEnd('mods-layout:ctor');
         const router = inject(Router);
         const subscription = router.events.subscribe((event) => {
             if (event instanceof NavigationEnd) {

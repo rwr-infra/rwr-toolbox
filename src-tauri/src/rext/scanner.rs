@@ -35,6 +35,8 @@ pub struct AvailablePackage {
     /// An installed item with the same name (case insensitively) has a lower
     /// version (spec §9.2).
     pub needs_update: bool,
+    /// Declared dependency plugin names (sorted, spec §3).
+    pub dependencies: Vec<String>,
     /// Package file modification time in milliseconds since the Unix epoch.
     ///
     /// The UI keys its preview cache on this: a scan that finds the same
@@ -247,6 +249,12 @@ pub fn scan_workshop_dir(
                     kind: package.manifest.kind,
                     entry_dll: package.manifest.entry_dll.clone(),
                     needs_update,
+                    dependencies: package
+                        .manifest
+                        .dependencies
+                        .iter()
+                        .map(|(name, _)| name.clone())
+                        .collect(),
                     modified_ms,
                 }));
             }

@@ -1,279 +1,681 @@
-<div class="space-y-4 p-4" *transloco="let t">
+<div class="space-y-3" *transloco="let t">
     <app-page-header titleKey="menu.hotkeys" icon="keyboard" />
 
-    <!-- Tab Navigation -->
-    <div class="tabs tabs-box">
+    <!-- 2-col Segmented Tab Rail -->
+    <div
+        class="bg-base-100 border border-subtle rounded-box p-1.5 grid grid-cols-2 gap-1.5"
+        role="tablist"
+    >
         <button
-            class="tab gap-2"
-            [class.tab-active]="activeTab === 'read'"
+            type="button"
+            role="tab"
+            [attr.aria-selected]="activeTab === 'read'"
+            class="flex items-center justify-center gap-2 rounded-field border px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer min-w-0"
+            [class.hover-surface]="activeTab !== 'read'"
+            [style.background-color]="
+                activeTab === 'read' ? 'var(--primary-tint)' : 'transparent'
+            "
+            [style.border-color]="
+                activeTab === 'read' ? 'var(--primary-border)' : 'transparent'
+            "
+            [style.color]="
+                activeTab === 'read'
+                    ? 'var(--color-primary)'
+                    : 'var(--color-base-content)'
+            "
             (click)="switchTab('read')"
         >
-            <svg lucideIcon="book-open" class="h-4 w-4"></svg>
-            <span class="hidden sm:inline">{{ t('hotkeys.tab_read') }}</span>
+            <svg lucideIcon="book-open" class="h-4 w-4 shrink-0"></svg>
+            <span class="truncate">{{ t('hotkeys.tab_read') }}</span>
         </button>
         <button
-            class="tab gap-2"
-            [class.tab-active]="activeTab === 'profiles'"
+            type="button"
+            role="tab"
+            [attr.aria-selected]="activeTab === 'profiles'"
+            class="flex items-center justify-center gap-2 rounded-field border px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer min-w-0"
+            [class.hover-surface]="activeTab !== 'profiles'"
+            [style.background-color]="
+                activeTab === 'profiles' ? 'var(--primary-tint)' : 'transparent'
+            "
+            [style.border-color]="
+                activeTab === 'profiles'
+                    ? 'var(--primary-border)'
+                    : 'transparent'
+            "
+            [style.color]="
+                activeTab === 'profiles'
+                    ? 'var(--color-primary)'
+                    : 'var(--color-base-content)'
+            "
             (click)="switchTab('profiles')"
         >
-            <svg lucideIcon="layers" class="h-4 w-4"></svg>
-            <span class="hidden sm:inline">{{
-                t('hotkeys.tab_profiles')
-            }}</span>
+            <svg lucideIcon="layers" class="h-4 w-4 shrink-0"></svg>
+            <span class="truncate">{{ t('hotkeys.tab_profiles') }}</span>
             @if (profiles() && profiles()!.profiles.length) {
-                <span class="badge badge-sm badge-neutral ml-1">{{
+                <span class="tag-mono shrink-0">{{
                     profiles()!.profiles.length
                 }}</span>
             }
         </button>
     </div>
 
+    <!-- Inline Success Notice (non-blocking) -->
+    @if (successMessageKey(); as successKey) {
+        <div class="alert-box alert-ok items-center" role="status">
+            <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                <svg
+                    lucideIcon="check-circle"
+                    class="h-4 w-4 shrink-0 text-success mt-0.5"
+                ></svg>
+                <div class="min-w-0">
+                    <p class="text-sm font-semibold text-success">
+                        {{ t(successKey) }}
+                    </p>
+                    @if (successDescriptionKey(); as descKey) {
+                        <p class="text-xs text-base-content/70 mt-0.5">
+                            {{ t(descKey) }}
+                        </p>
+                    }
+                </div>
+            </div>
+            <button
+                type="button"
+                class="btn btn-ghost btn-sm btn-square shrink-0"
+                (click)="dismissSuccess()"
+                [title]="t('common.close')"
+                [attr.aria-label]="t('common.close')"
+            >
+                <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
+            </button>
+        </div>
+    }
+
+    <!-- Share Error Alert -->
+    @if (shareError) {
+        <div class="alert-box alert-err items-center" role="alert">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+                <svg
+                    lucideIcon="alert-circle"
+                    class="h-4 w-4 shrink-0 text-error"
+                ></svg>
+                <span class="text-xs break-words">{{
+                    getDisplayText(shareError)
+                }}</span>
+            </div>
+            <button
+                type="button"
+                class="btn btn-ghost btn-sm btn-square shrink-0"
+                (click)="shareError = null"
+                [title]="t('common.close')"
+                [attr.aria-label]="t('common.close')"
+            >
+                <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
+            </button>
+        </div>
+    }
+
+    <!-- Service Error Alert -->
+    @if (error()) {
+        <div class="alert-box alert-err items-center" role="alert">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+                <svg
+                    lucideIcon="alert-circle"
+                    class="h-4 w-4 shrink-0 text-error"
+                ></svg>
+                <span class="text-xs break-words">{{
+                    getDisplayText(error())
+                }}</span>
+            </div>
+        </div>
+    }
+
     <!-- Tab: Read from Game -->
     @if (activeTab === 'read') {
-        <div class="space-y-4">
-            <div class="card bg-base-200 shadow-sm">
-                <div class="card-body p-4">
-                    <h2 class="card-title text-base mb-4">
-                        {{ t('hotkeys.read_title') }}
+        <div class="space-y-3">
+            <section class="panel">
+                <div class="panel-head">
+                    <h2 class="panel-title">
+                        <svg
+                            lucideIcon="folder"
+                            class="h-4 w-4 shrink-0 text-primary"
+                        ></svg>
+                        <span class="truncate">{{
+                            t('hotkeys.read_title')
+                        }}</span>
                     </h2>
-
-                    <div class="text-xs text-base-content/70 mb-4">
-                        <p>{{ t('hotkeys.read_desc') }}</p>
-                        @if (gamePath) {
-                            <p class="mt-2">
-                                <span class="font-bold"
-                                    >{{ t('hotkeys.game_path') }}:</span
-                                >
-                                <span class="break-all">{{ gamePath }}</span>
-                            </p>
-                        }
-                    </div>
-
-                    <div class="flex gap-2">
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
                         <button
-                            class="btn btn-primary flex-1"
+                            type="button"
+                            class="btn btn-primary btn-sm gap-1.5 whitespace-nowrap"
                             (click)="onReadFromGame()"
                             [disabled]="loading()"
+                            [attr.aria-busy]="loading()"
                         >
                             @if (loading()) {
-                                <span class="loading loading-spinner"></span>
+                                <span
+                                    class="loading loading-spinner h-3.5 w-3.5 shrink-0"
+                                ></span>
                                 <span>{{ t('hotkeys.loading') }}</span>
                             } @else {
                                 <svg
                                     lucideIcon="download"
-                                    class="h-4 w-4"
+                                    class="h-3.5 w-3.5 shrink-0"
                                 ></svg>
                                 <span>{{ t('hotkeys.read_from_game') }}</span>
                             }
                         </button>
                         <button
-                            class="btn btn-secondary flex-1"
+                            type="button"
+                            class="btn btn-sm gap-1.5"
                             (click)="onOpenInEditor()"
                         >
                             <svg
                                 lucideIcon="external-link"
-                                class="h-4 w-4"
+                                class="h-3.5 w-3.5"
                             ></svg>
                             <span>{{ t('hotkeys.open_in_editor') }}</span>
                         </button>
                     </div>
                 </div>
-            </div>
 
-            <!-- Current Game Hotkeys Preview -->
-            @if (currentConfig().length > 0) {
-                <div class="card bg-base-200 shadow-sm">
-                    <div class="card-body p-4">
-                        <h3 class="font-bold text-sm mb-2">
-                            {{ t('hotkeys.current_hotkeys') }}
-                        </h3>
-                        <div class="overflow-y-auto" style="max-height: 300px">
-                            <table class="table table-sm table-zebra">
-                                <thead>
-                                    <tr>
-                                        <th>{{ t('hotkeys.label') }}</th>
-                                        <th>
-                                            {{ t('hotkeys.key_combination') }}
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @for (
-                                        item of currentConfig();
-                                        track $index
-                                    ) {
-                                        <tr>
-                                            <td class="text-xs">
-                                                {{ item.label }}
-                                            </td>
-                                            <td>
-                                                <kbd class="kbd kbd-xs">{{
-                                                    item.value
-                                                }}</kbd>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
+                <div class="panel-body space-y-2.5">
+                    <div class="text-xs text-base-content/70 space-y-1">
+                        <p>{{ t('hotkeys.read_desc') }}</p>
+                        <p class="font-mono text-base-content/70">
+                            {{ t('hotkeys.read_parse_hint') }}
+                        </p>
+                    </div>
+
+                    <div class="kv-row flex-wrap">
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                            <span class="text-base-content/70 shrink-0">{{
+                                t('hotkeys.game_path')
+                            }}</span>
+                            @if (gamePath) {
+                                <span class="font-mono text-xs break-all">{{
+                                    gamePath
+                                }}</span>
+                            } @else {
+                                <span
+                                    class="font-mono text-xs text-base-content/50"
+                                    >{{ t('common.not_set') }}</span
+                                >
+                            }
                         </div>
+                        @if (hotkeysFileMissing()) {
+                            <span class="tag-mono tag-warn shrink-0">{{
+                                t('hotkeys.hotkeys_file_missing')
+                            }}</span>
+                        } @else if (currentConfig().length > 0) {
+                            <span class="tag-mono tag-ok shrink-0">{{
+                                t('hotkeys.hotkeys_count', {
+                                    count: currentConfig().length,
+                                })
+                            }}</span>
+                        } @else {
+                            <span class="tag-mono shrink-0">{{
+                                t('hotkeys.not_read_yet')
+                            }}</span>
+                        }
                     </div>
                 </div>
+            </section>
+
+            <!-- hotkeys.xml missing: real state from readFromGame error path -->
+            @if (hotkeysFileMissing()) {
+                <div class="alert-box alert-warn items-center">
+                    <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                        <svg
+                            lucideIcon="alert-triangle"
+                            class="h-4 w-4 shrink-0 text-warning mt-0.5"
+                        ></svg>
+                        <div class="min-w-0">
+                            <p class="text-sm font-semibold">
+                                {{ t('hotkeys.hotkeys_file_missing_title') }}
+                            </p>
+                            <p class="text-xs text-base-content/70 mt-0.5">
+                                {{ t('hotkeys.hotkeys_file_missing_desc') }}
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm shrink-0 gap-1.5 whitespace-nowrap"
+                        [disabled]="loading()"
+                        [attr.aria-busy]="loading()"
+                        (click)="onCreateDefaultHotkeys()"
+                    >
+                        @if (loading()) {
+                            <span
+                                class="loading loading-spinner h-3.5 w-3.5 shrink-0"
+                            ></span>
+                        } @else {
+                            <svg
+                                lucideIcon="plus"
+                                class="h-3.5 w-3.5 shrink-0"
+                            ></svg>
+                        }
+                        <span>{{ t('hotkeys.create_default_hotkeys') }}</span>
+                    </button>
+                </div>
+                <!-- Not read yet / empty result -->
+            } @else if (currentConfig().length === 0) {
+                <section class="panel">
+                    <app-empty-state
+                        icon="file-text"
+                        messageKey="hotkeys.not_read_yet"
+                        descriptionKey="hotkeys.not_read_yet_desc"
+                        size="sm"
+                    />
+                </section>
+                <!-- Current Game Hotkeys Preview -->
+            } @else {
+                <section class="panel">
+                    <div class="panel-head">
+                        <h3 class="panel-title">
+                            <svg
+                                lucideIcon="file-text"
+                                class="h-4 w-4 shrink-0 text-primary"
+                            ></svg>
+                            <span class="truncate">{{
+                                t('hotkeys.current_hotkeys')
+                            }}</span>
+                        </h3>
+                        <span class="tag-mono shrink-0">{{
+                            t('hotkeys.hotkeys_count', {
+                                count: currentConfig().length,
+                            })
+                        }}</span>
+                    </div>
+                    <div
+                        class="overflow-x-auto max-h-80 overflow-y-auto custom-scrollbar"
+                    >
+                        <table class="ide-table">
+                            <thead>
+                                <tr>
+                                    <th class="w-12 text-center">#</th>
+                                    <th class="w-48">
+                                        {{ t('hotkeys.label') }}
+                                    </th>
+                                    <th>{{ t('hotkeys.value_text') }}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (item of currentConfig(); track $index) {
+                                    <tr>
+                                        <td
+                                            class="text-center font-mono text-xs text-base-content/50 tabular-nums"
+                                        >
+                                            {{ $index + 1 }}
+                                        </td>
+                                        <td class="font-mono text-xs">
+                                            {{ item.label }}
+                                        </td>
+                                        <td class="font-mono text-xs break-all">
+                                            {{ item.value }}
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
             }
         </div>
     }
 
     <!-- Tab: Profiles -->
     @if (activeTab === 'profiles') {
-        <div class="space-y-4">
-            <!-- Actions -->
-            <div class="flex gap-2">
-                <button
-                    class="btn btn-sm btn-primary flex-1"
-                    (click)="openCreateModal()"
-                >
-                    <svg lucideIcon="plus" class="h-4 w-4"></svg>
-                    {{ t('hotkeys.create_profile') }}
-                </button>
-                <button
-                    class="btn btn-sm btn-secondary flex-1"
-                    (click)="onImportProfile()"
-                >
-                    <svg lucideIcon="upload" class="h-4 w-4"></svg>
-                    {{ t('hotkeys.import_profile') }}
-                </button>
-                <button
-                    class="btn btn-sm btn-accent flex-1"
-                    (click)="onImportFromClipboard()"
-                >
-                    <svg lucideIcon="clipboard" class="h-4 w-4"></svg>
-                    <span class="hidden sm:inline">{{
-                        t('hotkeys.import_from_clipboard')
-                    }}</span>
-                </button>
-            </div>
+        <div class="space-y-3">
+            <!-- Profile Toolbar & Pills -->
+            <section class="panel">
+                <div class="panel-head">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            class="btn btn-primary btn-sm gap-1.5"
+                            (click)="openCreateModal()"
+                        >
+                            <svg lucideIcon="plus" class="h-3.5 w-3.5"></svg>
+                            <span>{{ t('hotkeys.create_profile') }}</span>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm gap-1.5"
+                            (click)="onImportProfile()"
+                        >
+                            <svg lucideIcon="upload" class="h-3.5 w-3.5"></svg>
+                            <span>{{ t('hotkeys.import_profile') }}</span>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm gap-1.5"
+                            (click)="onImportFromClipboard()"
+                        >
+                            <svg
+                                lucideIcon="clipboard"
+                                class="h-3.5 w-3.5"
+                            ></svg>
+                            <span>{{
+                                t('hotkeys.import_from_clipboard')
+                            }}</span>
+                        </button>
+                    </div>
 
-            <!-- Profiles List -->
-            @for (profile of profiles().profiles; track profile.id) {
-                <div class="card bg-base-200 shadow-sm">
-                    <div class="card-body p-3">
-                        <div class="flex justify-between items-start">
-                            <div class="flex-1">
-                                <h3 class="font-bold text-sm">
-                                    {{ profile.title }}
-                                </h3>
-                                <p class="text-xs text-base-content/70">
-                                    {{
-                                        t('hotkeys.hotkeys_count', {
-                                            count: profile.config.length,
-                                        })
-                                    }}
-                                </p>
-                                <p class="text-xs text-base-content/50">
-                                    {{
-                                        t('hotkeys.updated_at', {
-                                            date: formatDate(profile.updatedAt),
-                                        })
-                                    }}
-                                </p>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            class="btn btn-amber btn-sm gap-1.5"
+                            [disabled]="!selectedProfile()"
+                            (click)="onApplyProfile(selectedProfile()!.id)"
+                        >
+                            <svg lucideIcon="play" class="h-3.5 w-3.5"></svg>
+                            <span>{{ t('hotkeys.apply_to_game') }}</span>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm gap-1.5"
+                            [disabled]="!selectedProfile()"
+                            (click)="onShareProfile(selectedProfile()!.id)"
+                        >
+                            <svg lucideIcon="share-2" class="h-3.5 w-3.5"></svg>
+                            <span>{{ t('hotkeys.share') }}</span>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm gap-1.5"
+                            [disabled]="!selectedProfile()"
+                            (click)="onExportProfile(selectedProfile()!.id)"
+                        >
+                            <svg
+                                lucideIcon="download"
+                                class="h-3.5 w-3.5"
+                            ></svg>
+                            <span>{{ t('hotkeys.export') }}</span>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm gap-1.5"
+                            [disabled]="!selectedProfile()"
+                            (click)="
+                                openEditProfileModal(selectedProfile()!.id)
+                            "
+                        >
+                            <svg lucideIcon="edit-2" class="h-3.5 w-3.5"></svg>
+                            <span>{{ t('hotkeys.edit') }}</span>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-danger btn-sm gap-1.5"
+                            [disabled]="!selectedProfile()"
+                            (click)="onDeleteProfile(selectedProfile()!.id)"
+                        >
+                            <svg lucideIcon="trash-2" class="h-3.5 w-3.5"></svg>
+                            <span>{{ t('hotkeys.delete') }}</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="panel-body">
+                    <div class="flex flex-wrap gap-2">
+                        @for (
+                            profile of profiles().profiles;
+                            track profile.id
+                        ) {
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-2 rounded-field border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer max-w-full"
+                                [class.hover-surface]="
+                                    selectedProfile()?.id !== profile.id
+                                "
+                                [style.background-color]="
+                                    selectedProfile()?.id === profile.id
+                                        ? 'var(--primary-tint)'
+                                        : 'var(--bg-elevated)'
+                                "
+                                [style.border-color]="
+                                    selectedProfile()?.id === profile.id
+                                        ? 'var(--primary-border)'
+                                        : 'var(--border-subtle)'
+                                "
+                                [style.color]="
+                                    selectedProfile()?.id === profile.id
+                                        ? 'var(--color-primary)'
+                                        : 'var(--color-base-content)'
+                                "
+                                [attr.aria-pressed]="
+                                    selectedProfile()?.id === profile.id
+                                "
+                                (click)="selectProfile(profile.id)"
+                            >
+                                @if (activeProfile()?.id === profile.id) {
+                                    <svg
+                                        lucideIcon="check"
+                                        class="h-3.5 w-3.5 shrink-0 text-success"
+                                    ></svg>
+                                }
+                                <span class="truncate">{{
+                                    profile.title
+                                }}</span>
+                                @if (activeProfile()?.id === profile.id) {
+                                    <span
+                                        class="badge badge-success badge-sm shrink-0"
+                                        >{{ t('hotkeys.active_badge') }}</span
+                                    >
+                                }
+                                <span class="tag-mono tabular-nums">{{
+                                    profile.config.length
+                                }}</span>
+                            </button>
+                        } @empty {
+                            <div class="w-full">
+                                <app-empty-state
+                                    icon="folder-open"
+                                    messageKey="hotkeys.no_profiles"
+                                    size="sm"
+                                />
                             </div>
-                            <div class="flex gap-1">
-                                <div class="dropdown dropdown-end">
-                                    <button
-                                        tabindex="0"
-                                        class="btn btn-xs btn-ghost"
-                                    >
-                                        <svg
-                                            lucideIcon="more-vertical"
-                                            class="h-3 w-3"
-                                        ></svg>
-                                    </button>
-                                    <ul
-                                        tabindex="0"
-                                        class="dropdown-content menu bg-base-100 rounded-box z-[1] w-32 p-1 shadow-lg"
-                                    >
-                                        <li>
-                                            <a
-                                                (click)="
-                                                    openEditProfileModal(
-                                                        profile.id
-                                                    )
-                                                "
-                                            >
-                                                <svg
-                                                    lucideIcon="edit-2"
-                                                    class="h-3 w-3"
-                                                ></svg>
-                                                {{ t('hotkeys.edit') }}
-                                            </a>
-                                        </li>
-                                        <li>
-                                            <a
-                                                (click)="
-                                                    onApplyProfile(profile.id)
-                                                "
-                                            >
-                                                <svg
-                                                    lucideIcon="play"
-                                                    class="h-3 w-3"
-                                                ></svg>
-                                                {{ t('hotkeys.apply_to_game') }}
-                                            </a>
-                                        </li>
-                                        <li>
-                                            <a
-                                                (click)="
-                                                    onExportProfile(profile.id)
-                                                "
-                                            >
-                                                <svg
-                                                    lucideIcon="download"
-                                                    class="h-3 w-3"
-                                                ></svg>
-                                                {{ t('hotkeys.export') }}
-                                            </a>
-                                        </li>
-                                        <li>
-                                            <a
-                                                (click)="
-                                                    onShareProfile(profile.id)
-                                                "
-                                            >
-                                                <svg
-                                                    lucideIcon="share-2"
-                                                    class="h-3 w-3"
-                                                ></svg>
-                                                {{ t('hotkeys.share') }}
-                                            </a>
-                                        </li>
-                                        <div class="divider my-0"></div>
-                                        <li>
-                                            <a
-                                                (click)="
-                                                    onDeleteProfile(profile.id)
-                                                "
-                                                class="text-error"
-                                            >
-                                                <svg
-                                                    lucideIcon="trash-2"
-                                                    class="h-3 w-3"
-                                                ></svg>
-                                                {{ t('hotkeys.delete') }}
-                                            </a>
-                                        </li>
-                                    </ul>
+                        }
+                    </div>
+                </div>
+            </section>
+
+            <!-- Inline Profile Editor -->
+            @if (selectedProfile(); as selected) {
+                <section class="panel">
+                    <div class="panel-head">
+                        <div
+                            class="flex flex-wrap items-center gap-2 min-w-0 flex-1"
+                        >
+                            <label
+                                class="text-xs font-medium text-base-content/70 shrink-0"
+                                for="inlineProfileTitle"
+                            >
+                                {{ t('hotkeys.profile_title') }}
+                            </label>
+                            <input
+                                id="inlineProfileTitle"
+                                type="text"
+                                class="input input-sm bg-input-surface min-w-[180px] flex-1 max-w-xs"
+                                [(ngModel)]="inlineTitle"
+                                (ngModelChange)="onInlineEdit()"
+                                [placeholder]="
+                                    t('hotkeys.profile_title_placeholder')
+                                "
+                            />
+                            <span class="tag-mono shrink-0">{{
+                                t('hotkeys.hotkeys_count', {
+                                    count: inlineConfig.length,
+                                })
+                            }}</span>
+                            <span
+                                class="tag-mono text-base-content/70 shrink-0"
+                                >{{
+                                    t('hotkeys.updated_at', {
+                                        date: formatDate(selected.updatedAt),
+                                    })
+                                }}</span
+                            >
+                            @if (inlineConflicts.length > 0) {
+                                <span class="tag-mono tag-warn shrink-0">
+                                    <svg
+                                        lucideIcon="alert-triangle"
+                                        class="h-3.5 w-3.5 shrink-0"
+                                    ></svg>
+                                    <span>{{
+                                        t('hotkeys.conflicts_detected')
+                                    }}</span>
+                                </span>
+                            }
+                        </div>
+
+                        <div
+                            class="flex flex-wrap items-center gap-1.5 shrink-0"
+                        >
+                            <button
+                                type="button"
+                                class="btn btn-sm gap-1.5"
+                                (click)="onAddInlineHotkey()"
+                            >
+                                <svg
+                                    lucideIcon="plus"
+                                    class="h-3.5 w-3.5"
+                                ></svg>
+                                <span>{{ t('hotkeys.add_hotkey') }}</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="btn btn-sm"
+                                [disabled]="!inlineDirty"
+                                (click)="onCancelInlineEdit()"
+                            >
+                                {{ t('hotkeys.cancel') }}
+                            </button>
+                            <button
+                                type="button"
+                                class="btn btn-primary btn-sm gap-1.5"
+                                [disabled]="
+                                    !inlineDirty ||
+                                    !inlineTitle.trim() ||
+                                    inlineConfig.length === 0
+                                "
+                                (click)="onSaveInlineProfile()"
+                            >
+                                <svg
+                                    lucideIcon="check"
+                                    class="h-3.5 w-3.5"
+                                ></svg>
+                                <span>{{ t('hotkeys.update') }}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (inlineConflicts.length > 0) {
+                        <div class="px-3.5 pt-3">
+                            <div class="alert-box alert-warn items-center">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <svg
+                                        lucideIcon="alert-triangle"
+                                        class="h-4 w-4 shrink-0 text-warning"
+                                    ></svg>
+                                    <span class="text-xs">{{
+                                        t('hotkeys.conflict_hint', {
+                                            values: inlineConflictValuesText,
+                                        })
+                                    }}</span>
                                 </div>
                             </div>
                         </div>
-                    </div>
-                </div>
-            } @empty {
-                <div class="text-center py-8 text-base-content/70">
-                    <svg
-                        lucideIcon="folder-open"
-                        class="h-12 w-12 mx-auto mb-2"
-                    ></svg>
-                    <p class="text-sm">{{ t('hotkeys.no_profiles') }}</p>
-                </div>
+                    }
+
+                    @if (inlineConfig.length > 0) {
+                        <div class="overflow-x-auto">
+                            <table class="ide-table">
+                                <thead>
+                                    <tr>
+                                        <th class="w-12 text-center">#</th>
+                                        <th>{{ t('hotkeys.remark') }}</th>
+                                        <th>{{ t('hotkeys.content') }}</th>
+                                        <th class="w-16 text-right">
+                                            {{ t('hotkeys.actions') }}
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (item of inlineConfig; track $index) {
+                                        <tr>
+                                            <td
+                                                class="text-center font-mono text-xs text-base-content/50 tabular-nums"
+                                            >
+                                                {{ $index + 1 }}
+                                            </td>
+                                            <td>
+                                                <input
+                                                    type="text"
+                                                    class="input input-sm w-full bg-input-surface"
+                                                    [(ngModel)]="item.label"
+                                                    (ngModelChange)="
+                                                        onInlineEdit()
+                                                    "
+                                                    [placeholder]="
+                                                        t(
+                                                            'hotkeys.remark_placeholder'
+                                                        )
+                                                    "
+                                                />
+                                            </td>
+                                            <td>
+                                                <input
+                                                    type="text"
+                                                    class="input input-sm w-full bg-input-surface font-mono"
+                                                    [(ngModel)]="item.value"
+                                                    (ngModelChange)="
+                                                        onInlineEdit()
+                                                    "
+                                                    [placeholder]="
+                                                        t(
+                                                            'hotkeys.content_placeholder'
+                                                        )
+                                                    "
+                                                />
+                                            </td>
+                                            <td class="text-right">
+                                                <button
+                                                    type="button"
+                                                    class="btn btn-danger btn-sm btn-square"
+                                                    (click)="
+                                                        onRemoveInlineHotkey(
+                                                            $index
+                                                        )
+                                                    "
+                                                    [title]="
+                                                        t('hotkeys.delete')
+                                                    "
+                                                    [attr.aria-label]="
+                                                        t('hotkeys.delete')
+                                                    "
+                                                >
+                                                    <svg
+                                                        lucideIcon="trash-2"
+                                                        class="h-3.5 w-3.5"
+                                                    ></svg>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    } @else {
+                        <div class="panel-body">
+                            <app-empty-state
+                                icon="keyboard"
+                                messageKey="hotkeys.no_hotkeys_yet"
+                                size="sm"
+                            />
+                        </div>
+                    }
+                </section>
             }
         </div>
     }
@@ -282,32 +684,56 @@
     @if (showCreateModal) {
         <div class="modal modal-open">
             <div
-                class="modal-box max-w-4xl p-0 overflow-hidden flex flex-col max-h-[85vh]"
+                class="modal-box max-w-4xl border border-strong bg-base-100 rounded-box p-0 overflow-hidden shadow-2xl flex flex-col max-h-[85vh]"
             >
                 <!-- Header -->
-                <div class="px-6 py-4 border-b border-base-200 shrink-0">
-                    <h3 class="font-bold text-lg">
+                <div class="modal-head shrink-0">
+                    <h3
+                        class="text-base font-semibold flex items-center gap-2 min-w-0"
+                    >
                         @if (editingProfileId) {
-                            {{ t('hotkeys.edit_profile') }}
+                            <svg
+                                lucideIcon="square-pen"
+                                class="h-4 w-4 shrink-0 text-primary"
+                            ></svg>
+                            <span class="truncate">{{
+                                t('hotkeys.edit_profile')
+                            }}</span>
                         } @else {
-                            {{ t('hotkeys.create_profile') }}
+                            <svg
+                                lucideIcon="plus"
+                                class="h-4 w-4 shrink-0 text-primary"
+                            ></svg>
+                            <span class="truncate">{{
+                                t('hotkeys.create_profile')
+                            }}</span>
                         }
                     </h3>
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-sm btn-square shrink-0"
+                        (click)="closeModal()"
+                        [title]="t('common.close')"
+                        [attr.aria-label]="t('common.close')"
+                    >
+                        <svg lucideIcon="x" class="h-4 w-4"></svg>
+                    </button>
                 </div>
 
                 <!-- Body -->
-                <div class="px-6 py-4 space-y-4 overflow-y-auto">
+                <div class="modal-body">
                     <!-- Title Input -->
-                    <div class="flex flex-col gap-1 flex gap-2">
-                        <label class="label py-0">
-                            <span
-                                class="text-xs font-medium text-base-content/70"
-                                >{{ t('hotkeys.profile_title') }}</span
-                            >
+                    <div class="flex flex-col gap-1">
+                        <label
+                            class="text-xs font-medium text-base-content/70"
+                            for="modalProfileTitle"
+                        >
+                            {{ t('hotkeys.profile_title') }}
                         </label>
                         <input
+                            id="modalProfileTitle"
                             type="text"
-                            class="input input-sm"
+                            class="input input-sm w-full bg-input-surface"
                             [(ngModel)]="newProfileTitle"
                             [placeholder]="
                                 t('hotkeys.profile_title_placeholder')
@@ -316,107 +742,150 @@
                     </div>
 
                     <!-- Hotkeys List -->
-                    <div class="flex flex-col gap-1">
-                        <div class="flex justify-between items-center mb-2">
-                            <label class="label py-1">
+                    <div class="flex flex-col gap-2">
+                        <div
+                            class="flex flex-wrap justify-between items-center gap-2"
+                        >
+                            <div class="flex items-center gap-2">
                                 <span
                                     class="text-xs font-medium text-base-content/70"
                                     >{{ t('hotkeys.hotkeys_list') }}</span
                                 >
-                            </label>
+                                <span class="tag-mono">{{
+                                    newProfileConfig.length
+                                }}</span>
+                            </div>
                             <button
-                                class="btn btn-xs btn-primary"
+                                type="button"
+                                class="btn btn-sm btn-primary gap-1.5"
                                 (click)="onAddHotkey()"
                             >
-                                <svg lucideIcon="plus" class="h-3 w-3"></svg>
-                                {{ t('hotkeys.add_hotkey') }}
+                                <svg
+                                    lucideIcon="plus"
+                                    class="h-3.5 w-3.5"
+                                ></svg>
+                                <span>{{ t('hotkeys.add_hotkey') }}</span>
                             </button>
                         </div>
 
                         @if (newProfileConfig.length > 0) {
                             <div
-                                class="border border-base-300 rounded-box overflow-hidden"
+                                class="border border-subtle rounded-box overflow-x-auto"
                             >
-                                <!-- List Header -->
-                                <div
-                                    class="grid grid-cols-[2rem_1fr_1fr_2.5rem] gap-2 px-3 py-2 text-xs font-medium text-base-content/50 bg-base-200/60 border-b border-base-300"
-                                >
-                                    <span class="text-center">#</span>
-                                    <span>{{ t('hotkeys.remark') }}</span>
-                                    <span>{{ t('hotkeys.content') }}</span>
-                                    <span></span>
-                                </div>
-                                <!-- List Items -->
-                                <div class="divide-y divide-base-200">
-                                    @for (
-                                        item of newProfileConfig;
-                                        track $index
-                                    ) {
-                                        <div
-                                            class="group grid grid-cols-[2rem_1fr_1fr_2.5rem] gap-2 items-center px-3 py-2 hover:bg-base-200/40 transition-colors"
-                                        >
-                                            <span
-                                                class="text-center text-xs font-mono text-base-content/50"
-                                                >{{ $index + 1 }}</span
-                                            >
-                                            <input
-                                                type="text"
-                                                class="input input-ghost input-xs w-full"
-                                                [(ngModel)]="item.label"
-                                                [placeholder]="
-                                                    t(
-                                                        'hotkeys.remark_placeholder'
-                                                    )
-                                                "
-                                            />
-                                            <input
-                                                type="text"
-                                                class="input input-ghost input-xs w-full"
-                                                [(ngModel)]="item.value"
-                                                [placeholder]="
-                                                    t(
-                                                        'hotkeys.content_placeholder'
-                                                    )
-                                                "
-                                            />
-                                            <button
-                                                class="btn btn-xs btn-ghost btn-square opacity-0 group-hover:opacity-100 text-error/70 hover:text-error hover:bg-error/10 transition-all"
-                                                (click)="onRemoveHotkey($index)"
-                                                [title]="t('hotkeys.delete')"
-                                            >
-                                                <svg
-                                                    lucideIcon="trash-2"
-                                                    class="h-3.5 w-3.5"
-                                                ></svg>
-                                            </button>
-                                        </div>
-                                    }
-                                </div>
+                                <table class="ide-table">
+                                    <thead>
+                                        <tr>
+                                            <th class="w-12 text-center">#</th>
+                                            <th>{{ t('hotkeys.remark') }}</th>
+                                            <th>{{ t('hotkeys.content') }}</th>
+                                            <th class="w-16 text-right">
+                                                {{ t('hotkeys.actions') }}
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @for (
+                                            item of newProfileConfig;
+                                            track $index
+                                        ) {
+                                            <tr>
+                                                <td
+                                                    class="text-center font-mono text-xs text-base-content/50 tabular-nums"
+                                                >
+                                                    {{ $index + 1 }}
+                                                </td>
+                                                <td>
+                                                    <input
+                                                        type="text"
+                                                        class="input input-sm w-full bg-input-surface"
+                                                        [(ngModel)]="item.label"
+                                                        [placeholder]="
+                                                            t(
+                                                                'hotkeys.remark_placeholder'
+                                                            )
+                                                        "
+                                                    />
+                                                </td>
+                                                <td>
+                                                    <input
+                                                        type="text"
+                                                        class="input input-sm w-full bg-input-surface font-mono"
+                                                        [(ngModel)]="item.value"
+                                                        [placeholder]="
+                                                            t(
+                                                                'hotkeys.content_placeholder'
+                                                            )
+                                                        "
+                                                    />
+                                                </td>
+                                                <td class="text-right">
+                                                    <button
+                                                        type="button"
+                                                        class="btn btn-danger btn-sm btn-square"
+                                                        (click)="
+                                                            onRemoveHotkey(
+                                                                $index
+                                                            )
+                                                        "
+                                                        [title]="
+                                                            t('hotkeys.delete')
+                                                        "
+                                                        [attr.aria-label]="
+                                                            t('hotkeys.delete')
+                                                        "
+                                                    >
+                                                        <svg
+                                                            lucideIcon="trash-2"
+                                                            class="h-3.5 w-3.5"
+                                                        ></svg>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
                             </div>
                         } @else {
                             <div
-                                class="text-center py-8 text-base-content/70 bg-base-200/30 rounded-box border border-base-200 border-dashed"
+                                class="border border-subtle bg-elevated rounded-box"
                             >
-                                <svg
-                                    lucideIcon="keyboard"
-                                    class="h-8 w-8 mx-auto mb-2 text-base-content/30"
-                                ></svg>
-                                <p class="text-sm">
-                                    {{ t('hotkeys.no_hotkeys_yet') }}
-                                </p>
+                                <app-empty-state
+                                    icon="keyboard"
+                                    messageKey="hotkeys.no_hotkeys_yet"
+                                    size="sm"
+                                />
+                            </div>
+                        }
+
+                        @if (newProfileConflicts.length > 0) {
+                            <div class="alert-box alert-warn items-center">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <svg
+                                        lucideIcon="alert-triangle"
+                                        class="h-4 w-4 shrink-0 text-warning"
+                                    ></svg>
+                                    <span class="text-xs">{{
+                                        t('hotkeys.conflict_hint', {
+                                            values: conflictValuesText,
+                                        })
+                                    }}</span>
+                                </div>
                             </div>
                         }
                     </div>
                 </div>
 
                 <!-- Footer -->
-                <div
-                    class="px-6 py-4 border-t border-base-200 flex justify-end gap-2 shrink-0 bg-base-100"
-                >
-                    <button class="btn btn-ghost btn-sm" (click)="closeModal()">
+                <div class="modal-foot shrink-0">
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-sm"
+                        (click)="closeModal()"
+                    >
                         {{ t('hotkeys.cancel') }}
                     </button>
                     <button
+                        type="button"
                         class="btn btn-primary btn-sm"
                         (click)="onCreateProfile()"
                         [disabled]="
@@ -432,157 +901,116 @@
                     </button>
                 </div>
             </div>
-            <div class="modal-backdrop"></div>
-        </div>
-    }
-
-    @if (showCreateDefaultHotkeysModal) {
-        <div class="modal modal-open">
-            <div class="modal-box">
-                <h3 class="font-bold text-lg">
-                    {{ t('hotkeys.hotkeys_file_missing_title') }}
-                </h3>
-                <p class="py-4 text-sm">
-                    {{ t('hotkeys.hotkeys_file_missing_desc') }}
-                </p>
-                <div class="modal-action">
-                    <button
-                        class="btn btn-ghost"
-                        [disabled]="loading()"
-                        (click)="showCreateDefaultHotkeysModal = false"
-                    >
-                        {{ t('hotkeys.cancel') }}
-                    </button>
-                    <button
-                        class="btn btn-primary"
-                        [disabled]="loading()"
-                        (click)="onCreateDefaultHotkeys()"
-                    >
-                        @if (loading()) {
-                            <span class="loading loading-spinner"></span>
-                        }
-                        {{ t('hotkeys.create_default_hotkeys') }}
-                    </button>
-                </div>
-            </div>
-            <div
-                class="modal-backdrop"
-                (click)="showCreateDefaultHotkeysModal = false"
-            ></div>
+            <div class="modal-backdrop scrim-backdrop"></div>
         </div>
     }
 
     <!-- Delete Confirm Modal -->
     @if (showDeleteConfirm) {
         <div class="modal modal-open">
-            <div class="modal-box">
-                <h3 class="font-bold text-lg">
-                    {{ t('hotkeys.confirm_delete') }}
-                </h3>
-                <p class="py-4">{{ t('hotkeys.confirm_delete_desc') }}</p>
-                <div class="modal-action">
+            <div
+                class="modal-box max-w-md border border-strong bg-base-100 rounded-box p-0 overflow-hidden shadow-2xl"
+            >
+                <div class="modal-head">
+                    <h3 class="text-base font-semibold flex items-center gap-2">
+                        <svg
+                            lucideIcon="trash-2"
+                            class="h-4 w-4 shrink-0 text-error"
+                        ></svg>
+                        <span>{{ t('hotkeys.confirm_delete') }}</span>
+                    </h3>
                     <button
-                        class="btn btn-ghost"
+                        type="button"
+                        class="btn btn-ghost btn-sm btn-square shrink-0"
+                        (click)="showDeleteConfirm = false"
+                        [title]="t('common.close')"
+                        [attr.aria-label]="t('common.close')"
+                    >
+                        <svg lucideIcon="x" class="h-4 w-4"></svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-sm text-base-content/70">
+                        {{ t('hotkeys.confirm_delete_desc') }}
+                    </p>
+                </div>
+                <div class="modal-foot">
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-sm"
                         (click)="showDeleteConfirm = false"
                     >
                         {{ t('hotkeys.cancel') }}
                     </button>
-                    <button class="btn btn-error" (click)="confirmDelete()">
+                    <button
+                        type="button"
+                        class="btn btn-danger btn-sm"
+                        (click)="confirmDelete()"
+                    >
                         {{ t('hotkeys.delete') }}
                     </button>
                 </div>
             </div>
             <div
-                class="modal-backdrop"
+                class="modal-backdrop scrim-backdrop"
                 (click)="showDeleteConfirm = false"
             ></div>
         </div>
     }
 
-    <!-- Clipboard Import Modal -->
+    <!-- Clipboard Import Modal (errors only; success uses inline notice) -->
     @if (showImportFromClipboardModal) {
         <div class="modal modal-open">
-            <div class="modal-box">
-                @if (clipboardImportSuccess) {
-                    <div class="text-center py-4">
+            <div
+                class="modal-box max-w-md border border-strong bg-base-100 rounded-box p-0 overflow-hidden shadow-2xl"
+            >
+                <div class="modal-head">
+                    <h3 class="text-base font-semibold flex items-center gap-2">
                         <svg
-                            lucideIcon="check-circle"
-                            class="h-12 w-12 mx-auto mb-2 text-success"
+                            lucideIcon="clipboard"
+                            class="h-4 w-4 shrink-0 text-primary"
                         ></svg>
-                        <h3 class="font-bold text-lg text-success">
-                            {{ t('hotkeys.import_success') }}
-                        </h3>
-                        <p class="text-sm text-base-content/70">
-                            {{ t('hotkeys.import_success_desc') }}
-                        </p>
-                    </div>
-                } @else {
-                    <h3 class="font-bold text-lg">
-                        {{ t('hotkeys.import_from_clipboard') }}
+                        <span>{{ t('hotkeys.import_from_clipboard') }}</span>
                     </h3>
-                    <div class="py-4">
-                        @if (clipboardImportError) {
-                            <div class="alert alert-error">
-                                <span class="text-xs">{{
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-sm btn-square shrink-0"
+                        (click)="closeClipboardModal()"
+                        [title]="t('common.close')"
+                        [attr.aria-label]="t('common.close')"
+                    >
+                        <svg lucideIcon="x" class="h-4 w-4"></svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    @if (clipboardImportError) {
+                        <div class="alert-box alert-err items-center">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <svg
+                                    lucideIcon="alert-circle"
+                                    class="h-4 w-4 shrink-0 text-error"
+                                ></svg>
+                                <span class="text-xs break-words">{{
                                     getDisplayText(clipboardImportError)
                                 }}</span>
                             </div>
-                        }
-                    </div>
-                    <div class="modal-action">
-                        <button
-                            class="btn btn-ghost"
-                            (click)="closeClipboardModal()"
-                        >
-                            {{ t('common.close') }}
-                        </button>
-                    </div>
-                }
-            </div>
-            <div class="modal-backdrop" (click)="closeClipboardModal()"></div>
-        </div>
-    }
-
-    <!-- Share Success Modal -->
-    @if (showShareSuccessModal) {
-        <div class="modal modal-open">
-            <div class="modal-box">
-                <div class="text-center py-4">
-                    <svg
-                        lucideIcon="check-circle"
-                        class="h-12 w-12 mx-auto mb-2 text-success"
-                    ></svg>
-                    <h3 class="font-bold text-lg text-success">
-                        {{ t('hotkeys.share_success') }}
-                    </h3>
-                    <p class="text-sm text-base-content/70">
-                        {{ t('hotkeys.share_success_desc') }}
-                    </p>
+                        </div>
+                    }
+                </div>
+                <div class="modal-foot">
+                    <button
+                        type="button"
+                        class="btn btn-sm"
+                        (click)="closeClipboardModal()"
+                    >
+                        {{ t('common.close') }}
+                    </button>
                 </div>
             </div>
             <div
-                class="modal-backdrop"
-                (click)="showShareSuccessModal = false"
+                class="modal-backdrop scrim-backdrop"
+                (click)="closeClipboardModal()"
             ></div>
-        </div>
-    }
-
-    <!-- Share Error Alert -->
-    @if (shareError) {
-        <div class="alert alert-error mt-4">
-            <svg lucideIcon="alert-circle" class="h-4 w-4"></svg>
-            <span class="text-xs">{{ shareError }}</span>
-            <button class="btn btn-ghost btn-xs" (click)="shareError = null">
-                ✕
-            </button>
-        </div>
-    }
-
-    <!-- Error Alert -->
-    @if (error()) {
-        <div class="alert alert-error mt-4">
-            <svg lucideIcon="alert-circle" class="h-4 w-4"></svg>
-            <span class="text-xs">{{ getDisplayText(error()) }}</span>
         </div>
     }
 </div>

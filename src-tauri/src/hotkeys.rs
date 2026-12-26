@@ -260,7 +260,7 @@ fn resolve_existing_hotkeys_path(game_path: &str) -> Option<PathBuf> {
         }
     }
 
-    let game_dir_path = Path::new(game_path).join("hotkeys.xml");
+    let game_dir_path = game_dir(game_path).join("hotkeys.xml");
     if game_dir_path.exists() {
         return Some(game_dir_path);
     }
@@ -273,7 +273,16 @@ fn resolve_writable_hotkeys_path(game_path: &str) -> PathBuf {
         return path;
     }
 
-    Path::new(game_path).join("hotkeys.xml")
+    game_dir(game_path).join("hotkeys.xml")
+}
+
+/// Fallback hotkeys directory derived from the configured game path.
+///
+/// A historical saved macOS selection may point at the `RunningWithRifles.app`
+/// bundle itself; `hotkeys.xml` lives in the game root, one level above it, so
+/// normalize before joining (other platforms: path returned unchanged).
+fn game_dir(game_path: &str) -> PathBuf {
+    crate::directories::normalize_macos_app(Path::new(game_path))
 }
 
 fn build_hotkeys_not_found_error(game_path: &str) -> String {
@@ -685,5 +694,26 @@ mod tests {
         assert_eq!(value["activeProfileId"], "legacy_profile");
         assert!(value["profiles"][0].get("created_at").is_none());
         assert!(value["profiles"][0].get("updated_at").is_none());
+    }
+
+    #[test]
+    fn game_dir_normalizes_saved_macos_app_path() {
+        let root = PathBuf::from("games").join("RunningWithRifles");
+        let selections = [
+            root.join("RunningWithRifles.app"),
+            root.join("runningwithrifles.app"),
+            PathBuf::from(format!("{}/", root.join("runningwithrifles.app").display())),
+        ];
+        for selected in selections {
+            assert_eq!(
+                game_dir(selected.to_string_lossy().as_ref()),
+                root,
+                "{}",
+                selected.display()
+            );
+        }
+
+        // A plain game-root path passes through unchanged.
+        assert_eq!(game_dir(root.to_string_lossy().as_ref()), root);
     }
 }

@@ -1,36 +1,50 @@
-<div class="card bg-base-100 border border-base-300 mb-6" *transloco="let t">
-    <div class="card-body">
-        <div class="flex flex-wrap justify-between items-start gap-4">
-            <div class="min-w-0 flex-1">
-                <h2
-                    class="card-title text-sm uppercase text-base-content/70 tracking-wider"
-                >
-                    {{ t('settings.gameLog.title') }}
-                </h2>
-                <p class="text-xs text-base-content/70 mt-1">
-                    {{ t('settings.gameLog.description') }}
-                </p>
-            </div>
-            <div class="flex items-center gap-2">
-                <button
-                    class="btn btn-primary btn-sm"
-                    (click)="onOpenGameLog()"
-                    [disabled]="revealingGameLogSig()"
-                >
-                    @if (revealingGameLogSig()) {
-                        <span class="loading loading-spinner loading-xs"></span>
-                    }
-                    <svg lucideIcon="external-link" class="h-4 w-4"></svg>
-                    {{ t('settings.gameLog.open') }}
-                </button>
-            </div>
+<section class="panel h-full" *transloco="let t">
+    <div class="panel-head">
+        <h2 class="panel-title flex items-center gap-2">
+            <svg
+                lucideIcon="scroll-text"
+                class="h-3.5 w-3.5 shrink-0 text-primary"
+            ></svg>
+            {{ t('settings.gameLog.title') }}
+        </h2>
+        <span class="tag-mono shrink-0">rwr_game.log</span>
+    </div>
+
+    <div class="panel-body flex flex-col gap-3">
+        <p class="text-xs text-base-content/70">
+            {{ t('settings.gameLog.description') }}
+        </p>
+
+        <div>
+            <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                (click)="onOpenGameLog()"
+                [disabled]="revealingGameLogSig()"
+            >
+                @if (revealingGameLogSig()) {
+                    <span class="loading loading-spinner loading-xs"></span>
+                } @else {
+                    <svg lucideIcon="external-link" class="h-3.5 w-3.5"></svg>
+                }
+                {{ t('settings.gameLog.open') }}
+            </button>
         </div>
+
         @if (gameLogErrorKeySig(); as errKey) {
             @if (errKey) {
-                <div class="alert alert-error mt-4">
-                    <span class="text-sm">{{ t(errKey) }}</span>
+                <div class="alert-box alert-err items-center">
+                    <div class="flex items-center gap-2">
+                        <svg
+                            lucideIcon="alert-circle"
+                            class="h-4 w-4 shrink-0 text-error"
+                        ></svg>
+                        <span class="text-xs font-medium text-error">
+                            {{ t(errKey) }}
+                        </span>
+                    </div>
                 </div>
             }
         }
     </div>
-</div>
+</section>

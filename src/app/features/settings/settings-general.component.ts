@@ -1,5 +1,6 @@
 import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
+import { LucideDynamicIcon } from '@lucide/angular';
 import {
     SupportedLocale,
     LOCALES,
@@ -8,12 +9,12 @@ import {
 import { ThemeService } from '../../shared/services/theme.service';
 
 /**
- * Language and theme preference cards.
+ * Language and theme preference panel.
  */
 @Component({
     selector: 'app-settings-general',
     standalone: true,
-    imports: [TranslocoDirective],
+    imports: [TranslocoDirective, LucideDynamicIcon],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './settings-general.component.html',
 })

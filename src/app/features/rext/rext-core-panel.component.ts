@@ -7,7 +7,6 @@ import {
 } from '@angular/core';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
-import { SectionTitleComponent } from '../../shared/components';
 import { RextCoreView, RextError } from '../../shared/models/rext.models';
 import {
     coreStatusIcon as resolveCoreStatusIcon,
@@ -22,7 +21,7 @@ import {
 @Component({
     selector: 'app-rext-core-panel',
     standalone: true,
-    imports: [TranslocoDirective, LucideDynamicIcon, SectionTitleComponent],
+    imports: [TranslocoDirective, LucideDynamicIcon],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext-core-panel.component.html',
 })
@@ -33,6 +32,7 @@ export class RextCorePanelComponent {
     readonly loading = input.required<boolean>();
 
     readonly update = output<void>();
+    readonly installFromPackage = output<void>();
     readonly enable = output<void>();
     readonly disable = output<void>();
     readonly uninstall = output<void>();

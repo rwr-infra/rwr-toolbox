@@ -2,7 +2,38 @@
     "app": {
         "title": "RWR Toolbox",
         "copyright": "© {{ year }} RWR Toolbox",
-        "welcome": "Welcome to RWR Toolbox"
+        "welcome": "Welcome to RWR Toolbox",
+        "sidebar": {
+            "collapse": "Collapse sidebar",
+            "expand": "Expand sidebar"
+        },
+        "breadcrumb": {
+            "root": "Workspace"
+        },
+        "palette": {
+            "title": "Global command palette",
+            "placeholder": "Search pages, actions…",
+            "no_results": "No matching results",
+            "type_page": "Page",
+            "type_action": "Action",
+            "action_launch": "Launch game",
+            "action_theme": "Cycle theme (auto / light / dark)",
+            "action_open_settings": "Open settings directory",
+            "action_toggle_drawer": "Toggle status drawer",
+            "action_shortcuts": "Keyboard shortcuts"
+        },
+        "cta": {
+            "join_selected_server": "Join selected server",
+            "game_path_invalid": "Game directory invalid",
+            "launch_failed": "Launch failed"
+        },
+        "drawer": {
+            "selected_server": "Selected server"
+        },
+        "update": {
+            "checking": "Checking…",
+            "dismiss": "Dismiss this update"
+        }
     },
     "menu": {
         "dashboard": "Dashboard",
@@ -37,7 +68,11 @@
         "mods_rwrmi": "RWRMI Mods",
         "mods_rwrmi_desc": "Install and package RWRMI mods",
         "mods_rext": "REXT Plugins",
-        "mods_rext_desc": "Manage REXT plugin packages"
+        "mods_rext_desc": "Manage REXT plugin packages",
+        "mods_rwrmi_short": "RWRMI",
+        "mods_rext_short": "REXT",
+        "mods_bundle": "Bundle Workshop",
+        "mods_assets": "Archived Mods"
     },
     "dashboard": {
         "gameDirMissingTitle": "Game install directory not configured",
@@ -47,18 +82,24 @@
         "statusOffline": "Offline",
         "playersScope": "Total global",
         "localModsTitle": "Local Mods",
-        "localModsDesc": "Installed",
+        "localModsDesc": "Packages scanned",
         "quickActions": "Quick Actions",
         "dataSyncTitle": "Data Sync",
         "dataSyncDesc": "Force manual refresh",
         "refresh": "Refresh",
+        "pingFavorites": "Ping Favorites",
+        "checkUpdates": "Check Updates",
         "noActivity": "No activity recorded",
         "activities": {
-            "welcome": "Welcome to RWR Toolbox",
-            "welcome_desc": "Your toolkit is ready to use",
             "latest_update": "Latest Update: v{{ version }}",
             "view_details": "View details in About page"
-        }
+        },
+        "gameDirInvalidTitle": "Game install directory validation failed",
+        "gameDirInvalidDesc": "The configured game install directory is invalid. Local mod, REXT plugin and game data scanning features are unavailable; re-validate it in Settings.",
+        "favoriteServers": "Favorite Servers (One-click Join)",
+        "browseAllServers": "Browse All Servers",
+        "noFavoriteServers": "No favorite servers yet",
+        "noFavoriteServersDesc": "Star a server in the server list to join it from here with one click."
     },
     "about_page": {
         "title": "About RWR Toolbox",
@@ -68,7 +109,21 @@
         "downloadRelease": "Download from GitHub Releases",
         "versionHistoryTitle": "Version History",
         "changelogUnavailable": "Changelog not available.",
-        "footer": "Created with ❤️ for the RWR Community"
+        "footer": "Created with ❤️ for the RWR Community",
+        "copyLink": "Copy Link",
+        "checkUpdateBannerTitle": "Check for Updates",
+        "checkUpdateBannerDesc": "Run a manual check against GitHub Releases; the current version badge sits at the top right.",
+        "checkUpdate": "Check Now",
+        "checking": "Checking…",
+        "appInfoTitle": "App Info",
+        "frontendStack": "Frontend",
+        "desktopKernel": "Desktop Kernel",
+        "viewportBaseline": "Viewport Baseline",
+        "repoLabel": "Repository",
+        "updateError": "Update check failed",
+        "updateUpToDate": "You're on the latest version v{{ version }}.",
+        "updateIdle": "Not checked yet — click \"Check Now\" above for the latest status.",
+        "changelogEmpty": "No version history available."
     },
     "common": {
         "status_panel": "Status Panel",
@@ -85,6 +140,7 @@
         "players_online": "Players Online",
         "recent_activity": "Recent Activity",
         "last_update": "Last update: Just now",
+        "last_update_label": "Last update",
         "close": "Close",
         "yes": "Yes",
         "no": "No",
@@ -93,7 +149,17 @@
         "retry": "Retry",
         "empty": "No data",
         "notFoundTitle": "Page not found",
-        "notFoundDescription": "The page you are looking for does not exist."
+        "notFoundDescription": "The page you are looking for does not exist.",
+        "api_connecting": "Connecting",
+        "api_error": "API Error",
+        "api_idle": "API Idle",
+        "last_update_never": "No updates yet",
+        "last_update_at": "Last update: {{time}}",
+        "path_valid": "Valid",
+        "path_invalid": "Invalid",
+        "local_mods": "Local Mods",
+        "min": "Min",
+        "max": "Max"
     },
     "scrolling": {
         "tableOnly": "Table Scroll",
@@ -110,7 +176,12 @@
         "navigation": "Navigation",
         "global": "Global",
         "toggle_status": "Toggle Status Panel",
-        "close_modals": "Close Modals / Panels"
+        "close_modals": "Close Modals / Panels",
+        "open_palette": "Open global command palette",
+        "add_directory": "Quick add game directory (goes to Settings)",
+        "page_jump": "Page jump (Dashboard/Servers/Players/Data/RWRMI/Hotkeys/Settings/About)",
+        "open_shortcuts": "Open shortcuts reference",
+        "close_layers": "Close current modal / palette / drawer"
     },
     "settings": {
         "language": "Language",
@@ -122,7 +193,7 @@
         "paths": "Paths",
         "coming_soon": "Coming soon...",
         "gamePath": "Game Install Directory",
-        "gamePathHint": "RWR installation directory (e.g., a folder that contains 'media', or a Steam folder containing RunningWithRifles.app)",
+        "gamePathHint": "Select the RWR game folder (Windows: contains rwr_game.exe; Linux: contains rwr_game; macOS: parent folder containing RunningWithRifles.app)",
         "validatePath": "Save & Validate",
         "pathValid": "Valid game directory - {{ count }} packages found",
         "pathInvalid": "Invalid game directory",
@@ -147,7 +218,7 @@
             "notADirectory": "The path is not a directory",
             "accessDenied": "Access to the directory is denied",
             "missingMediaSubdirectory": "Directory must contain a 'media' subdirectory",
-            "packagesNotFound": "No game packages found in this directory",
+            "packagesNotFound": "No game data ('packages') found in this directory",
             "duplicateDirectory": "This directory is already in the list",
             "unknown": "An unknown error occurred",
             "gamePathNotSet": "Game install directory is not set"
@@ -160,8 +231,8 @@
             "path_not_found": "Please check if the path is correct and exists on your computer.",
             "not_a_directory": "Please select a folder, not a file.",
             "access_denied": "Please check if you have read permissions for this folder.",
-            "missing_media_subdirectory": "A valid RWR game or workshop directory must contain a 'media' folder.",
-            "packages_not_found": "No 'packages' folder found under the selected game installation directory.",
+            "missing_media_subdirectory": "Extra scan or workshop directories must contain a 'media' folder.",
+            "packages_not_found": "No game data ('packages') found in the selected folder. Make sure you picked the RWR game folder (Windows: contains rwr_game.exe; Linux: contains rwr_game; macOS: parent folder containing RunningWithRifles.app).",
             "duplicate_directory": "This directory has already been added to the list.",
             "null": "No errors detected."
         },
@@ -255,7 +326,9 @@
     "servers": {
         "title": "Servers",
         "refresh": "Refresh",
-        "ping_all": "Ping All",
+        "ping_all": "Ping Page",
+        "ping_timeout": "Timeout",
+        "ping_retry_hint": "Click to ping again",
         "filters": "Filters",
         "search": "Search",
         "search_placeholder": "Name, map, or country...",
@@ -303,7 +376,15 @@
             "version": "Version",
             "ping": "Ping",
             "action": "Action"
-        }
+        },
+        "subtitle": "Click a row to select a server; the top-left primary button becomes \"Join Selected Server\". All 18 columns with sorting are supported.",
+        "select_hint": "Click to select this server",
+        "deselect_hint": "Click again to deselect",
+        "join_selected": "Join Selected Server",
+        "load_error": "Failed to load the server list",
+        "capacity_empty": "Empty server",
+        "capacity_full": "Full server",
+        "capacity_percent": "{{ percent }}% full"
     },
     "players": {
         "title": "Players",
@@ -353,7 +434,31 @@
             "throwablesThrown": "Throws",
             "rankProgression": "XP",
             "rankName": "Rank"
-        }
+        },
+        "subtitle": "Single-database query (invasion / pacific / prereset_invasion) · Enter or button triggers the request · Cursor pagination and SID proximity window",
+        "clear_search": "Clear search",
+        "search_btn": "Search",
+        "search_hint": "Type a username, then press Enter or click Search to query (no live search).",
+        "errors": {
+            "network": "Failed to query player data: network error or the upstream service is unavailable. Please retry later.",
+            "parse": "Failed to parse player data: the upstream returned an unrecognized format.",
+            "unknown": "An unknown error occurred while querying player data.",
+            "cached_fallback": "Showing locally cached player data as a fallback (may be stale).",
+            "empty_title": "Query failed — no player data",
+            "empty_desc": "Check your network connection and click Retry to reload.",
+            "sid_missing_desc": "The SID anchor player was not found in the returned results. Exit SID mode or search again."
+        },
+        "sid_mode_label": "SID proximity mode · anchor:",
+        "sid_exit": "Exit SID mode",
+        "sid_tooltip": "Show the SID proximity window around this player",
+        "sid_window_range": "Rank {{from}}–{{to}} near anchor",
+        "sid_page_label": "SID window",
+        "share_card": "Share card",
+        "share_copied": "Summary copied",
+        "share_failed": "Copy failed",
+        "share_copy": "Copy summary",
+        "share_text": "{{username}} ({{db}}) K/D {{kd}} · Kills {{kills}} · Deaths {{deaths}} · XP {{xp}} · Time {{time}}",
+        "inspector_title": "Player Inspector"
     },
     "data": {
         "emptyState": {
@@ -362,7 +467,9 @@
             "goToSettings": "Go to Settings"
         },
         "scanningProgress": "Scanning: {{ completed }}/{{ total }} directories",
-        "rescanAll": "Rescan All"
+        "rescanAll": "Rescan All",
+        "title": "Game Data",
+        "subtitle": "Parallel media/packages XML scan · independent weapon/item column models, advanced numeric filters and structured detail panels"
     },
     "mods": {
         "title": "Local Mods",
@@ -405,7 +512,16 @@
             "files": "files",
             "estimatedSize": "Estimated Size",
             "selectAll": "Select All",
-            "invertSelection": "Invert"
+            "invertSelection": "Invert",
+            "subtitle": "Workshop auto-detect, three-step extract install and backup",
+            "installSuccess": "Mod installed successfully.",
+            "backupSuccess": "Backup created.",
+            "recoverSuccess": "Backup restored.",
+            "recoverConfirmText": "Restore the latest backup to the target directory? This overwrites the matching files.",
+            "errors": {
+                "noTargetPath": "No install target directory set. Configure it in Settings first.",
+                "noFilesSelected": "Select at least one file to install."
+            }
         },
         "bundle": {
             "title": "Bundle Local Mods",
@@ -430,7 +546,13 @@
             "step2": "Read config.json for metadata",
             "step3": "Include README.md as documentation",
             "step4": "Include CHANGELOG.md for version history",
-            "step5": "Extract media/ folder to game directory"
+            "step5": "Extract media/ folder to game directory",
+            "namingHint": "Recommended naming format",
+            "bundleSuccess": "Bundle packaged successfully.",
+            "configGenerated": "Generated config.json, README.md and CHANGELOG.md templates.",
+            "exampleTitle": "Mod title",
+            "exampleDescription": "Mod description",
+            "exampleAuthor": "Author"
         },
         "assets": {
             "onboardingTitle": "Mod Archive Not Enabled",
@@ -447,7 +569,8 @@
             "confirmDeleteTitle": "Confirm Delete",
             "confirmDeleteDesc": "Are you sure you want to delete \"{{ name }}\"? This action cannot be undone.",
             "confirmReinstallTitle": "Confirm Re-install",
-            "confirmReinstallDesc": "Are you sure you want to re-install \"{{ name }}\"? This will overwrite existing files in the game directory."
+            "confirmReinstallDesc": "Are you sure you want to re-install \"{{ name }}\"? This will overwrite existing files in the game directory.",
+            "reinstallQueued": "Wizard install opened: pick the files to write, then install."
         },
         "workshop": {
             "title": "Steam Workshop",
@@ -471,7 +594,15 @@
                 "rwrmi_target_missing": "The install target directory does not exist.",
                 "rwrmi_item_missing": "The Workshop item directory does not exist.",
                 "rwrmi_unsafe_path": "The Workshop item contains an unsafe path; the install was aborted."
-            }
+            },
+            "installableOnly": "Only items with a config.json zip in their root",
+            "metaFiles": "{{count}} mod package(s) · {{size}}",
+            "installSuccess": "Workshop content installed into the game directory."
+        },
+        "layout": {
+            "tabInstall": "Workshop & Wizard Install",
+            "tabBundle": "Bundle Workshop",
+            "tabAssets": "Archived Assets"
         }
     },
     "rext": {
@@ -716,7 +847,10 @@
             "uninstallTitle": "Uninstall RExtCore",
             "uninstallConfirm": "Uninstall \"{{ name }}\"? The game executable is restored from the pristine backup. Configuration is kept by default.",
             "update": "Update from package…",
-            "openBackups": "Open backups folder"
+            "openBackups": "Open backups folder",
+            "noAutoUpdate": "No auto-update",
+            "installFromPackage": "Install core from .rextpkg",
+            "installedHint": "RExtCore files are in place, but the game executable is not patched yet, so plugins are not loaded. Click Enable to apply the patch."
         },
         "status": {
             "installed": "Installed",
@@ -766,7 +900,14 @@
             "removeHint": "Remove this Workshop item from the list (files stay on disk; restore it in Settings)",
             "compatible": "Compatible",
             "incompatible": "Incompatible",
-            "corePackage": "Core package"
+            "corePackage": "Core package",
+            "installAll": "Install All ({{ count }})",
+            "installAllHint": "Automatically installs or updates RExtCore first, then installs and enables all compatible sub-plugins in dependency order",
+            "installAllProgress": "Installing {{ current }}/{{ total }}: {{ name }}",
+            "installAllNoCore": "RExtCore is not installed and no core package was found in the scanned directories.",
+            "installAllCoreBroken": "RExtCore is broken and no core package is available to repair it.",
+            "installAllMissingDep": "Plugin \"{{ plugin }}\" depends on \"{{ dependency }}\", which is neither installed nor available.",
+            "installAllCycle": "Circular dependency detected; cannot determine install order: {{ names }}"
         },
         "incompatible": {
             "title": "Invalid packages"
@@ -774,6 +915,15 @@
         "dialog": {
             "packageFilter": "REXT Plugin Package",
             "selectPackageTitle": "Select REXT Plugin Package"
+        },
+        "gate": {
+            "lockedNotInstalled": "RExtCore is not installed, so plugin management below is locked.",
+            "lockedDisabled": "RExtCore is disabled, so plugin management below is locked.",
+            "lockedBroken": "RExtCore is in a broken state, so plugin management below is locked.",
+            "lockedInstalled": "RExtCore is installed but not enabled yet, so plugin management below is locked.",
+            "actionInstall": "Install from .rextpkg",
+            "actionEnable": "Enable core",
+            "actionRepair": "Update core package to repair"
         }
     },
     "hotkeys": {
@@ -831,7 +981,21 @@
         "remark": "Remark",
         "content": "Content",
         "remark_placeholder": "Function name (e.g., Jump, Fire)",
-        "content_placeholder": "/skill"
+        "content_placeholder": "/skill",
+        "value_text": "Shout Text",
+        "read_parse_hint": "Parse order: %APPDATA%\\Running with rifles\\hotkeys.xml → <gamePath>\\hotkeys.xml",
+        "not_read_yet": "Not read yet",
+        "not_read_yet_desc": "Click \"Read from Game\" to load the current hotkeys.xml",
+        "apply_success": "Applied to game!",
+        "apply_success_desc": "The profile was written to the game's hotkeys.xml and set as the active profile.",
+        "share_failed": "Failed to share",
+        "create_default_success_desc": "Default hotkeys.xml was written and auto-imported as the active profile.",
+        "conflict_hint": "Duplicate values detected: {{ values }}",
+        "profiles_load_failed": "Failed to load profiles",
+        "save_failed": "Failed to save profiles",
+        "write_failed": "Failed to write hotkeys",
+        "open_editor_failed": "Failed to open external editor",
+        "active_badge": "Active"
     },
     "weapons": {
         "title": "Weapons",
@@ -898,6 +1062,7 @@
             "accuracy": "Accuracy",
             "chainVariants": "Related Variants",
             "close": "Close",
+            "templateError": "Template Error",
             "stances": {
                 "running": "Running",
                 "walking": "Walking",
@@ -999,6 +1164,11 @@
             "unsorted": "Unsorted",
             "ascending": "Click to sort ascending",
             "descending": "Click to sort descending"
+        },
+        "extendedAttributes": "Extended Attributes",
+        "consumes": "Consumes Item",
+        "modifiers": {
+            "noClass": "(no class)"
         }
     }
 }

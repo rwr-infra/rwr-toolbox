@@ -1,10 +1,19 @@
-import { Injectable, inject, signal, computed } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
 import { TranslocoService } from '@jsverse/transloco';
+import { finalize } from 'rxjs/operators';
+import type { Subscription } from 'rxjs';
 import { ServerService } from '../../servers/services/server.service';
 import { SettingsService } from '../../../core/services/settings.service';
 import { PingService } from '../../../core/services/ping.service';
 import { DirectoryService } from '../../settings/services/directory.service';
+import {
+    ApiConnectionState,
+    ShellStateService,
+} from '../../../core/services/shell-state.service';
+import { RWR_API_HOST } from '../../../shared/constants/api.constants';
+import type { ValidationResult } from '../../../shared/models/directory.models';
+import type { Server } from '../../../shared/models/server.models';
 
 // Derived from SettingsService.settings()
 const isTruthy = (v: unknown) => Boolean(v);
@@ -30,18 +39,8 @@ export interface Activity {
     title: string;
     description: string;
     timestamp: number;
+    dateLabel?: string;
     icon: string;
-}
-
-/**
- * System status information
- */
-export interface SystemStatus {
-    apiConnected: boolean;
-    apiPing: number | null;
-    cacheEnabled: boolean;
-    gamePathConfigured: boolean;
-    lastUpdate: number;
 }
 
 /**
@@ -55,6 +54,7 @@ export class DashboardService {
     private settingsService = inject(SettingsService);
     private pingService = inject(PingService);
     private directoryService = inject(DirectoryService);
+    private shellState = inject(ShellStateService);
 
     private gameDirConfiguredSig = computed(() =>
         isTruthy(this.settingsService.settings().gameInstallDirectory),
@@ -68,10 +68,22 @@ export class DashboardService {
         'loading',
     );
     private apiPingState = signal<number | null>(null);
+    private lastApiUpdatedAtState = signal<number | null>(null);
+    private pingingFavoritesState = signal<boolean>(false);
+    private pingingFavoriteIdsState = signal<Set<string>>(new Set());
+    private gameLogErrorKeyState = signal<string | null>(null);
+    private revealingGameLogState = signal<boolean>(false);
+    /** True while the dashboard is mounted; gates shell API-status writes. */
+    private dashboardActive = false;
 
     readonly activitiesSig = this.activitiesState.asReadonly();
     readonly apiStatusSig = this.apiStatusState.asReadonly();
     readonly apiPingSig = this.apiPingState.asReadonly();
+    readonly pingingFavoritesSig = this.pingingFavoritesState.asReadonly();
+    readonly pingingFavoriteIdsSig = this.pingingFavoriteIdsState.asReadonly();
+    readonly gameLogErrorKeySig = this.gameLogErrorKeyState.asReadonly();
+    readonly revealingGameLogSig = this.revealingGameLogState.asReadonly();
+    readonly apiEndpointHost = computed(() => RWR_API_HOST);
 
     /**
      * Aggregated dashboard statistics.
@@ -96,7 +108,7 @@ export class DashboardService {
             ),
             apiStatus: this.apiStatusSig(),
             apiPing: this.apiPingSig(),
-            lastUpdate: Date.now(),
+            lastUpdate: this.lastApiUpdatedAtState() ?? 0,
         };
     });
 
@@ -106,15 +118,100 @@ export class DashboardService {
     readonly activities = this.activitiesSig;
 
     /**
-     * System status summary
+     * Game install directory validation result, refreshed alongside the
+     * dashboard data. `null` means "not validated yet" or "no directory set".
      */
-    readonly systemStatus = computed<SystemStatus>(() => ({
-        apiConnected: this.apiStatusSig() === 'online',
-        apiPing: this.apiPingSig(),
-        cacheEnabled: true,
-        gamePathConfigured: this.gameDirConfiguredSig(),
-        lastUpdate: Date.now(),
-    }));
+    private gamePathValidationState = signal<ValidationResult | null>(null);
+    readonly gamePathValidation = this.gamePathValidationState.asReadonly();
+
+    /**
+     * Warning state for the game-path banner: no directory configured
+     * ("missing") or the configured directory failed validation ("invalid").
+     */
+    readonly gamePathWarning = computed<'missing' | 'invalid' | null>(() => {
+        if (!this.gameDirConfiguredSig()) {
+            return 'missing';
+        }
+        const validation = this.gamePathValidationState();
+        return validation !== null && !validation.valid ? 'invalid' : null;
+    });
+
+    /**
+     * Favorited servers resolved against the live server list, in list order.
+     */
+    readonly favoriteServers = computed<Server[]>(() => {
+        const favoriteIds = new Set(
+            this.settingsService.getFavorites('server'),
+        );
+        return this.serverService
+            .serversSig()
+            .filter((server) => favoriteIds.has(server.id));
+    });
+
+    /**
+     * Mirror dashboard telemetry into the app shell so the status drawer and
+     * bottom bar stay in sync with the real stats sources.
+     */
+    private readonly shellTelemetrySync = effect(() => {
+        const stats = this.stats();
+        this.shellState.setTelemetryCounts({
+            serverCount: stats.serverCount,
+            onlinePlayerCount: stats.playerCount,
+            localModCount: stats.modCount,
+        });
+    });
+
+    private static toShellApiStatus(
+        status: DashboardStats['apiStatus'],
+    ): ApiConnectionState {
+        switch (status) {
+            case 'online':
+                return 'connected';
+            case 'loading':
+                return 'connecting';
+            default:
+                return 'error';
+        }
+    }
+
+    /**
+     * Update the dashboard ping state and, while the dashboard is mounted,
+     * mirror it to the app shell. After navigating away the shell status
+     * belongs to the destination page (e.g. Servers), so late dashboard
+     * responses must not overwrite it or its timestamp.
+     */
+    private updateApiStatus(
+        status: DashboardStats['apiStatus'],
+        updatedAt?: number | null,
+    ): void {
+        this.apiStatusState.set(status);
+        const effectiveUpdatedAt =
+            updatedAt === null ? null : (updatedAt ?? Date.now());
+        if (effectiveUpdatedAt !== null) {
+            this.lastApiUpdatedAtState.set(effectiveUpdatedAt);
+        }
+        if (this.dashboardActive) {
+            this.shellState.setApiStatus(
+                DashboardService.toShellApiStatus(status),
+                updatedAt,
+            );
+        }
+    }
+
+    /**
+     * Validate the configured game install directory (best effort).
+     */
+    async validateGamePath(): Promise<void> {
+        const directory =
+            this.settingsService.getGameInstallDirectory()?.trim() ?? '';
+        if (!directory) {
+            this.gamePathValidationState.set(null);
+            return;
+        }
+        this.gamePathValidationState.set(
+            await this.settingsService.validateGameInstallDirectory(directory),
+        );
+    }
 
     /**
      * Add an activity to the log
@@ -133,29 +230,30 @@ export class DashboardService {
     }
 
     private pingInterval: any;
+    private favoritePingSubscription: Subscription | null = null;
+    private rowFavoritePingSubscriptions = new Map<string, Subscription>();
 
     /**
      * Start periodic ping to RWR API
      */
     private startPingInterval(): void {
         if (this.pingInterval) return;
+        this.dashboardActive = true;
 
         const performPing = () => {
-            // Ping RWR official site to check latency
-            this.pingService
-                .pingServer('rwr.runningwithrifles.com', 80)
-                .subscribe({
-                    next: (result) => {
-                        this.apiPingState.set(result.ping);
-                        this.apiStatusState.set(
-                            result.ping !== null ? 'online' : 'offline',
-                        );
-                    },
-                    error: () => {
-                        this.apiPingState.set(null);
-                        this.apiStatusState.set('offline');
-                    },
-                });
+            // Ping the active RWR API host to check latency
+            this.pingService.pingServer(RWR_API_HOST, 80).subscribe({
+                next: (result) => {
+                    this.apiPingState.set(result.ping);
+                    this.updateApiStatus(
+                        result.ping !== null ? 'online' : 'offline',
+                    );
+                },
+                error: () => {
+                    this.apiPingState.set(null);
+                    this.updateApiStatus('offline');
+                },
+            });
         };
 
         // Immediate ping
@@ -169,9 +267,141 @@ export class DashboardService {
      * Stop ping interval
      */
     stopPingInterval(): void {
+        this.dashboardActive = false;
         if (this.pingInterval) {
             clearInterval(this.pingInterval);
             this.pingInterval = null;
+        }
+        this.favoritePingSubscription?.unsubscribe();
+        this.favoritePingSubscription = null;
+        this.rowFavoritePingSubscriptions.forEach((sub) => sub.unsubscribe());
+        this.rowFavoritePingSubscriptions.clear();
+        this.pingingFavoritesState.set(false);
+        this.pingingFavoriteIdsState.set(new Set());
+    }
+
+    /**
+     * Ping favorited servers once and update their latencies in ServerService.
+     */
+    pingFavoriteServers(force = false): void {
+        if (!force && !this.settingsService.settings().enablePing) {
+            return;
+        }
+        const seen = new Set<string>();
+        const targetServers = this.favoriteServers()
+            .filter((s) => Boolean(s.address && s.port))
+            .filter((s) => {
+                if (seen.has(s.id)) return false;
+                seen.add(s.id);
+                return true;
+            });
+        if (targetServers.length === 0) {
+            return;
+        }
+        const targetIds = targetServers.map((s) => s.id);
+        const targets = targetServers.map((s) => ({
+            address: s.address,
+            port: s.port,
+        }));
+        this.favoritePingSubscription?.unsubscribe();
+        this.pingingFavoritesState.set(true);
+        this.pingingFavoriteIdsState.update((prev) => {
+            const next = new Set(prev);
+            targetIds.forEach((id) => next.add(id));
+            return next;
+        });
+        this.favoritePingSubscription = this.pingService
+            .pingServers(targets)
+            .pipe(
+                finalize(() => {
+                    this.pingingFavoritesState.set(false);
+                    this.pingingFavoriteIdsState.update((prev) => {
+                        const next = new Set(prev);
+                        targetIds.forEach((id) => next.delete(id));
+                        return next;
+                    });
+                    this.favoritePingSubscription = null;
+                }),
+            )
+            .subscribe((results) => {
+                results.forEach((result) => {
+                    this.serverService.updateServerPing(
+                        result.address,
+                        result.ping,
+                    );
+                });
+            });
+    }
+
+    /**
+     * Ping a single favorited server row and update its latency state.
+     */
+    pingFavoriteServer(server: Server): void {
+        if (
+            !server.address ||
+            !server.port ||
+            this.pingingFavoriteIdsState().has(server.id)
+        ) {
+            return;
+        }
+        this.pingingFavoriteIdsState.update((prev) => {
+            const next = new Set(prev);
+            next.add(server.id);
+            return next;
+        });
+        const sub = this.pingService
+            .pingServer(server.address, server.port)
+            .pipe(
+                finalize(() => {
+                    this.pingingFavoriteIdsState.update((prev) => {
+                        const next = new Set(prev);
+                        next.delete(server.id);
+                        return next;
+                    });
+                    this.rowFavoritePingSubscriptions.delete(server.id);
+                }),
+            )
+            .subscribe((result) => {
+                this.serverService.updateServerPing(
+                    result.address,
+                    result.ping,
+                );
+            });
+        this.rowFavoritePingSubscriptions.set(server.id, sub);
+    }
+
+    /**
+     * Reveal rwr_game.log in the OS file manager, recording localized errors.
+     */
+    async openGameLog(): Promise<void> {
+        if (this.revealingGameLogState()) {
+            return;
+        }
+        this.revealingGameLogState.set(true);
+        this.gameLogErrorKeyState.set(null);
+        try {
+            const res = await invoke<{
+                kind: string;
+                expectedPath?: string;
+                message?: string;
+            }>('reveal_rwr_game_log');
+            if (res.kind === 'notFound') {
+                this.gameLogErrorKeyState.set('settings.gameLog.notFound');
+            } else if (res.kind === 'failed') {
+                console.error(
+                    '[Dashboard] reveal rwr_game.log failed:',
+                    res.message,
+                );
+                this.gameLogErrorKeyState.set('settings.gameLog.error');
+            }
+        } catch (error) {
+            console.error(
+                '[Dashboard] reveal_rwr_game_log invoke failed:',
+                error,
+            );
+            this.gameLogErrorKeyState.set('settings.gameLog.error');
+        } finally {
+            this.revealingGameLogState.set(false);
         }
     }
 
@@ -179,12 +409,17 @@ export class DashboardService {
      * Refresh dashboard data
      */
     refresh(): void {
+        void this.validateGamePath();
         this.serverService.fetchServers(true).subscribe({
-            next: () => {
-                this.apiStatusState.set('online');
+            next: (response) => {
+                this.updateApiStatus(
+                    response.fromCache ? 'offline' : 'online',
+                    response.timestamp,
+                );
+                this.pingFavoriteServers();
             },
             error: () => {
-                this.apiStatusState.set('offline');
+                this.updateApiStatus('offline');
             },
         });
         void this.syncChangelog();
@@ -198,7 +433,7 @@ export class DashboardService {
             const content = await invoke<string>('get_changelog');
             // Regex to extract the first version block (e.g. ## [0.1.0] - 2026-01-21)
             const versionMatch = content.match(
-                /##\s*\[(.*?)\]\s*-\s*(.*?)\n([\s\S]*?)(?=\n##|$)/,
+                /##\s*\[(.*?)\]\s*-\s*(.*?)\r?\n([\s\S]*?)(?=\r?\n##|$)/,
             );
 
             if (versionMatch) {
@@ -212,11 +447,16 @@ export class DashboardService {
                 ) {
                     return;
                 }
-                // Extract the first few lines of description (remove markdown symbols)
-                const rawDesc = body.trim().split('\n')[0] || '';
-                const cleanDesc = rawDesc
-                    .replace(/^###?\s*/, '')
-                    .replace(/^-\s*/, '');
+                const firstItem = body
+                    .split(/\r?\n/)
+                    .map((line) => line.trim())
+                    .find((line) => line.length > 0 && !line.startsWith('#'));
+                const cleanDesc = (firstItem ?? '')
+                    .replace(/^[-*+]\s+/, '')
+                    .replace(/\*\*(.*?)\*\*/g, '$1')
+                    .replace(/`([^`]*)`/g, '$1')
+                    .replace(/\s+/g, ' ')
+                    .trim();
 
                 // Check if this version is already in activities to avoid duplicates
                 const exists = this.activitiesState().some((a) =>
@@ -229,7 +469,12 @@ export class DashboardService {
                             'dashboard.activities.latest_update',
                             { version },
                         ),
-                        description: `${date}: ${cleanDesc || this.transloco.translate('dashboard.activities.view_details')}`,
+                        description:
+                            cleanDesc ||
+                            this.transloco.translate(
+                                'dashboard.activities.view_details',
+                            ),
+                        dateLabel: date.trim(),
                         icon: 'refresh-cw',
                     });
                 }
@@ -243,18 +488,8 @@ export class DashboardService {
      * Initialize dashboard with default activities
      */
     initialize(): void {
-        this.activitiesState.set([
-            {
-                id: 'activity-welcome',
-                type: 'system',
-                title: this.transloco.translate('dashboard.activities.welcome'),
-                description: this.transloco.translate(
-                    'dashboard.activities.welcome_desc',
-                ),
-                timestamp: Date.now(),
-                icon: 'box',
-            },
-        ]);
+        this.dashboardActive = true;
+        this.activitiesState.set([]);
 
         // Initial refresh (which also syncs changelog)
         this.refresh();
