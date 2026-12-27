@@ -211,6 +211,22 @@ export interface RextEnabledOrderView {
     enabled: string[];
 }
 
+export type RextPluginFileKind = 'config' | 'log';
+
+export interface RextPluginFileEntryView {
+    relPath: string;
+    name: string;
+    size: number;
+    modifiedMs: number;
+}
+
+export interface RextPluginFileContentView {
+    path: string;
+    content: string;
+    size: number;
+    truncated: boolean;
+}
+
 /** One Workshop package rejected by protocol validation (spec §9.2). */
 export interface RextIncompatibleView {
     /** Package file name, or the full path when the name is unavailable. */
@@ -282,6 +298,8 @@ export interface RextInstallView {
     install: RextInstallReportView;
     /** Completed enable step for "install and enable". */
     enable?: RextEnableReportView;
+    /** Set when install committed but the follow-up enable step failed. */
+    enableError?: RextError;
 }
 
 /** Successful disable report (spec §9.10). */

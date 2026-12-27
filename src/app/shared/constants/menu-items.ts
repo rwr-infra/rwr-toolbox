@@ -64,6 +64,12 @@ export const MAIN_MENU_ITEMS: MenuItem[] = [
         description: 'menu.data_desc',
     },
     {
+        label: 'menu.saves',
+        icon: 'hard-drive',
+        link: '/saves',
+        description: 'menu.saves_desc',
+    },
+    {
         label: 'menu.hotkeys',
         icon: 'keyboard',
         link: '/hotkeys',

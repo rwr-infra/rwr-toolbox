@@ -7,7 +7,7 @@ use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 
 use super::constants::{BACKUP_FILE, CACHE_FOLDER, MOD_FOLDER};
-use super::extract::is_safe_relative_path;
+use super::extract::{is_safe_relative_path, validate_unique_destinations};
 
 /// Get backup path
 pub(super) fn get_backup_path() -> AnyhowResult<PathBuf> {
@@ -19,10 +19,14 @@ pub(super) fn get_backup_path() -> AnyhowResult<PathBuf> {
 /// Create a backup of the target files a new install would overwrite, using
 /// the user's cache/data dirs.
 pub(super) fn backup(
-    _mod_path: &str,
+    mod_path: &str,
     file_path_list: Vec<String>,
     target_path: &str,
 ) -> AnyhowResult<String> {
+    if !mod_path.is_empty() && Path::new(mod_path).is_file() {
+        let mut archive = zip::ZipArchive::new(File::open(mod_path)?)?;
+        validate_unique_destinations(&mut archive)?;
+    }
     let cache_dir = dirs::cache_dir().ok_or(anyhow!("Can't find cache_dir"))?;
     let prefix_path = cache_dir.join(CACHE_FOLDER);
     let backup_file = get_backup_path()?;
@@ -84,29 +88,28 @@ pub(super) fn backup_to(
         .compression_method(zip::CompressionMethod::Stored)
         .unix_permissions(0o775);
 
-    let walkdir = WalkDir::new(prefix_path);
-    let it = walkdir.into_iter();
+    if prefix_path.exists() {
+        let walkdir = WalkDir::new(prefix_path).max_open(10);
+        let mut buffer = Vec::new();
 
-    let it = it.filter_map(|e| e.ok());
+        // Loop info, write zip
+        for item in walkdir.into_iter() {
+            let entry = item?;
+            let path = entry.path();
+            let path_str = path.to_str().unwrap();
+            let clipped_path = path_str.replace(prefix_path.to_str().unwrap(), "");
+            let name = Path::new(&clipped_path);
 
-    let mut buffer = Vec::new();
+            if path.is_file() {
+                zip.start_file_from_path(name, options)?;
+                let mut f = File::open(path)?;
 
-    // Loop info, write zip
-    for entry in it {
-        let path = entry.path();
-        let path_str = path.to_str().unwrap();
-        let clipped_path = path_str.replace(prefix_path.to_str().unwrap(), "");
-        let name = Path::new(&clipped_path);
-
-        if path.is_file() {
-            zip.start_file_from_path(name, options)?;
-            let mut f = File::open(path)?;
-
-            f.read_to_end(&mut buffer)?;
-            zip.write_all(&buffer)?;
-            buffer.clear();
-        } else if !name.as_os_str().is_empty() {
-            zip.add_directory_from_path(name, options)?;
+                f.read_to_end(&mut buffer)?;
+                zip.write_all(&buffer)?;
+                buffer.clear();
+            } else if !name.as_os_str().is_empty() {
+                zip.add_directory_from_path(name, options)?;
+            }
         }
     }
 

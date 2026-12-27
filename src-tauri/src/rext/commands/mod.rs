@@ -19,6 +19,7 @@ mod error;
 mod error_map;
 mod ops;
 mod packages;
+mod plugin_files;
 mod plugin_ops;
 mod process;
 #[cfg(test)]
@@ -28,6 +29,7 @@ mod views;
 
 pub use self::backups::PruneReport;
 pub use self::error::SerializedError;
+pub use self::plugin_files::{PluginFileContentView, PluginFileEntryView};
 pub use self::views::{
     AvailablePackageView, CoreInstallView, CoreToggleView, CoreUninstallView, CoreUpdateView,
     DisableReportView, EnableReportView, EnabledOrderView, GameFileOutcomeView,
@@ -122,6 +124,73 @@ pub async fn rext_scan(
             "installer.thread_join_failed",
             "§9.2",
             format!("scan worker failed: {error}"),
+        )
+    })?
+}
+
+/// List config or log files for one installed sub-plugin (spec §4).
+///
+/// `async` on purpose: recursive directory walking and metadata reads must run
+/// on the blocking pool rather than the IPC/UI thread (same reason as `rext_scan`).
+#[tauri::command]
+pub async fn rext_list_plugin_files(
+    game_dir: String,
+    name: String,
+    kind: String,
+) -> Result<Vec<PluginFileEntryView>, SerializedError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        plugin_files::list_plugin_files(&game_dir, &name, &kind)
+    })
+    .await
+    .map_err(|error| {
+        SerializedError::new(
+            "installer.thread_join_failed",
+            "§4",
+            format!("plugin file list worker failed: {error}"),
+        )
+    })?
+}
+
+/// Read one config or log file for an installed sub-plugin (capped at 512 KiB).
+///
+/// `async` on purpose: canonicalization and bounded reads run on the blocking pool.
+#[tauri::command]
+pub async fn rext_read_plugin_file(
+    game_dir: String,
+    name: String,
+    kind: String,
+    rel_path: String,
+) -> Result<PluginFileContentView, SerializedError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        plugin_files::read_plugin_file(&game_dir, &name, &kind, &rel_path)
+    })
+    .await
+    .map_err(|error| {
+        SerializedError::new(
+            "installer.thread_join_failed",
+            "§4",
+            format!("plugin file read worker failed: {error}"),
+        )
+    })?
+}
+
+/// Open the config or log directory of one installed sub-plugin.
+#[tauri::command]
+pub async fn rext_open_plugin_dir(
+    app: AppHandle,
+    game_dir: String,
+    name: String,
+    kind: String,
+) -> Result<(), SerializedError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        plugin_files::open_plugin_dir(app, &game_dir, &name, &kind)
+    })
+    .await
+    .map_err(|error| {
+        SerializedError::new(
+            "installer.thread_join_failed",
+            "§4",
+            format!("plugin dir open worker failed: {error}"),
         )
     })?
 }

@@ -167,213 +167,222 @@
     </div>
 
     <!-- Collapsible Advanced Search Content Area -->
-    <div [@expandCollapse]="showAdvancedSearch() ? 'expanded' : 'collapsed'">
-        <div
-            class="p-3.5 bg-elevated overflow-visible"
-            [style.border-radius]="'0 0 var(--radius-box) var(--radius-box)'"
-        >
-            <!-- Range Filters -->
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
-                <!-- Encumbrance Range -->
-                <div class="flex flex-col gap-1">
-                    <label
-                        class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
-                    >
-                        {{ 'items.columns.encumbrance' | transloco }}
-                    </label>
-                    <div class="join w-full">
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.min' | transloco"
-                            [value]="filters().encumbrance?.min ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'encumbrance',
-                                    'min',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.max' | transloco"
-                            [value]="filters().encumbrance?.max ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'encumbrance',
-                                    'max',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
+    <div
+        class="collapsible-grid"
+        [attr.data-open]="showAdvancedSearch() ? 'true' : null"
+    >
+        <div class="collapsible-inner">
+            <div
+                class="p-3.5 bg-elevated overflow-visible"
+                [style.border-radius]="'0 0 var(--radius-box) var(--radius-box)'"
+            >
+                <!-- Range Filters -->
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
+                    <!-- Encumbrance Range -->
+                    <div class="flex flex-col gap-1">
+                        <label
+                            class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
+                        >
+                            {{ 'items.columns.encumbrance' | transloco }}
+                        </label>
+                        <div class="join w-full">
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.min' | transloco"
+                                [value]="filters().encumbrance?.min ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'encumbrance',
+                                        'min',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.max' | transloco"
+                                [value]="filters().encumbrance?.max ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'encumbrance',
+                                        'max',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                        </div>
                     </div>
-                </div>
 
-                <!-- Price Range -->
-                <div class="flex flex-col gap-1">
-                    <label
-                        class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
-                    >
-                        {{ 'items.columns.price' | transloco }}
-                    </label>
-                    <div class="join w-full">
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.min' | transloco"
-                            [value]="filters().price?.min ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'price',
-                                    'min',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.max' | transloco"
-                            [value]="filters().price?.max ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'price',
-                                    'max',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
+                    <!-- Price Range -->
+                    <div class="flex flex-col gap-1">
+                        <label
+                            class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
+                        >
+                            {{ 'items.columns.price' | transloco }}
+                        </label>
+                        <div class="join w-full">
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.min' | transloco"
+                                [value]="filters().price?.min ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'price',
+                                        'min',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.max' | transloco"
+                                [value]="filters().price?.max ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'price',
+                                        'max',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                        </div>
                     </div>
-                </div>
 
-                <!-- Time To Live Range -->
-                <div class="flex flex-col gap-1">
-                    <label
-                        class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
-                    >
-                        {{ 'items.columns.timeToLive' | transloco }}
-                    </label>
-                    <div class="join w-full">
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.min' | transloco"
-                            [value]="filters().timeToLive?.min ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'timeToLive',
-                                    'min',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.max' | transloco"
-                            [value]="filters().timeToLive?.max ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'timeToLive',
-                                    'max',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
+                    <!-- Time To Live Range -->
+                    <div class="flex flex-col gap-1">
+                        <label
+                            class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
+                        >
+                            {{ 'items.columns.timeToLive' | transloco }}
+                        </label>
+                        <div class="join w-full">
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.min' | transloco"
+                                [value]="filters().timeToLive?.min ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'timeToLive',
+                                        'min',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.max' | transloco"
+                                [value]="filters().timeToLive?.max ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'timeToLive',
+                                        'max',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                        </div>
                     </div>
-                </div>
 
-                <!-- Draggable Filter -->
-                <div class="flex flex-col gap-1">
-                    <label
-                        class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
-                    >
-                        {{ 'items.columns.draggable' | transloco }}
-                    </label>
-                    <select
-                        class="select select-xs bg-input-surface w-full"
-                        [value]="
-                            filters().draggable === true
-                                ? 'true'
-                                : filters().draggable === false
-                                  ? 'false'
-                                  : filters().draggable === 'missing'
-                                    ? 'missing'
-                                    : ''
-                        "
-                        (change)="
-                            onDraggableFilterChange($any($event.target).value)
-                        "
-                    >
-                        <option value="">
-                            {{ 'items.filters.allStates' | transloco }}
-                        </option>
-                        <option value="true">
-                            {{ 'common.yes' | transloco }}
-                        </option>
-                        <option value="false">
-                            {{ 'common.no' | transloco }}
-                        </option>
-                        <option value="missing">
-                            {{ 'items.filters.missing' | transloco }}
-                        </option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <!-- Exact Match Filters -->
-                <div class="flex flex-wrap gap-4">
-                    <label class="flex items-center cursor-pointer gap-2">
-                        <input
-                            type="checkbox"
-                            class="checkbox checkbox-xs checkbox-primary"
-                            [checked]="filters().canRespawnWith === true"
+                    <!-- Draggable Filter -->
+                    <div class="flex flex-col gap-1">
+                        <label
+                            class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
+                        >
+                            {{ 'items.columns.draggable' | transloco }}
+                        </label>
+                        <select
+                            class="select select-xs bg-input-surface w-full"
+                            [value]="
+                                filters().draggable === true
+                                    ? 'true'
+                                    : filters().draggable === false
+                                      ? 'false'
+                                      : filters().draggable === 'missing'
+                                        ? 'missing'
+                                        : ''
+                            "
                             (change)="
-                                onExactFilter(
-                                    'canRespawnWith',
-                                    $any($event.target).checked
-                                        ? true
-                                        : undefined
+                                onDraggableFilterChange(
+                                    $any($event.target).value
                                 )
                             "
-                        />
-                        <span class="text-xs">{{
-                            'weapons.filters.canRespawnWith' | transloco
-                        }}</span>
-                    </label>
-
-                    <label class="flex items-center cursor-pointer gap-2">
-                        <input
-                            type="checkbox"
-                            class="checkbox checkbox-xs checkbox-primary"
-                            [checked]="filters().inStock === true"
-                            (change)="
-                                onExactFilter(
-                                    'inStock',
-                                    $any($event.target).checked
-                                        ? true
-                                        : undefined
-                                )
-                            "
-                        />
-                        <span class="text-xs">{{
-                            'weapons.details.inStock' | transloco
-                        }}</span>
-                    </label>
+                        >
+                            <option value="">
+                                {{ 'items.filters.allStates' | transloco }}
+                            </option>
+                            <option value="true">
+                                {{ 'common.yes' | transloco }}
+                            </option>
+                            <option value="false">
+                                {{ 'common.no' | transloco }}
+                            </option>
+                            <option value="missing">
+                                {{ 'items.filters.missing' | transloco }}
+                            </option>
+                        </select>
+                    </div>
                 </div>
 
-                <!-- Clear Filters Button -->
-                <button
-                    type="button"
-                    class="btn btn-ghost btn-xs text-error gap-1"
-                    (click)="onClearFilters()"
+                <div
+                    class="flex flex-wrap items-center justify-between gap-3 pt-1"
                 >
-                    <svg lucideIcon="trash-2" class="h-3.5 w-3.5"></svg>
-                    {{ 'items.clearFilters' | transloco }}
-                </button>
+                    <!-- Exact Match Filters -->
+                    <div class="flex flex-wrap gap-4">
+                        <label class="flex items-center cursor-pointer gap-2">
+                            <input
+                                type="checkbox"
+                                class="checkbox checkbox-xs checkbox-primary"
+                                [checked]="filters().canRespawnWith === true"
+                                (change)="
+                                    onExactFilter(
+                                        'canRespawnWith',
+                                        $any($event.target).checked
+                                            ? true
+                                            : undefined
+                                    )
+                                "
+                            />
+                            <span class="text-xs">{{
+                                'weapons.filters.canRespawnWith' | transloco
+                            }}</span>
+                        </label>
+
+                        <label class="flex items-center cursor-pointer gap-2">
+                            <input
+                                type="checkbox"
+                                class="checkbox checkbox-xs checkbox-primary"
+                                [checked]="filters().inStock === true"
+                                (change)="
+                                    onExactFilter(
+                                        'inStock',
+                                        $any($event.target).checked
+                                            ? true
+                                            : undefined
+                                    )
+                                "
+                            />
+                            <span class="text-xs">{{
+                                'weapons.details.inStock' | transloco
+                            }}</span>
+                        </label>
+                    </div>
+
+                    <!-- Clear Filters Button -->
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-xs text-error gap-1"
+                        (click)="onClearFilters()"
+                    >
+                        <svg lucideIcon="trash-2" class="h-3.5 w-3.5"></svg>
+                        {{ 'items.clearFilters' | transloco }}
+                    </button>
+                </div>
             </div>
         </div>
     </div>

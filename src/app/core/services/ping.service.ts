@@ -145,31 +145,51 @@ export class PingService {
     private pingServersTauri(
         servers: ServerToPing[],
     ): Observable<PingResult[]> {
-        const run = async (): Promise<PingResult[]> => {
-            const results: PingResult[] = new Array(servers.length);
-            let nextIndex = 0;
-            const workerCount = Math.min(
-                PingService.MAX_CONCURRENT_PINGS,
-                servers.length,
-            );
-            const workers = Array.from({ length: workerCount }, async () => {
-                while (nextIndex < servers.length) {
-                    const currentIndex = nextIndex;
-                    nextIndex += 1;
-                    const server = servers[currentIndex];
-                    if (!server) {
-                        continue;
-                    }
-                    results[currentIndex] = await firstValueFrom(
-                        this.pingServerTauri(server.address, server.port),
-                    );
-                }
-            });
-            await Promise.all(workers);
-            return results;
-        };
+        return new Observable<PingResult[]>((subscriber) => {
+            let cancelled = false;
 
-        return from(run());
+            const run = async (): Promise<void> => {
+                const results: PingResult[] = [];
+                let nextIndex = 0;
+                const workerCount = Math.min(
+                    PingService.MAX_CONCURRENT_PINGS,
+                    servers.length,
+                );
+                const workers = Array.from(
+                    { length: workerCount },
+                    async () => {
+                        while (!cancelled && nextIndex < servers.length) {
+                            const currentIndex = nextIndex;
+                            nextIndex += 1;
+                            const server = servers[currentIndex];
+                            if (!server) {
+                                continue;
+                            }
+                            const result = await firstValueFrom(
+                                this.pingServerTauri(
+                                    server.address,
+                                    server.port,
+                                ),
+                            );
+                            if (!cancelled) {
+                                results[currentIndex] = result;
+                            }
+                        }
+                    },
+                );
+                await Promise.all(workers);
+                if (!cancelled) {
+                    subscriber.next(results.filter(Boolean));
+                    subscriber.complete();
+                }
+            };
+
+            void run();
+
+            return () => {
+                cancelled = true;
+            };
+        });
     }
 
     /**

@@ -1,0 +1,651 @@
+<div class="space-y-3.5" *transloco="let t">
+    <app-page-header
+        titleKey="saves.title"
+        icon="hard-drive"
+        descriptionKey="saves.subtitle"
+    >
+        <div actions class="flex flex-wrap items-center gap-2">
+            <button
+                type="button"
+                class="btn btn-sm gap-1.5 whitespace-nowrap"
+                (click)="onOpenRootFolder()"
+                [disabled]="!data()?.exists"
+            >
+                <svg
+                    lucideIcon="folder-open"
+                    class="h-3.5 w-3.5 shrink-0"
+                ></svg>
+                <span class="hidden sm:inline">{{
+                    t('saves.open_folder')
+                }}</span>
+            </button>
+            <button
+                type="button"
+                class="btn btn-primary btn-sm gap-1.5 whitespace-nowrap"
+                (click)="onRefresh()"
+                [disabled]="loading()"
+                [attr.aria-busy]="loading()"
+            >
+                <svg
+                    lucideIcon="refresh-cw"
+                    [class]="
+                        loading()
+                            ? 'h-3.5 w-3.5 shrink-0 animate-spin'
+                            : 'h-3.5 w-3.5 shrink-0'
+                    "
+                ></svg>
+                <span class="hidden sm:inline">{{ t('saves.refresh') }}</span>
+            </button>
+        </div>
+    </app-page-header>
+
+    @if (errorKey(); as errKey) {
+        <div class="alert-box alert-err items-center" role="alert">
+            <svg
+                lucideIcon="alert-circle"
+                class="h-4 w-4 shrink-0 text-error"
+            ></svg>
+            <div class="min-w-0 flex-1 text-xs">
+                <span class="font-medium">{{ t(errKey) }}</span>
+                @if (errorDetail(); as detail) {
+                    <span
+                        class="block break-all font-mono text-base-content/70"
+                    >
+                        {{ detail }}
+                    </span>
+                }
+            </div>
+        </div>
+    }
+
+    @if (loading() && !data()) {
+        <div class="panel">
+            <div class="panel-body flex items-center justify-center py-12">
+                <span class="loading loading-spinner loading-md"></span>
+            </div>
+        </div>
+    } @else if (data() && !data()!.exists) {
+        <section class="panel">
+            <app-empty-state
+                icon="folder-open"
+                size="lg"
+                messageKey="saves.not_found.title"
+                descriptionKey="saves.not_found.desc"
+            />
+        </section>
+    } @else if (data()) {
+        <!-- Career summary from summary_profile.xml -->
+        @if (summary(); as prof) {
+            <section class="panel">
+                <div class="panel-head">
+                    <app-section-title
+                        labelKey="saves.summary.title"
+                        icon="crosshair"
+                    >
+                        @if (prof.gameVersion) {
+                            <span trailing class="tag-mono tabular-nums">
+                                v{{ prof.gameVersion }}
+                            </span>
+                        }
+                    </app-section-title>
+                    <span
+                        class="font-mono text-xs text-base-content/70 truncate"
+                        [title]="data()!.rootPath"
+                    >
+                        {{ data()!.rootPath }}
+                    </span>
+                </div>
+                <div class="panel-body space-y-3">
+                    <div
+                        class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5"
+                    >
+                        <app-stat-card
+                            labelKey="saves.summary.kills"
+                            icon="crosshair"
+                        >
+                            <span value>{{
+                                prof.stats.kills.toLocaleString()
+                            }}</span>
+                        </app-stat-card>
+                        <app-stat-card
+                            labelKey="saves.summary.deaths"
+                            icon="heart"
+                        >
+                            <span value>{{
+                                prof.stats.deaths.toLocaleString()
+                            }}</span>
+                        </app-stat-card>
+                        <app-stat-card labelKey="saves.summary.kd" icon="zap">
+                            <span value>{{ kdRatio() }}</span>
+                        </app-stat-card>
+                        <app-stat-card
+                            labelKey="saves.summary.play_time"
+                            icon="activity"
+                        >
+                            <span value>{{
+                                formatDuration(prof.stats.timePlayedSecs)
+                            }}</span>
+                        </app-stat-card>
+                        <app-stat-card
+                            labelKey="saves.summary.longest_streak"
+                            icon="star"
+                        >
+                            <span value>{{
+                                prof.stats.longestKillStreak.toLocaleString()
+                            }}</span>
+                        </app-stat-card>
+                        <app-stat-card
+                            labelKey="saves.summary.vehicles_destroyed"
+                            icon="shield"
+                        >
+                            <span value>{{
+                                prof.stats.vehiclesDestroyed.toLocaleString()
+                            }}</span>
+                        </app-stat-card>
+                    </div>
+
+                    <div
+                        class="grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-subtle pt-3"
+                    >
+                        <app-label-value
+                            labelKey="saves.summary.targets_destroyed"
+                            [mono]="true"
+                        >
+                            {{ prof.stats.targetsDestroyed.toLocaleString() }}
+                        </app-label-value>
+                        <app-label-value
+                            labelKey="saves.summary.shots_fired"
+                            [mono]="true"
+                        >
+                            {{ prof.stats.shotsFired.toLocaleString() }}
+                        </app-label-value>
+                        <app-label-value
+                            labelKey="saves.summary.rank_progression"
+                            [mono]="true"
+                        >
+                            {{ formatFinite(prof.stats.rankProgression, 1) }}
+                        </app-label-value>
+                        <app-label-value
+                            labelKey="saves.summary.journal_completed"
+                            [mono]="true"
+                        >
+                            {{ prof.completedJournalCount }}
+                        </app-label-value>
+                    </div>
+                </div>
+            </section>
+        }
+
+        <!-- Savegame slots table -->
+        <section class="panel overflow-hidden">
+            <div class="panel-head flex-wrap gap-2">
+                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <div class="relative min-w-[180px] max-w-[280px] flex-1">
+                        <svg
+                            lucideIcon="search"
+                            class="pointer-events-none absolute top-1/2 left-2.5 z-10 h-3.5 w-3.5 -translate-y-1/2 text-base-content/50"
+                        ></svg>
+                        <input
+                            type="text"
+                            class="input input-sm bg-input-surface border-subtle w-full pl-8"
+                            [attr.aria-label]="t('saves.search')"
+                            [placeholder]="t('saves.search_placeholder')"
+                            [value]="searchTerm()"
+                            (input)="onSearchInput($event)"
+                        />
+                    </div>
+                    <select
+                        class="select select-sm bg-input-surface border-subtle max-w-[160px]"
+                        [attr.aria-label]="t('saves.filter_type')"
+                        [value]="typeFilter()"
+                        (change)="onTypeFilterChange($event)"
+                    >
+                        <option value="all">{{ t('saves.type.all') }}</option>
+                        <option value="campaign">
+                            {{ t('saves.type.campaign') }}
+                        </option>
+                        <option value="battle">
+                            {{ t('saves.type.battle') }}
+                        </option>
+                        <option value="default">
+                            {{ t('saves.type.default') }}
+                        </option>
+                        <option value="custom">
+                            {{ t('saves.type.custom') }}
+                        </option>
+                    </select>
+                </div>
+                <span class="tag-mono tabular-nums">
+                    {{ filteredSaves().length }}
+                </span>
+            </div>
+
+            @if (filteredSaves().length === 0) {
+                <div class="py-12 flex items-center justify-center">
+                    <app-empty-state
+                        icon="inbox"
+                        size="md"
+                        messageKey="saves.empty"
+                    />
+                </div>
+            } @else {
+                <div
+                    class="custom-scrollbar max-h-[max(220px,calc(100vh-420px))] overflow-auto"
+                >
+                    <table class="ide-table w-full min-w-[760px]">
+                        <thead>
+                            <tr>
+                                <th class="sticky top-0 z-20">
+                                    {{ t('saves.column.name') }}
+                                </th>
+                                <th class="sticky top-0 z-20">
+                                    {{ t('saves.column.type') }}
+                                </th>
+                                <th class="sticky top-0 z-20">
+                                    {{ t('saves.column.map') }}
+                                </th>
+                                <th class="sticky top-0 z-20">
+                                    {{ t('saves.column.faction') }}
+                                </th>
+                                <th class="sticky top-0 z-20">
+                                    {{ t('saves.column.soldier') }}
+                                </th>
+                                <th class="sticky top-0 z-20 text-right">
+                                    {{ t('saves.column.play_time') }}
+                                </th>
+                                <th class="sticky top-0 z-20 text-right">
+                                    {{ t('saves.column.size') }}
+                                </th>
+                                <th class="sticky top-0 z-20">
+                                    {{ t('saves.column.modified') }}
+                                </th>
+                                <th class="sticky top-0 z-20 text-right">
+                                    {{ t('saves.column.actions') }}
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (
+                                slot of filteredSaves();
+                                track slot.folderName
+                            ) {
+                                <tr
+                                    class="cursor-pointer"
+                                    [class.is-selected]="
+                                        selectedFolder() === slot.folderName
+                                    "
+                                    (click)="onSelectSave(slot)"
+                                >
+                                    <td class="font-mono text-xs font-medium">
+                                        <button
+                                            type="button"
+                                            class="text-left hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded-field cursor-pointer"
+                                            [attr.aria-expanded]="
+                                                selectedFolder() ===
+                                                slot.folderName
+                                            "
+                                            (click)="
+                                                onSelectSave(slot);
+                                                $event.stopPropagation()
+                                            "
+                                        >
+                                            {{ slot.folderName }}
+                                        </button>
+                                    </td>
+                                    <td>
+                                        <span
+                                            class="tag-mono"
+                                            [class]="
+                                                saveTypeBadgeClass(
+                                                    slot.saveType
+                                                )
+                                            "
+                                        >
+                                            {{
+                                                t('saves.type.' + slot.saveType)
+                                            }}
+                                        </span>
+                                    </td>
+                                    <td class="text-sm">
+                                        <div
+                                            class="inline-flex max-w-[200px] items-center gap-1 align-middle"
+                                        >
+                                            <span
+                                                class="truncate"
+                                                [title]="
+                                                    slot.header?.mapName || ''
+                                                "
+                                            >
+                                                {{
+                                                    slot.header?.mapName || '-'
+                                                }}
+                                            </span>
+                                            @if (slot.header?.mapPath) {
+                                                <button
+                                                    type="button"
+                                                    class="btn btn-ghost btn-xs btn-square shrink-0 text-base-content/50 hover:text-primary"
+                                                    [title]="
+                                                        t('mapPreview.button')
+                                                    "
+                                                    [attr.aria-label]="
+                                                        t('mapPreview.button')
+                                                    "
+                                                    (click)="
+                                                        onPreviewMap(
+                                                            slot,
+                                                            $event
+                                                        )
+                                                    "
+                                                >
+                                                    <svg
+                                                        lucideIcon="eye"
+                                                        class="h-3.5 w-3.5"
+                                                    ></svg>
+                                                </button>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td class="text-sm text-base-content/70">
+                                        {{ slot.header?.factionName || '-' }}
+                                    </td>
+                                    <td class="text-sm">
+                                        {{
+                                            slot.person?.name ||
+                                                slot.header?.localSoldierName ||
+                                                '-'
+                                        }}
+                                    </td>
+                                    <td
+                                        class="text-right font-mono text-xs tabular-nums"
+                                    >
+                                        {{
+                                            formatDuration(
+                                                slotPlayTimeSecs(slot)
+                                            )
+                                        }}
+                                    </td>
+                                    <td
+                                        class="text-right font-mono text-xs tabular-nums text-base-content/70"
+                                    >
+                                        {{ formatBytes(slot.totalSizeBytes) }}
+                                    </td>
+                                    <td
+                                        class="font-mono text-xs tabular-nums text-base-content/70 whitespace-nowrap"
+                                    >
+                                        {{ formatTimestamp(slot.modifiedMs) }}
+                                    </td>
+                                    <td class="text-right">
+                                        <button
+                                            type="button"
+                                            class="btn btn-ghost btn-xs btn-square"
+                                            [title]="t('saves.open_folder')"
+                                            (click)="
+                                                onOpenSlotFolder(slot, $event)
+                                            "
+                                        >
+                                            <svg
+                                                lucideIcon="folder-open"
+                                                class="h-3.5 w-3.5"
+                                            ></svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <!-- Selected save detail drawer -->
+        @if (selectedSave(); as slot) {
+            <div
+                class="fixed inset-0 z-40 m-0 scrim-backdrop"
+                (click)="onCloseDetail()"
+            ></div>
+            <aside
+                #drawerPanel
+                animate.leave="slide-out-panel"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="saves-drawer-title"
+                class="slide-in-panel fixed top-0 right-0 z-40 m-0 flex h-screen w-full max-w-[600px] sm:w-[540px] flex-col border-l border-strong bg-base-100"
+                [style.box-shadow]="'var(--shadow-popover)'"
+            >
+                <div
+                    class="flex shrink-0 items-center justify-between gap-2 border-b border-subtle bg-elevated px-4 py-3"
+                >
+                    <div id="saves-drawer-title" class="min-w-0 flex-1">
+                        <app-section-title
+                            labelKey="saves.detail.title"
+                            icon="file-text"
+                        >
+                            <span
+                                trailing
+                                class="tag-mono max-w-[220px] font-mono"
+                                [title]="slot.folderName"
+                            >
+                                <span class="min-w-0 truncate">{{
+                                    slot.folderName
+                                }}</span>
+                            </span>
+                        </app-section-title>
+                    </div>
+                    <button
+                        #drawerCloseBtn
+                        type="button"
+                        class="btn btn-ghost btn-sm btn-square shrink-0"
+                        [attr.aria-label]="t('saves.detail.close')"
+                        (click)="onCloseDetail()"
+                    >
+                        <svg lucideIcon="x" class="h-4 w-4"></svg>
+                    </button>
+                </div>
+
+                <div
+                    class="custom-scrollbar flex-1 space-y-4 overflow-y-auto p-4"
+                >
+                    @if (errorKey(); as errKey) {
+                        <div
+                            class="alert-box alert-err items-center"
+                            role="alert"
+                        >
+                            <svg
+                                lucideIcon="alert-circle"
+                                class="h-4 w-4 shrink-0 text-error"
+                            ></svg>
+                            <div class="min-w-0 flex-1 text-xs">
+                                <span class="font-medium">{{ t(errKey) }}</span>
+                                @if (errorDetail(); as detail) {
+                                    <span
+                                        class="block break-all font-mono text-base-content/70"
+                                    >
+                                        {{ detail }}
+                                    </span>
+                                }
+                            </div>
+                        </div>
+                    }
+                    <div class="grid grid-cols-2 gap-3">
+                        <app-label-value labelKey="saves.detail.username">
+                            {{
+                                slot.header?.localUsername ||
+                                    slot.profileUsername ||
+                                    '-'
+                            }}
+                        </app-label-value>
+                        <app-label-value
+                            labelKey="saves.detail.datetime"
+                            [mono]="true"
+                        >
+                            <span [title]="slot.header?.datetime || ''">
+                                {{
+                                    formatHeaderDatetime(slot.header?.datetime)
+                                }}
+                            </span>
+                        </app-label-value>
+                        <app-label-value
+                            labelKey="saves.detail.occupied_bases"
+                            [mono]="true"
+                        >
+                            {{ slot.header?.occupiedBases ?? '-' }}
+                        </app-label-value>
+                        <app-label-value
+                            labelKey="saves.detail.rank"
+                            [mono]="true"
+                        >
+                            {{ formatFinite(slot.header?.rank, 2) }}
+                        </app-label-value>
+                    </div>
+
+                    @if (slot.person; as p) {
+                        <div class="border-t border-subtle pt-3 space-y-2">
+                            <h3
+                                class="text-xs font-semibold uppercase tracking-wider text-base-content/70"
+                            >
+                                {{ t('saves.detail.person') }}
+                            </h3>
+                            <div class="grid grid-cols-2 gap-3">
+                                <app-label-value
+                                    labelKey="saves.detail.soldier"
+                                >
+                                    {{
+                                        p.name ||
+                                            slot.header?.localSoldierName ||
+                                            '-'
+                                    }}
+                                </app-label-value>
+                                <app-label-value
+                                    labelKey="saves.detail.job_points"
+                                    [mono]="true"
+                                >
+                                    {{ formatFinite(p.jobPoints, 0) }}
+                                </app-label-value>
+                                <app-label-value
+                                    labelKey="saves.detail.authority"
+                                    [mono]="true"
+                                >
+                                    {{ formatFinite(p.authority, 1) }}
+                                </app-label-value>
+                                <app-label-value
+                                    labelKey="saves.detail.stash_capacity"
+                                    [mono]="true"
+                                >
+                                    {{ p.stashHardCapacity ?? '-' }}
+                                </app-label-value>
+                            </div>
+                            @if (p.items.length > 0) {
+                                <div class="flex flex-wrap gap-1.5 pt-1">
+                                    @for (item of p.items; track $index) {
+                                        <span
+                                            class="tag-mono max-w-full font-mono"
+                                            [title]="
+                                                '#' +
+                                                item.slot +
+                                                ' ' +
+                                                item.key +
+                                                ' ×' +
+                                                item.amount
+                                            "
+                                        >
+                                            <span class="shrink-0"
+                                                >#{{ item.slot }}</span
+                                            >
+                                            <span class="min-w-0 truncate">{{
+                                                item.key
+                                            }}</span>
+                                            <span class="shrink-0"
+                                                >×{{ item.amount }}</span
+                                            >
+                                        </span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (hasDisplayedMetagame(slot) && slot.metagame; as m) {
+                        <div class="border-t border-subtle pt-3 space-y-2">
+                            <h3
+                                class="text-xs font-semibold uppercase tracking-wider text-base-content/70"
+                            >
+                                {{ t('saves.detail.metagame') }}
+                            </h3>
+                            <div class="grid grid-cols-2 gap-3">
+                                @if (m.enemyAiAccuracy != null) {
+                                    <app-label-value
+                                        labelKey="saves.detail.enemy_accuracy"
+                                        [mono]="true"
+                                    >
+                                        {{ formatFinite(m.enemyAiAccuracy, 2) }}
+                                    </app-label-value>
+                                }
+                                @if (m.fellowAiAccuracy != null) {
+                                    <app-label-value
+                                        labelKey="saves.detail.fellow_accuracy"
+                                        [mono]="true"
+                                    >
+                                        {{
+                                            formatFinite(m.fellowAiAccuracy, 2)
+                                        }}
+                                    </app-label-value>
+                                }
+                                @if (m.xpFactor != null) {
+                                    <app-label-value
+                                        labelKey="saves.detail.xp_factor"
+                                        [mono]="true"
+                                    >
+                                        {{ formatFinite(m.xpFactor, 2) }}
+                                    </app-label-value>
+                                }
+                                @if (m.rpFactor != null) {
+                                    <app-label-value
+                                        labelKey="saves.detail.rp_factor"
+                                        [mono]="true"
+                                    >
+                                        {{ formatFinite(m.rpFactor, 2) }}
+                                    </app-label-value>
+                                }
+                                @if (m.stageCount > 0) {
+                                    <app-label-value
+                                        labelKey="saves.detail.stage_count"
+                                        [mono]="true"
+                                    >
+                                        {{ m.stageCount }}
+                                    </app-label-value>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div
+                    class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-subtle bg-elevated px-4 py-2.5"
+                >
+                    @if (slot.header?.mapPath) {
+                        <button
+                            type="button"
+                            class="btn btn-sm gap-1.5"
+                            (click)="onPreviewMap(slot)"
+                        >
+                            <svg lucideIcon="eye" class="h-3.5 w-3.5"></svg>
+                            {{ t('mapPreview.button') }}
+                        </button>
+                    }
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm gap-1.5"
+                        (click)="onOpenSlotFolder(slot)"
+                    >
+                        <svg lucideIcon="folder-open" class="h-3.5 w-3.5"></svg>
+                        {{ t('saves.open_folder') }}
+                    </button>
+                </div>
+            </aside>
+        }
+    }
+
+    @if (mapPreviewTarget(); as target) {
+        <app-map-preview-modal [target]="target" (close)="closeMapPreview()" />
+    }
+</div>

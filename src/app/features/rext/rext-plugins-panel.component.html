@@ -103,6 +103,32 @@
                     </div>
 
                     <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            class="btn btn-sm whitespace-nowrap"
+                            (click)="onViewFiles(plugin, 'config')"
+                            [disabled]="loading()"
+                            [title]="t('rext.files.configButton')"
+                        >
+                            <svg
+                                lucideIcon="file-code"
+                                class="h-3.5 w-3.5 shrink-0"
+                            ></svg>
+                            {{ t('rext.files.configButton') }}
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-sm whitespace-nowrap"
+                            (click)="onViewFiles(plugin, 'log')"
+                            [disabled]="loading()"
+                            [title]="t('rext.files.logButton')"
+                        >
+                            <svg
+                                lucideIcon="scroll-text"
+                                class="h-3.5 w-3.5 shrink-0"
+                            ></svg>
+                            {{ t('rext.files.logButton') }}
+                        </button>
                         <!-- Load-order controls (plugins.yaml order defines
                              the hook registration priority, spec §5.2). -->
                         @if (isListed(plugin)) {

@@ -7,13 +7,6 @@ import {
     signal,
     ChangeDetectionStrategy,
 } from '@angular/core';
-import {
-    animate,
-    state,
-    style,
-    transition,
-    trigger,
-} from '@angular/animations';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { WeaponService } from './services/weapon.service';
@@ -37,31 +30,6 @@ import type {
     imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './weapon-filter-bar.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
-    animations: [
-        trigger('expandCollapse', [
-            state(
-                'collapsed',
-                style({
-                    height: '0',
-                    opacity: 0,
-                    overflow: 'hidden',
-                    visibility: 'hidden',
-                }),
-            ),
-            state(
-                'expanded',
-                style({
-                    height: '*',
-                    opacity: 1,
-                    overflow: 'hidden',
-                    visibility: 'visible',
-                }),
-            ),
-            transition('collapsed <=> expanded', [
-                animate('250ms cubic-bezier(0.4, 0, 0.2, 1)'),
-            ]),
-        ]),
-    ],
 })
 export class WeaponFilterBarComponent {
     private weaponService = inject(WeaponService);

@@ -1,0 +1,124 @@
+<section class="panel flex h-full flex-col" *transloco="let t">
+    <div class="panel-head flex-wrap gap-2">
+        <div class="flex min-w-0 items-center gap-2">
+            <h2 class="panel-title text-base-content">
+                <svg
+                    lucideIcon="puzzle"
+                    class="h-3.5 w-3.5 shrink-0 text-base-content/70"
+                ></svg>
+                {{ t('settings.rext.title') }}
+            </h2>
+            <span class="tag-mono shrink-0">REXT</span>
+        </div>
+    </div>
+
+    <div class="panel-body flex flex-1 flex-col gap-3">
+        <!-- REXT transaction backup retention -->
+        <div
+            class="flex flex-wrap items-center justify-between gap-4 rounded-field border border-subtle bg-elevated px-3 py-2.5"
+        >
+            <div class="min-w-0 flex-1">
+                <label
+                    for="settings-rext-backup-limit"
+                    class="block text-sm font-medium"
+                >
+                    {{ t('settings.rextBackupLimit') }}
+                </label>
+                <p class="mt-0.5 text-xs text-base-content/70">
+                    {{ t('settings.rextBackupLimitHint') }}
+                </p>
+            </div>
+
+            <input
+                id="settings-rext-backup-limit"
+                type="number"
+                class="input input-sm w-24 shrink-0 font-mono tabular-nums"
+                [min]="rextBackupLimitMin"
+                [max]="rextBackupLimitMax"
+                step="1"
+                [value]="rextBackupLimitSig()"
+                (change)="onRextBackupLimitChange($event)"
+            />
+        </div>
+
+        <!-- REXT scan directories (optional) -->
+        <div class="flex flex-col gap-2 pt-1">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                    <app-section-title labelKey="settings.rextWorkshop.title" />
+                    <p class="mt-0.5 text-xs text-base-content/70">
+                        {{ t('settings.rextWorkshop.hint') }}
+                    </p>
+                </div>
+
+                <div class="flex shrink-0 flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm"
+                        (click)="onAddRextWorkshopDirectories()"
+                    >
+                        <svg lucideIcon="folder-plus" class="h-3.5 w-3.5"></svg>
+                        {{ t('settings.rextWorkshop.addDirectory') }}
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-sm"
+                        (click)="onClearRextWorkshopDirectories()"
+                        [disabled]="rextWorkshopDirectoriesSig().length === 0"
+                    >
+                        <svg lucideIcon="x" class="h-3.5 w-3.5"></svg>
+                        {{ t('settings.rextWorkshop.clearDirectories') }}
+                    </button>
+                </div>
+            </div>
+
+            <div class="rounded-field border border-subtle bg-elevated p-2.5">
+                @if (rextWorkshopDirectoriesSig().length === 0) {
+                    <p class="text-xs text-base-content/50">
+                        {{ t('settings.rextWorkshop.empty') }}
+                    </p>
+                } @else {
+                    <ul>
+                        @for (
+                            directory of rextWorkshopDirectoriesSig();
+                            track directory
+                        ) {
+                            <li
+                                class="flex items-center justify-between gap-2 border-b border-subtle py-1.5 first:pt-0 last:border-b-0 last:pb-0"
+                            >
+                                <span
+                                    class="min-w-0 flex-1 truncate font-mono text-xs text-base-content/70"
+                                    [title]="directory"
+                                >
+                                    {{ directory }}
+                                </span>
+                                <button
+                                    type="button"
+                                    class="btn btn-ghost btn-sm btn-square shrink-0"
+                                    (click)="
+                                        onRemoveRextWorkshopDirectory(directory)
+                                    "
+                                    [title]="
+                                        t(
+                                            'settings.rextWorkshop.removeDirectory'
+                                        )
+                                    "
+                                    [attr.aria-label]="
+                                        t(
+                                            'settings.rextWorkshop.removeDirectory'
+                                        )
+                                    "
+                                >
+                                    <svg
+                                        lucideIcon="x"
+                                        class="h-3.5 w-3.5"
+                                    ></svg>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </div>
+    </div>
+</section>

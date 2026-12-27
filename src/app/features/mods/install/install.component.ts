@@ -45,6 +45,7 @@ export class InstallComponent implements OnInit {
 
     readonly loading = this.modService.loadingSig;
     readonly error = this.modService.errorSig;
+    readonly archiveWarning = this.modService.archiveWarningSig;
     readonly workshop = this.modService.workshopSig;
     readonly workshopError = this.modService.workshopErrorSig;
     readonly workshopLoading = this.modService.workshopLoadingSig;
@@ -80,6 +81,7 @@ export class InstallComponent implements OnInit {
     readonly recoverConfirmPending = this.recoverConfirmState.asReadonly();
 
     ngOnInit(): void {
+        this.modService.clearArchiveWarning();
         this.scanWorkshop();
 
         const pendingPath = this.modService.pendingReinstallPathSig();
@@ -274,6 +276,11 @@ export class InstallComponent implements OnInit {
 
     clearNotice(): void {
         this.noticeState.set(null);
+        this.modService.clearArchiveWarning();
+    }
+
+    clearArchiveWarning(): void {
+        this.modService.clearArchiveWarning();
     }
 
     onNext(): void {
@@ -374,16 +381,23 @@ export class InstallComponent implements OnInit {
     /** Load the subscribed Workshop items of the game's Steam client. */
     scanWorkshop(): void {
         this.workshopScanned = true;
-        this.modService.scanWorkshop().subscribe();
+        if (!this.modService.getGamePath()) {
+            return;
+        }
+        this.modService.scanWorkshop().subscribe({
+            error: () => {},
+        });
     }
 
     installWorkshopItem(item: WorkshopModView): void {
+        this.modService.clearArchiveWarning();
         this.modService.installWorkshopItem(item).subscribe({
             // The service raises its structured error banner on failure;
             // success feedback is the shared signal notice below the lists.
             next: () => {
                 this.noticeState.set('mods.workshop.installSuccess');
             },
+            error: () => {},
         });
     }
 
@@ -423,6 +437,7 @@ export class InstallComponent implements OnInit {
             'rwrmi.target_missing',
             'rwrmi.item_missing',
             'rwrmi.unsafe_path',
+            'rwrmi.duplicate_destination',
         ];
         const key = code.trim();
         return known.includes(key)

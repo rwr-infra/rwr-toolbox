@@ -33,7 +33,7 @@ pub(super) fn backups_dir(game_dir: &str) -> Result<PathBuf, SerializedError> {
 /// mixed-separator path as invalid and opens the user profile directory
 /// instead — normalize before handing any path to the OS shell.
 pub(super) fn native_separators(path: &Path) -> PathBuf {
-    path.components().collect()
+    crate::utils::native_separators(path)
 }
 
 /// Result of one backup retention pass (TASK #2).

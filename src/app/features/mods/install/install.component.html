@@ -902,7 +902,9 @@
                 class="mt-0.5 h-4 w-4 shrink-0 text-error"
             ></svg>
             <span class="min-w-0 flex-1 text-xs break-all text-base-content">{{
-                error()
+                error()?.includes('rwrmi.duplicate_destination')
+                    ? t('mods.workshop.errors.rwrmi_duplicate_destination')
+                    : error()
             }}</span>
         </div>
     } @else if (noticeKey()) {
@@ -918,6 +920,22 @@
             <span class="min-w-0 flex-1 text-xs text-base-content">{{
                 t(noticeKey()!)
             }}</span>
+        </div>
+    }
+
+    @if (archiveWarning(); as warn) {
+        <div
+            class="alert-box alert-warn cursor-pointer"
+            role="status"
+            (click)="clearArchiveWarning()"
+        >
+            <svg
+                lucideIcon="triangle-alert"
+                class="mt-0.5 h-4 w-4 shrink-0 text-warning"
+            ></svg>
+            <span class="min-w-0 flex-1 text-xs break-all text-base-content">
+                {{ t('mods.install.archiveFailed') }}: {{ warn }}
+            </span>
         </div>
     }
 </div>

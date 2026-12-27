@@ -94,7 +94,7 @@ pub(super) fn ensure_ancestors_are_directories(
 
 /// Ensure a directory target is absent or a real directory; a file occupying
 /// the directory name is a conflict, never a replaceable payload.
-pub(super) fn ensure_directory_if_present(
+pub(crate) fn ensure_directory_if_present(
     game_dir: &Path,
     relative: &str,
 ) -> Result<(), InstallerError> {

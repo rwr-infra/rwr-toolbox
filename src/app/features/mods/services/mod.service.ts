@@ -10,6 +10,7 @@ import {
     WorkshopModView,
 } from '../../../shared/models/mod.models';
 import { SettingsService } from '../../../core/services/settings.service';
+import { MapPreviewService } from '../../../shared/services/map-preview.service';
 
 export interface SelectModResult {
     path: string;
@@ -21,9 +22,12 @@ export interface SelectModResult {
 })
 export class ModService {
     private settingsService = inject(SettingsService);
+    private mapPreviewService = inject(MapPreviewService);
 
     private loadingState = signal<boolean>(false);
     private errorState = signal<string | null>(null);
+    private archiveWarningState = signal<string | null>(null);
+    private installGeneration = 0;
     private pendingReinstallPathState = signal<string | null>(null);
     private workshopState = signal<WorkshopModView[]>([]);
     private workshopErrorState = signal<string | null>(null);
@@ -31,6 +35,8 @@ export class ModService {
 
     readonly loadingSig = this.loadingState.asReadonly();
     readonly errorSig = this.errorState.asReadonly();
+    /** Non-blocking warning when post-install RWRMI archiving fails. */
+    readonly archiveWarningSig = this.archiveWarningState.asReadonly();
     readonly pendingReinstallPathSig =
         this.pendingReinstallPathState.asReadonly();
     /** Subscribed Workshop items (empty until scanned). */
@@ -94,8 +100,10 @@ export class ModService {
         options: ModInstallOptions,
         skipArchive = false,
     ): Observable<void> {
+        const gen = ++this.installGeneration;
         this.loadingState.set(true);
         this.errorState.set(null);
+        this.archiveWarningState.set(null);
 
         const doInstall = (): Observable<void> => {
             return from(
@@ -128,6 +136,9 @@ export class ModService {
                 map(() => undefined),
                 catchError((err) => {
                     console.error('Failed to archive mod:', err);
+                    if (gen === this.installGeneration) {
+                        this.archiveWarningState.set(String(err));
+                    }
                     return of(undefined);
                 }),
             );
@@ -151,8 +162,12 @@ export class ModService {
         }
 
         return pipeline.pipe(
-            switchMap(() => doArchive()),
+            switchMap(() => {
+                this.mapPreviewService.invalidateCache();
+                return doArchive();
+            }),
             catchError((error) => {
+                this.mapPreviewService.invalidateCache();
                 this.errorState.set(`Failed to install mod: ${error}`);
                 return throwError(() => error);
             }),
@@ -280,6 +295,7 @@ export class ModService {
                 return throwError(() => error);
             }),
             finalize(() => {
+                this.mapPreviewService.invalidateCache();
                 this.loadingState.set(false);
             }),
         );
@@ -424,6 +440,7 @@ export class ModService {
                 targetPath,
             }),
         ).pipe(
+            tap(() => this.mapPreviewService.invalidateCache()),
             catchError((error) => {
                 this.workshopErrorState.set(String(error));
                 return throwError(() => error);
@@ -451,6 +468,11 @@ export class ModService {
 
     clearError(): void {
         this.errorState.set(null);
+    }
+
+    clearArchiveWarning(): void {
+        this.installGeneration += 1;
+        this.archiveWarningState.set(null);
     }
 
     setPendingReinstallPath(path: string | null): void {

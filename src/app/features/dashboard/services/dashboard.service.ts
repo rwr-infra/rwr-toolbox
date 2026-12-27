@@ -7,6 +7,7 @@ import { ServerService } from '../../servers/services/server.service';
 import { SettingsService } from '../../../core/services/settings.service';
 import { PingService } from '../../../core/services/ping.service';
 import { DirectoryService } from '../../settings/services/directory.service';
+import { RextService } from '../../rext/services/rext.service';
 import {
     ApiConnectionState,
     ShellStateService,
@@ -54,6 +55,7 @@ export class DashboardService {
     private settingsService = inject(SettingsService);
     private pingService = inject(PingService);
     private directoryService = inject(DirectoryService);
+    private rextService = inject(RextService);
     private shellState = inject(ShellStateService);
 
     private gameDirConfiguredSig = computed(() =>
@@ -75,6 +77,8 @@ export class DashboardService {
     private revealingGameLogState = signal<boolean>(false);
     /** True while the dashboard is mounted; gates shell API-status writes. */
     private dashboardActive = false;
+    /** Bumped on teardown so late async callbacks never leak across visits. */
+    private visitGen = 0;
 
     readonly activitiesSig = this.activitiesState.asReadonly();
     readonly apiStatusSig = this.apiStatusState.asReadonly();
@@ -84,6 +88,12 @@ export class DashboardService {
     readonly gameLogErrorKeySig = this.gameLogErrorKeyState.asReadonly();
     readonly revealingGameLogSig = this.revealingGameLogState.asReadonly();
     readonly apiEndpointHost = computed(() => RWR_API_HOST);
+    readonly rextUpdates = computed(() =>
+        this.gamePathWarning() !== null
+            ? []
+            : this.rextService.updatablePackagesSig(),
+    );
+    readonly rextUpdateCount = computed(() => this.rextUpdates().length);
 
     /**
      * Aggregated dashboard statistics.
@@ -202,15 +212,34 @@ export class DashboardService {
      * Validate the configured game install directory (best effort).
      */
     async validateGamePath(): Promise<void> {
+        const visit = this.visitGen;
         const directory =
             this.settingsService.getGameInstallDirectory()?.trim() ?? '';
         if (!directory) {
             this.gamePathValidationState.set(null);
             return;
         }
-        this.gamePathValidationState.set(
-            await this.settingsService.validateGameInstallDirectory(directory),
-        );
+        const validation =
+            await this.settingsService.validateGameInstallDirectory(directory);
+        if (
+            visit !== this.visitGen ||
+            (this.settingsService.getGameInstallDirectory()?.trim() ?? '') !==
+                directory
+        ) {
+            return;
+        }
+        this.gamePathValidationState.set(validation);
+        if (
+            validation.valid &&
+            this.dashboardActive &&
+            this.settingsService.getWorkshopScanEnabled() &&
+            !this.rextService.loadingSig()
+        ) {
+            this.rextScanSubscription?.unsubscribe();
+            this.rextScanSubscription = this.rextService
+                .scan({ preserveOnError: true, silent: true })
+                .subscribe();
+        }
     }
 
     /**
@@ -229,7 +258,9 @@ export class DashboardService {
         );
     }
 
-    private pingInterval: any;
+    private pingInterval: ReturnType<typeof setInterval> | null = null;
+    private fetchServersSubscription: Subscription | null = null;
+    private rextScanSubscription: Subscription | null = null;
     private favoritePingSubscription: Subscription | null = null;
     private rowFavoritePingSubscriptions = new Map<string, Subscription>();
 
@@ -268,10 +299,15 @@ export class DashboardService {
      */
     stopPingInterval(): void {
         this.dashboardActive = false;
+        this.visitGen += 1;
         if (this.pingInterval) {
             clearInterval(this.pingInterval);
             this.pingInterval = null;
         }
+        this.fetchServersSubscription?.unsubscribe();
+        this.fetchServersSubscription = null;
+        this.rextScanSubscription?.unsubscribe();
+        this.rextScanSubscription = null;
         this.favoritePingSubscription?.unsubscribe();
         this.favoritePingSubscription = null;
         this.rowFavoritePingSubscriptions.forEach((sub) => sub.unsubscribe());
@@ -303,6 +339,7 @@ export class DashboardService {
             address: s.address,
             port: s.port,
         }));
+        const requestGens = this.serverService.beginPingRequests(targetIds);
         this.favoritePingSubscription?.unsubscribe();
         this.pingingFavoritesState.set(true);
         this.pingingFavoriteIdsState.update((prev) => {
@@ -324,12 +361,7 @@ export class DashboardService {
                 }),
             )
             .subscribe((results) => {
-                results.forEach((result) => {
-                    this.serverService.updateServerPing(
-                        result.address,
-                        result.ping,
-                    );
-                });
+                this.serverService.updateServerPings(results, requestGens);
             });
     }
 
@@ -344,6 +376,7 @@ export class DashboardService {
         ) {
             return;
         }
+        const requestGens = this.serverService.beginPingRequests([server.id]);
         this.pingingFavoriteIdsState.update((prev) => {
             const next = new Set(prev);
             next.add(server.id);
@@ -362,10 +395,7 @@ export class DashboardService {
                 }),
             )
             .subscribe((result) => {
-                this.serverService.updateServerPing(
-                    result.address,
-                    result.ping,
-                );
+                this.serverService.updateServerPings([result], requestGens);
             });
         this.rowFavoritePingSubscriptions.set(server.id, sub);
     }
@@ -409,19 +439,29 @@ export class DashboardService {
      * Refresh dashboard data
      */
     refresh(): void {
+        const visit = this.visitGen;
         void this.validateGamePath();
-        this.serverService.fetchServers(true).subscribe({
-            next: (response) => {
-                this.updateApiStatus(
-                    response.fromCache ? 'offline' : 'online',
-                    response.timestamp,
-                );
-                this.pingFavoriteServers();
-            },
-            error: () => {
-                this.updateApiStatus('offline');
-            },
-        });
+        this.fetchServersSubscription?.unsubscribe();
+        this.fetchServersSubscription = this.serverService
+            .fetchServers(true)
+            .subscribe({
+                next: (response) => {
+                    if (!this.dashboardActive || visit !== this.visitGen) {
+                        return;
+                    }
+                    this.updateApiStatus(
+                        response.fromCache ? 'offline' : 'online',
+                        response.timestamp,
+                    );
+                    this.pingFavoriteServers();
+                },
+                error: () => {
+                    if (!this.dashboardActive || visit !== this.visitGen) {
+                        return;
+                    }
+                    this.updateApiStatus('offline');
+                },
+            });
         void this.syncChangelog();
     }
 

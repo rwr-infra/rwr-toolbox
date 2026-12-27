@@ -1,25 +1,26 @@
 import {
     Component,
     inject,
+    Injector,
+    afterNextRender,
     computed,
     signal,
     effect,
     AfterViewInit,
     ViewChild,
+    ViewChildren,
+    QueryList,
+    ElementRef,
     DestroyRef,
     ChangeDetectionStrategy,
 } from '@angular/core';
-import {
-    CdkVirtualScrollViewport,
-    ScrollingModule,
-} from '@angular/cdk/scrolling';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { invoke } from '@tauri-apps/api/core';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { WeaponService } from './services/weapon.service';
 import { WeaponIconCacheService } from './services/weapon-icon-cache.service';
 import { DirectoryService } from '../../settings/services/directory.service';
+import { ScrollingModeService } from '../../shared/services/scrolling-mode.service';
 import { Weapon } from '../../../shared/models/weapons.models';
 import {
     WEAPON_COLUMNS,
@@ -48,7 +49,6 @@ import { WeaponDetailPanelComponent } from './weapon-detail-panel.component';
     imports: [
         TranslocoPipe,
         LucideDynamicIcon,
-        ScrollingModule,
         EmptyStateComponent,
         PaginationComponent,
         HighlightPipe,
@@ -61,31 +61,28 @@ import { WeaponDetailPanelComponent } from './weapon-detail-panel.component';
     providers: [WeaponIconCacheService],
 })
 export class WeaponsComponent implements AfterViewInit {
+    private injector = inject(Injector);
     private weaponService = inject(WeaponService);
     private directoryService = inject(DirectoryService);
+    private scrollingModeService = inject(ScrollingModeService);
     private transloco = inject(TranslocoService);
     private weaponIcons = inject(WeaponIconCacheService);
     private translationService = inject(GameTranslationService);
     private destroyRef = inject(DestroyRef);
 
-    @ViewChild('weaponsViewport')
-    private weaponsViewport?: CdkVirtualScrollViewport;
+    @ViewChild('tableScrollContainer')
+    private tableScrollContainer?: ElementRef<HTMLElement>;
 
-    // RAF-throttled horizontal scroll state for header transform.
-    private readonly horizontalScrollLeft = signal<number>(0);
-    private readonly viewportWidthPx = signal<number>(0);
-    private pendingHorizontalRaf = 0;
-    private pendingViewportCheckRaf = 0;
-    private latestHorizontalScrollLeft = 0;
-    private viewportResizeObserver?: ResizeObserver;
+    @ViewChildren('tableRow')
+    private tableRows?: QueryList<ElementRef<HTMLTableRowElement>>;
 
-    readonly headerTransform = computed(
-        () => `translate3d(${-this.horizontalScrollLeft()}px, 0, 0)`,
+    private rowObserver?: IntersectionObserver;
+    private observeScheduled = false;
+    private viewInitialized = false;
+
+    readonly isTableOnlyMode = computed(() =>
+        this.scrollingModeService.isTableOnlyMode(),
     );
-
-    readonly rowHeight = 44;
-
-    trackByWeaponId = (_: number, weapon: Weapon) => weapon.id;
 
     // Readonly signals from service
     readonly weapons = this.weaponService.filteredWeapons;
@@ -118,10 +115,6 @@ export class WeaponsComponent implements AfterViewInit {
 
     readonly tableWidthPx = computed(() =>
         getTableWidthPx(this.visibleColumnsForDisplay()),
-    );
-
-    readonly renderedTableWidthPx = computed(() =>
-        Math.max(this.tableWidthPx(), this.viewportWidthPx()),
     );
 
     readonly getColumnWidthPx = getColumnWidthPx;
@@ -166,18 +159,9 @@ export class WeaponsComponent implements AfterViewInit {
         this.weaponService.setColumnVisibility(migrated);
 
         this.destroyRef.onDestroy(() => {
-            if (this.pendingHorizontalRaf) {
-                cancelAnimationFrame(this.pendingHorizontalRaf);
-                this.pendingHorizontalRaf = 0;
-            }
-
-            if (this.pendingViewportCheckRaf) {
-                cancelAnimationFrame(this.pendingViewportCheckRaf);
-                this.pendingViewportCheckRaf = 0;
-            }
-
-            this.viewportResizeObserver?.disconnect();
-            this.viewportResizeObserver = undefined;
+            this.weaponIcons.resetGeneration();
+            this.rowObserver?.disconnect();
+            this.rowObserver = undefined;
         });
 
         // Load page size from localStorage
@@ -225,77 +209,116 @@ export class WeaponsComponent implements AfterViewInit {
         });
 
         effect(() => {
-            this.paginatedWeapons().length;
-            this.loading();
-            this.scheduleViewportRefresh();
+            this.paginatedWeapons();
+            this.isTableOnlyMode();
+            if (this.viewInitialized) {
+                this.scheduleObserveRows();
+            }
         });
     }
 
     ngAfterViewInit(): void {
-        const viewport = this.weaponsViewport;
-        if (!viewport) return;
-        const viewportEl = viewport.elementRef.nativeElement as HTMLElement;
+        this.viewInitialized = true;
+        this.scheduleObserveRows();
+    }
 
-        viewport.renderedRangeStream
-            .pipe(takeUntilDestroyed(this.destroyRef))
-            .subscribe((range) => {
-                void this.weaponIcons.loadVisible(
-                    this.paginatedWeapons(),
-                    range.start,
-                    range.end,
-                );
-            });
-
-        if (typeof ResizeObserver !== 'undefined') {
-            this.viewportResizeObserver = new ResizeObserver(() => {
-                this.syncViewportWidth(viewportEl);
-            });
-            this.viewportResizeObserver.observe(viewportEl);
-        }
-
+    private scheduleObserveRows(): void {
+        if (this.observeScheduled) return;
+        this.observeScheduled = true;
         queueMicrotask(() => {
-            viewport.checkViewportSize();
-            this.syncViewportWidth(viewportEl);
+            this.observeScheduled = false;
+            this.observeVisibleRows();
         });
     }
 
-    onViewportScroll(): void {
-        const viewportEl = this.weaponsViewport?.elementRef.nativeElement as
-            | HTMLElement
-            | undefined;
-        if (!viewportEl) return;
+    private observeVisibleRows(): void {
+        this.weaponIcons.resetGeneration();
+        const generation = this.weaponIcons.currentGeneration();
+        this.rowObserver?.disconnect();
+        this.rowObserver = undefined;
 
-        this.latestHorizontalScrollLeft = viewportEl.scrollLeft;
+        const weapons = this.paginatedWeapons();
+        const rows = this.tableRows?.toArray() ?? [];
+        if (weapons.length === 0 || rows.length === 0) {
+            return;
+        }
 
-        // Avoid hammering signal updates during trackpad scrolling.
-        if (this.pendingHorizontalRaf) return;
+        if (typeof IntersectionObserver === 'undefined') {
+            void this.weaponIcons.loadItems(weapons, generation);
+            return;
+        }
 
-        this.pendingHorizontalRaf = requestAnimationFrame(() => {
-            this.pendingHorizontalRaf = 0;
-            this.horizontalScrollLeft.set(this.latestHorizontalScrollLeft);
-        });
-    }
+        const root = this.tableScrollContainer?.nativeElement ?? null;
 
-    private syncViewportWidth(viewportEl: HTMLElement): void {
-        const nextWidth = Math.floor(viewportEl.clientWidth);
-        if (nextWidth > 0 && nextWidth !== this.viewportWidthPx()) {
-            this.viewportWidthPx.set(nextWidth);
+        this.rowObserver = new IntersectionObserver(
+            (entries, observer) => {
+                const pairs: Array<{ el: HTMLElement; weapon: Weapon }> = [];
+                for (const entry of entries) {
+                    if (!entry.isIntersecting) continue;
+                    const el = entry.target as HTMLElement;
+                    const index = Number(el.dataset['rowIndex']);
+                    const weapon = weapons[index];
+                    if (!weapon) {
+                        observer.unobserve(el);
+                        continue;
+                    }
+                    if (this.weaponIcons.getIconUrl(weapon)) {
+                        continue;
+                    }
+                    pairs.push({ el, weapon });
+                }
+                if (pairs.length > 0) {
+                    void this.weaponIcons
+                        .loadItems(
+                            pairs.map((p) => p.weapon),
+                            generation,
+                        )
+                        .then(() => {
+                            if (
+                                generation !==
+                                this.weaponIcons.currentGeneration()
+                            ) {
+                                return;
+                            }
+                            // Keep rows observed until the browser confirms load;
+                            // invalidation on error clears the URL so scrolling away
+                            // and back retries cleanly without an immediate retry loop.
+                            void pairs;
+                        });
+                }
+            },
+            { root, rootMargin: '200px 0px' },
+        );
+
+        for (const rowRef of rows) {
+            this.rowObserver.observe(rowRef.nativeElement);
         }
     }
 
-    private scheduleViewportRefresh(): void {
-        if (this.pendingViewportCheckRaf) {
-            cancelAnimationFrame(this.pendingViewportCheckRaf);
-        }
-
-        this.pendingViewportCheckRaf = requestAnimationFrame(() => {
-            this.pendingViewportCheckRaf = 0;
-            this.weaponsViewport?.checkViewportSize();
-        });
-    }
-
-    private scrollViewportToTop(): void {
-        this.weaponsViewport?.scrollToIndex(0);
+    private scrollTableToTop(): void {
+        afterNextRender(
+            () => {
+                if (this.destroyRef.destroyed) return;
+                const el = this.tableScrollContainer?.nativeElement;
+                if (!el || !el.isConnected) return;
+                el.scrollTop = 0;
+                if (this.isTableOnlyMode()) {
+                    return;
+                }
+                const mainScroll =
+                    document.querySelector<HTMLElement>('[data-main-scroll]');
+                if (mainScroll) {
+                    const delta =
+                        el.getBoundingClientRect().top -
+                        mainScroll.getBoundingClientRect().top;
+                    mainScroll.scrollTop = Math.max(
+                        0,
+                        mainScroll.scrollTop + delta - 16,
+                    );
+                }
+            },
+            { injector: this.injector },
+        );
     }
 
     /** Load weapons from game directory */
@@ -330,8 +353,9 @@ export class WeaponsComponent implements AfterViewInit {
 
         await this.weaponService.batchScanWeapons(roots);
 
-        this.scrollViewportToTop();
-        this.scheduleViewportRefresh();
+        if (!this.destroyRef.destroyed) {
+            this.scrollTableToTop();
+        }
     }
 
     /** Handle search input */
@@ -340,21 +364,23 @@ export class WeaponsComponent implements AfterViewInit {
         this.weaponService.setSearchTerm(term || '');
         // T066: Reset pagination to page 1 on search
         this.pagination.update((p) => ({ ...p, currentPage: 1 }));
-        this.scrollViewportToTop();
-        this.scheduleViewportRefresh();
+        // Keep the search input visible while typing in full-page mode.
+        if (this.isTableOnlyMode()) {
+            this.scrollTableToTop();
+        }
     }
 
     /** Handle tag filter change from the filter bar */
     onTagFilterChange(): void {
         // T067: Reset pagination to page 1 on filter change
         this.pagination.update((p) => ({ ...p, currentPage: 1 }));
+        this.scrollTableToTop();
     }
 
     /** Clear all filters */
     onClearFilters(): void {
         this.searchTerm.set('');
-        this.scrollViewportToTop();
-        this.scheduleViewportRefresh();
+        this.scrollTableToTop();
     }
 
     /** Handle column header click - cycle through sort states */
@@ -364,6 +390,7 @@ export class WeaponsComponent implements AfterViewInit {
         );
         // T068: Reset pagination to page 1 on sort change
         this.pagination.update((p) => ({ ...p, currentPage: 1 }));
+        this.scrollTableToTop();
     }
 
     /** Get sort direction for a column */
@@ -374,8 +401,7 @@ export class WeaponsComponent implements AfterViewInit {
 
     /** Scroll to top after a refresh from the filter bar */
     onRefreshComplete(): void {
-        this.scrollViewportToTop();
-        this.scheduleViewportRefresh();
+        this.scrollTableToTop();
     }
 
     /** Handle page size dropdown change */
@@ -386,8 +412,7 @@ export class WeaponsComponent implements AfterViewInit {
             currentPage: 1, // Reset to page 1
         }));
         localStorage.setItem('weapons-page-size', String(newSize));
-        this.scrollViewportToTop();
-        this.weaponsViewport?.checkViewportSize();
+        this.scrollTableToTop();
     }
 
     /** NEW: Select weapon and show side panel */
@@ -468,16 +493,15 @@ export class WeaponsComponent implements AfterViewInit {
         return this.weaponIcons.getIconUrl(weapon);
     }
 
-    /** T004: Handle image load error */
-    onWeaponImageError(): void {
-        // Image loading failed - silently ignore
+    /** T004: Handle image load error by dropping failed URL so re-entry retries. */
+    onWeaponImageError(weapon: Weapon): void {
+        this.weaponIcons.invalidateIcon(weapon);
     }
 
     /** T063: Handle page changes */
     onPageChange(page: number): void {
         this.pagination.update((p) => ({ ...p, currentPage: page }));
-        this.scrollViewportToTop();
-        this.weaponsViewport?.checkViewportSize();
+        this.scrollTableToTop();
     }
 
     /** T065: Get display range for pagination stats */

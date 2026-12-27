@@ -67,6 +67,12 @@ pub fn resolve_packages_dirs(base: &Path) -> Vec<PathBuf> {
     deduped
 }
 
+/// Rebuild a path with native platform separators before passing it to OS APIs.
+/// Windows Explorer treats mixed `/` and `\` separators as invalid.
+pub fn native_separators(path: &Path) -> PathBuf {
+    path.components().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

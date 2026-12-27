@@ -6,8 +6,8 @@
 <!-- Detail Side Panel -->
 @if (isOpen() && weapon()) {
     <aside
-        @slideIn
-        class="fixed top-0 right-0 w-full max-w-[600px] sm:w-[560px] h-screen bg-base-100 border-l border-strong z-[100] flex flex-col"
+        animate.leave="slide-out-panel"
+        class="slide-in-panel fixed top-0 right-0 w-full max-w-[600px] sm:w-[560px] h-screen bg-base-100 border-l border-strong z-[100] flex flex-col"
         [style.box-shadow]="'var(--shadow-popover)'"
     >
         <!-- Header -->
@@ -181,7 +181,9 @@
                             'weapons.columns.magazineSize' | transloco
                         }}</span>
                         <span class="font-mono font-semibold tabular-nums">{{
-                            weapon()!.magazineSize
+                            weapon()!.magazineSize < 0
+                                ? '∞'
+                                : weapon()!.magazineSize
                         }}</span>
                     </div>
                     <div class="kv-row">
@@ -200,7 +202,7 @@
                             weapon()!.retriggerTime
                         }}</span>
                     </div>
-                    @if (weapon()!.projectileSpeed) {
+                    @if (weapon()!.projectileSpeed != null) {
                         <div class="kv-row">
                             <span class="text-base-content/70">{{
                                 'weapons.details.projectileSpeed' | transloco
@@ -208,6 +210,72 @@
                             <span
                                 class="font-mono font-semibold tabular-nums"
                                 >{{ weapon()!.projectileSpeed }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.projectilesPerShot != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.projectilesPerShot' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.projectilesPerShot }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.reloadTime != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.reloadTime' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.reloadTime }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.burstShots != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.burstShots' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.burstShots }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.spreadRange != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.spreadRange' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.spreadRange }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.sightRangeModifier != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.sightRangeModifier' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.sightRangeModifier }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.barrelOffset != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.barrelOffset' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.barrelOffset }}</span
                             >
                         </div>
                     }

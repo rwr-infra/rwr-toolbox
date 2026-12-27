@@ -17,28 +17,34 @@ export class ItemIconCacheService {
     // T014: Track loading state for icons: item.key -> boolean
     readonly loadingIcons = signal<Set<string>>(new Set());
 
-    private loadToken = 0;
+    private generation = 0;
 
-    /** Load icons for the currently visible slice of paginated items */
-    async loadVisible(
+    /** Invalidate queued icon batches from previous pages/views. */
+    resetGeneration(): void {
+        this.generation += 1;
+    }
+
+    /** Load icons for visible items in the current page generation. */
+    async loadItems(
         items: GenericItem[],
-        startIndex: number,
-        endIndex: number,
+        generation = this.generation,
     ): Promise<void> {
-        const token = ++this.loadToken;
-        const end = Math.min(endIndex, items.length);
+        let loaded = 0;
 
-        for (let i = startIndex; i < end; i++) {
-            if (token !== this.loadToken) return;
-
-            const item = items[i];
+        for (const item of items) {
+            if (generation !== this.generation) return;
             if (!item) continue;
             await this.loadItemIcon(item);
+            loaded += 1;
 
-            if (i > startIndex && (i - startIndex) % 6 === 0) {
+            if (loaded % 6 === 0) {
                 await yieldToMain();
             }
         }
+    }
+
+    currentGeneration(): number {
+        return this.generation;
     }
 
     /** Load item icon URL and cache the result */
@@ -86,5 +92,16 @@ export class ItemIconCacheService {
     getIconUrl(item: GenericItem): string {
         const itemKey = item.key || '';
         return this.iconUrls().get(itemKey) || '';
+    }
+
+    /** Drop a cached URL whose image request failed so re-entry can retry. */
+    invalidateIcon(item: GenericItem): void {
+        const itemKey = item.key || '';
+        if (!itemKey || !this.iconUrls().has(itemKey)) return;
+        this.iconUrls.update((map) => {
+            const next = new Map(map);
+            next.delete(itemKey);
+            return next;
+        });
     }
 }

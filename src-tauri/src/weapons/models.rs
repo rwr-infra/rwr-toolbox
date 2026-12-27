@@ -27,6 +27,8 @@ pub struct Weapon {
     pub sight_range_modifier: Option<f64>,
     pub projectile_speed: Option<f64>,
     pub barrel_offset: Option<f64>,
+    pub projectiles_per_shot: Option<f64>,
+    pub reload_time: Option<f64>,
     pub encumbrance: Option<f64>,
     pub price: Option<f64>,
     pub suppressed: bool,
@@ -101,13 +103,26 @@ pub(super) struct RawWeapon {
     pub(super) inventory: Option<RawInventory>,
     #[serde(rename = "projectile", default)]
     pub(super) projectile: Option<RawProjectile>,
+    #[serde(rename = "commonness", default)]
+    pub(super) commonness: Option<RawCommonness>,
     #[serde(rename = "modifier", default)]
     #[allow(dead_code)]
     pub(super) modifiers: Vec<RawModifier>,
-    #[serde(rename = "nextInChain", default)]
-    pub(super) chain_variants: Vec<String>,
+    #[serde(skip)]
+    pub(super) next_in_chain: Vec<String>,
     #[serde(rename = "stance", default)]
     pub(super) stances: Vec<RawStance>,
+}
+
+#[derive(Debug, Deserialize, Default, Clone)]
+pub(super) struct RawCommonness {
+    #[serde(rename = "@value", default)]
+    #[allow(dead_code)]
+    pub(super) value: Option<f64>,
+    #[serde(rename = "@in_stock", default)]
+    pub(super) in_stock: Option<String>,
+    #[serde(rename = "@can_respawn_with", default)]
+    pub(super) can_respawn_with: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default, Clone)]
@@ -144,6 +159,18 @@ pub(super) struct RawSpecification {
     pub(super) class: Option<String>,
     #[serde(rename = "@projectile_speed", default)]
     pub(super) projectile_speed: Option<f64>,
+    #[serde(rename = "@burst_shots", default)]
+    pub(super) burst_shots: Option<f64>,
+    #[serde(rename = "@spread_range", default)]
+    pub(super) spread_range: Option<f64>,
+    #[serde(rename = "@sight_range_modifier", default)]
+    pub(super) sight_range_modifier: Option<f64>,
+    #[serde(rename = "@barrel_offset", default)]
+    pub(super) barrel_offset: Option<f64>,
+    #[serde(rename = "@projectiles_per_shot", default)]
+    pub(super) projectiles_per_shot: Option<f64>,
+    #[serde(rename = "@reload_time", default)]
+    pub(super) reload_time: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, Default)]

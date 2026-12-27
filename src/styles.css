@@ -165,12 +165,15 @@
 @theme {
     --font-sans:
         ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
-        'Helvetica Neue', Arial, 'PingFang SC', 'Hiragino Sans GB',
-        'Microsoft YaHei', 'Noto Sans CJK SC', 'WenQuanYi Micro Hei',
-        sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+        'Helvetica Neue', Arial, 'Noto Sans', 'PingFang SC', 'Hiragino Sans GB',
+        'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC',
+        'Noto Sans CJK SC', 'WenQuanYi Micro Hei', sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji';
     --font-mono:
         ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas,
-        'Noto Sans Mono CJK SC', 'Courier New', monospace;
+        'Liberation Mono', 'DejaVu Sans Mono', 'Courier New',
+        'Noto Sans Mono CJK SC', 'PingFang SC', 'Microsoft YaHei UI',
+        'Microsoft YaHei', 'Noto Sans SC', monospace;
 
     /* Five elevation steps. Reserve shadows for floating overlays, modals,
        drawers and popovers; resting cards stay flat with hairline borders. */
@@ -867,5 +870,65 @@
         background-color: var(--color-base-100);
         border-radius: var(--radius-box);
         border: var(--border) solid var(--border-subtle);
+    }
+
+    /* Replaces @angular/animations slideIn trigger on item/weapon drawers. */
+    .slide-in-panel {
+        animation: rwr-slide-in-right 300ms ease-out;
+    }
+
+    .slide-out-panel {
+        animation: rwr-slide-out-right 250ms ease-in both;
+    }
+
+    /* Replaces @angular/animations expandCollapse trigger on filter bars. */
+    .collapsible-grid {
+        display: grid;
+        grid-template-rows: 0fr;
+        opacity: 0;
+        visibility: hidden;
+        transition:
+            grid-template-rows 250ms cubic-bezier(0.4, 0, 0.2, 1),
+            opacity 250ms cubic-bezier(0.4, 0, 0.2, 1),
+            visibility 250ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .collapsible-grid > .collapsible-inner {
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .collapsible-grid[data-open='true'] {
+        grid-template-rows: 1fr;
+        opacity: 1;
+        visibility: visible;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .slide-in-panel,
+        .slide-out-panel {
+            animation: none;
+        }
+        .collapsible-grid {
+            transition: none;
+        }
+    }
+}
+
+@keyframes rwr-slide-in-right {
+    from {
+        transform: translateX(100%);
+    }
+    to {
+        transform: translateX(0);
+    }
+}
+
+@keyframes rwr-slide-out-right {
+    from {
+        transform: translateX(0);
+    }
+    to {
+        transform: translateX(100%);
     }
 }

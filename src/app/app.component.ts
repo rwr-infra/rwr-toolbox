@@ -86,9 +86,13 @@ export class AppComponent implements OnInit {
             window.innerWidth <= AppComponent.NARROW_BREAKPOINT,
         );
         this.syncShellRouteFlags(this.router.url);
+        this.syncDocumentLang(this.activeLang());
         this.transloco.langChanges$
             .pipe(takeUntilDestroyed(this.destroyRef))
-            .subscribe((lang) => this.activeLang.set(lang));
+            .subscribe((lang) => {
+                this.activeLang.set(lang);
+                this.syncDocumentLang(lang);
+            });
         this.router.events
             .pipe(
                 filter((e) => e instanceof NavigationEnd),
@@ -215,6 +219,10 @@ export class AppComponent implements OnInit {
 
     private syncShellRouteFlags(url: string): void {
         this.shellState.setIsServersRoute(url.startsWith('/servers'));
+    }
+
+    private syncDocumentLang(lang: string): void {
+        document.documentElement.lang = lang.startsWith('zh') ? 'zh-CN' : 'en';
     }
 
     @HostListener('window:resize')
@@ -346,6 +354,7 @@ export class AppComponent implements OnInit {
             return 'menu.mods';
         }
         if (path.startsWith('/data')) return 'menu.data';
+        if (path.startsWith('/saves')) return 'menu.saves';
         if (path.startsWith('/dashboard')) return 'menu.dashboard';
         if (path.startsWith('/servers')) return 'menu.servers';
         if (path.startsWith('/players')) return 'menu.players';
@@ -640,6 +649,7 @@ export class AppComponent implements OnInit {
         // Esc: close shortcuts modal -> palette -> drawer, one layer at a
         // time; also collapses the <=900px temp rail expansion.
         if (event.key === 'Escape') {
+            if (event.defaultPrevented) return;
             this.onEscape();
         }
     }

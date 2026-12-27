@@ -45,6 +45,10 @@ export interface Weapon {
     projectileSpeed?: number;
     /** Barrel length offset */
     barrelOffset?: number;
+    /** Number of projectiles spawned per shot */
+    projectilesPerShot?: number | null;
+    /** Reload time in seconds */
+    reloadTime?: number | null;
     /** Weight/encumbrance value */
     encumbrance?: number;
     /** In-game cost */

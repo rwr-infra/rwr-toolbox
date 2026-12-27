@@ -35,6 +35,10 @@ export class ServerService {
     private serversState = signal<Server[]>([]);
     private loadingState = signal<boolean>(false);
     private errorState = signal<string | null>(null);
+    // In-memory session ping cache so route re-entry does not wipe measured pings
+    private pingCache = new Map<string, number | null>();
+    // Per-server request generation so stale batch results never overwrite newer row pings
+    private pingRequestGen = new Map<string, number>();
 
     /** Readonly signal streams */
     readonly serversSig = this.serversState.asReadonly();
@@ -94,10 +98,12 @@ export class ServerService {
 
         return fetchPage(start).pipe(
             tap((response) => {
-                this.serversState.set(response.servers);
+                const hydrated = this.hydratePings(response.servers);
+                this.serversState.set(hydrated);
                 this.loadingState.set(false);
 
-                // Cache the complete response
+                // Persist raw API rows so offline fallback after restart never
+                // surfaces previous-session latencies as current results.
                 this.cacheService.set(this.CACHE_KEY, {
                     servers: response.servers,
                     timestamp: Date.now(),
@@ -114,11 +120,12 @@ export class ServerService {
                 }>(this.CACHE_KEY);
                 if (cached) {
                     console.log('Using cached server data');
-                    this.serversState.set(cached.servers);
+                    const hydrated = this.hydratePings(cached.servers);
+                    this.serversState.set(hydrated);
                     return of({
-                        servers: cached.servers,
+                        servers: hydrated,
                         timestamp: cached.timestamp,
-                        totalCount: cached.servers.length,
+                        totalCount: hydrated.length,
                         fromCache: true,
                     });
                 }
@@ -338,27 +345,92 @@ export class ServerService {
         this.cacheService.delete(this.CACHE_KEY);
     }
 
+    /** Claim the latest ping generation for a set of server IDs. */
+    beginPingRequests(serverIds: ReadonlyArray<string>): Map<string, number> {
+        const snapshot = new Map<string, number>();
+        for (const id of serverIds) {
+            const next = (this.pingRequestGen.get(id) ?? 0) + 1;
+            this.pingRequestGen.set(id, next);
+            snapshot.set(id, next);
+        }
+        return snapshot;
+    }
+
+    /**
+     * Update a batch of server ping values in a single signal write and record
+     * them in the session cache so re-entering /servers skips already-pinged rows.
+     * When `requestGens` is provided, results superseded by a newer request are discarded.
+     */
+    updateServerPings(
+        results: ReadonlyArray<{ address: string; ping: number | null }>,
+        requestGens?: ReadonlyMap<string, number>,
+    ): void {
+        if (results.length === 0) return;
+
+        const updates = new Map<string, number | null>();
+        for (const result of results) {
+            if (requestGens) {
+                const issuedGen = requestGens.get(result.address);
+                const latestGen = this.pingRequestGen.get(result.address) ?? 0;
+                if (issuedGen !== undefined && issuedGen < latestGen) {
+                    continue;
+                }
+            }
+            this.pingCache.set(result.address, result.ping);
+            updates.set(result.address, result.ping);
+        }
+        if (updates.size === 0) return;
+
+        const servers = this.serversState();
+        let changed = false;
+        const next = servers.map((s) => {
+            if (!updates.has(s.id)) return s;
+            changed = true;
+            const ping = updates.get(s.id) ?? null;
+            return {
+                ...s,
+                ping: ping === null ? undefined : ping,
+                pingStatus: (ping === null ? 'timeout' : 'ok') as
+                    | 'ok'
+                    | 'timeout',
+            };
+        });
+        if (changed) {
+            this.serversState.set(next);
+        }
+    }
+
     /**
      * Update server ping value (called after ping completes)
      * @param serverId Server ID (address:port)
      * @param ping Ping time in milliseconds, or null on timeout/failure
      */
     updateServerPing(serverId: string, ping: number | null): void {
-        const servers = this.serversState();
-        const server = servers.find((s) => s.id === serverId);
-        if (server) {
-            this.serversState.set(
-                servers.map((s) =>
-                    s.id === serverId
-                        ? {
-                              ...s,
-                              ping: ping === null ? undefined : ping,
-                              pingStatus: ping === null ? 'timeout' : 'ok',
-                          }
-                        : s,
-                ),
-            );
-        }
+        this.updateServerPings([{ address: serverId, ping }]);
+    }
+
+    /**
+     * Whether a server already has a successful ping result in this session.
+     * Timeouts/errors remain visible in UI state but stay eligible for retry
+     * on the next automatic pass so transient network outages recover.
+     */
+    hasPingResult(serverId: string): boolean {
+        return this.pingCache.get(serverId) != null;
+    }
+
+    private hydratePings(servers: Server[]): Server[] {
+        if (this.pingCache.size === 0) return servers;
+        return servers.map((s) => {
+            if (!this.pingCache.has(s.id)) return s;
+            const ping = this.pingCache.get(s.id) ?? null;
+            return {
+                ...s,
+                ping: ping === null ? undefined : ping,
+                pingStatus: (ping === null ? 'timeout' : 'ok') as
+                    | 'ok'
+                    | 'timeout',
+            };
+        });
     }
 
     // Helper methods

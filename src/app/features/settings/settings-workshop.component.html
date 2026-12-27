@@ -1,0 +1,67 @@
+<section class="panel" *transloco="let t">
+    <div class="panel-head flex-wrap gap-2">
+        <div class="flex min-w-0 items-center gap-2">
+            <h2 class="panel-title text-base-content">
+                <svg
+                    lucideIcon="package"
+                    class="h-3.5 w-3.5 shrink-0 text-base-content/70"
+                ></svg>
+                {{ t('settings.workshop.title') }}
+            </h2>
+            <span class="tag-mono shrink-0">
+                {{ t('settings.workshop.scopeTag') }}
+            </span>
+        </div>
+
+        <label class="flex shrink-0 cursor-pointer items-center gap-2">
+            <span class="text-xs text-base-content/70">
+                {{ t('settings.workshopScan.title') }}
+            </span>
+            <input
+                type="checkbox"
+                class="toggle toggle-primary toggle-sm"
+                [checked]="workshopScanEnabledSig()"
+                (change)="onToggleWorkshopScan($event)"
+            />
+        </label>
+    </div>
+
+    <div class="panel-body flex flex-col gap-3">
+        <p class="text-xs text-base-content/70">
+            {{ t('settings.workshopScan.hint') }}
+        </p>
+
+        @if (disabledWorkshopItemsSig().length > 0) {
+            <div class="rounded-field border border-subtle bg-elevated p-3">
+                <app-section-title labelKey="settings.removedWorkshop.title" />
+                <p class="mt-0.5 text-xs text-base-content/70">
+                    {{ t('settings.removedWorkshop.hint') }}
+                </p>
+                <ul class="mt-2">
+                    @for (itemId of disabledWorkshopItemsSig(); track itemId) {
+                        <li
+                            class="flex items-center justify-between gap-2 border-b border-subtle py-1.5 first:pt-0 last:border-b-0 last:pb-0"
+                        >
+                            <span
+                                class="font-mono text-xs tabular-nums text-base-content/70"
+                            >
+                                {{ itemId }}
+                            </span>
+                            <button
+                                type="button"
+                                class="btn btn-sm shrink-0"
+                                (click)="onRestoreWorkshopItem(itemId)"
+                            >
+                                <svg
+                                    lucideIcon="rotate-ccw"
+                                    class="h-3.5 w-3.5"
+                                ></svg>
+                                {{ t('settings.removedWorkshop.restore') }}
+                            </button>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+</section>

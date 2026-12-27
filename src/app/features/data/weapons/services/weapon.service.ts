@@ -465,7 +465,10 @@ export class WeaponService implements OnDestroy {
                 return false;
         }
         if (filters.magazineSize) {
-            const mag = weapon.magazineSize;
+            const mag =
+                weapon.magazineSize < 0
+                    ? Number.POSITIVE_INFINITY
+                    : weapon.magazineSize;
             if (
                 mag < filters.magazineSize.min ||
                 mag > filters.magazineSize.max
@@ -506,10 +509,21 @@ export class WeaponService implements OnDestroy {
             originalIndex: i,
         }));
         indexed.sort((a, b) => {
-            const comparison = this.compareValues(
-                a.weapon[columnKey as keyof Weapon],
-                b.weapon[columnKey as keyof Weapon],
-            );
+            const rawA = a.weapon[columnKey as keyof Weapon];
+            const rawB = b.weapon[columnKey as keyof Weapon];
+            const valA =
+                columnKey === 'magazineSize' &&
+                typeof rawA === 'number' &&
+                rawA < 0
+                    ? Number.POSITIVE_INFINITY
+                    : rawA;
+            const valB =
+                columnKey === 'magazineSize' &&
+                typeof rawB === 'number' &&
+                rawB < 0
+                    ? Number.POSITIVE_INFINITY
+                    : rawB;
+            const comparison = this.compareValues(valA, valB);
             const result = direction === 'asc' ? comparison : -comparison;
             return result !== 0 ? result : a.originalIndex - b.originalIndex;
         });

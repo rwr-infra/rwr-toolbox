@@ -11,7 +11,11 @@ import {
     EmptyStateComponent,
     SectionTitleComponent,
 } from '../../shared/components';
-import { RextError, RextPluginView } from '../../shared/models/rext.models';
+import {
+    RextError,
+    RextPluginFileKind,
+    RextPluginView,
+} from '../../shared/models/rext.models';
 import {
     pluginBadgeKey as resolvePluginBadgeKey,
     pluginStatusIcon as resolvePluginStatusIcon,
@@ -21,6 +25,11 @@ import {
 export interface RextPluginMove {
     plugin: RextPluginView;
     direction: -1 | 1;
+}
+
+export interface RextPluginFilesRequest {
+    plugin: RextPluginView;
+    kind: RextPluginFileKind;
 }
 
 /**
@@ -52,6 +61,7 @@ export class RextPluginsPanelComponent {
     readonly enable = output<RextPluginView>();
     readonly disable = output<RextPluginView>();
     readonly uninstall = output<RextPluginView>();
+    readonly viewFiles = output<RextPluginFilesRequest>();
 
     /** Whether the plugin is listed in `plugins.yaml` (enabled intent). */
     protected isListed(plugin: RextPluginView): boolean {
@@ -84,5 +94,12 @@ export class RextPluginsPanelComponent {
 
     protected onUninstall(plugin: RextPluginView): void {
         this.uninstall.emit(plugin);
+    }
+
+    protected onViewFiles(
+        plugin: RextPluginView,
+        kind: RextPluginFileKind,
+    ): void {
+        this.viewFiles.emit({ plugin, kind });
     }
 }

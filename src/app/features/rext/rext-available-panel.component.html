@@ -40,32 +40,74 @@
                     available().length
                 }}</span>
             </app-section-title>
-            @if (installAllCount() > 0 || installAllActive()) {
-                <button
-                    type="button"
-                    class="btn btn-primary btn-sm whitespace-nowrap"
-                    [disabled]="loading()"
-                    [attr.aria-busy]="installAllActive()"
-                    [title]="t('rext.available.installAllHint')"
-                    (click)="installAll.emit()"
-                >
-                    @if (installAllActive()) {
-                        <span
-                            class="loading loading-spinner loading-xs shrink-0"
-                        ></span>
-                    } @else {
+            <div class="flex flex-wrap items-center gap-2">
+                @if (selectablePackages().length > 0) {
+                    <label
+                        class="flex cursor-pointer items-center gap-1.5 text-xs text-base-content/70 select-none"
+                    >
+                        <input
+                            type="checkbox"
+                            class="checkbox checkbox-primary checkbox-xs"
+                            [checked]="allSelected()"
+                            [disabled]="loading()"
+                            (change)="toggleSelectAll()"
+                        />
+                        <span>{{ t('rext.available.selectAll') }}</span>
+                    </label>
+                }
+                @if (selectedPackages().length > 0) {
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm whitespace-nowrap"
+                        [disabled]="loading()"
+                        (click)="onInstallSelected()"
+                    >
                         <svg
-                            lucideIcon="layers"
+                            lucideIcon="download"
                             class="h-3.5 w-3.5 shrink-0"
                         ></svg>
-                    }
-                    <span>{{
-                        t('rext.available.installAll', {
-                            count: installAllCount(),
-                        })
-                    }}</span>
-                </button>
-            }
+                        <span>{{
+                            t('rext.available.installSelected', {
+                                count: selectedPackages().length,
+                            })
+                        }}</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-sm whitespace-nowrap"
+                        [disabled]="loading()"
+                        (click)="clearSelection()"
+                    >
+                        {{ t('rext.available.clearSelection') }}
+                    </button>
+                }
+                @if (installAllCount() > 0 || installAllActive()) {
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm whitespace-nowrap"
+                        [disabled]="loading()"
+                        [attr.aria-busy]="installAllActive()"
+                        [title]="t('rext.available.installAllHint')"
+                        (click)="installAll.emit()"
+                    >
+                        @if (installAllActive()) {
+                            <span
+                                class="loading loading-spinner loading-xs shrink-0"
+                            ></span>
+                        } @else {
+                            <svg
+                                lucideIcon="layers"
+                                class="h-3.5 w-3.5 shrink-0"
+                            ></svg>
+                        }
+                        <span>{{
+                            t('rext.available.installAll', {
+                                count: installAllCount(),
+                            })
+                        }}</span>
+                    </button>
+                }
+            </div>
         </div>
 
         @if (
@@ -104,6 +146,14 @@
                         class="flex flex-wrap items-start justify-between gap-3 border-b border-subtle px-3.5 py-2.5 transition-colors last:border-b-0 hover-surface"
                     >
                         <div class="flex min-w-0 flex-1 items-start gap-3">
+                            <input
+                                type="checkbox"
+                                class="checkbox checkbox-primary checkbox-xs mt-1.5 shrink-0"
+                                [checked]="isSelected(pkg)"
+                                [disabled]="loading() || !isSelectable(pkg)"
+                                [attr.aria-label]="pkg.name"
+                                (change)="toggleSelect(pkg)"
+                            />
                             <app-rext-preview
                                 [path]="pkg.path"
                             ></app-rext-preview>

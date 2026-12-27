@@ -1,0 +1,230 @@
+<div
+    class="fixed inset-0 z-50 flex items-center justify-center p-4 scrim-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="rext-files-modal-title"
+    (click)="onBackdropClick($event)"
+    *transloco="let t"
+>
+    <div
+        #dialogRoot
+        tabindex="-1"
+        class="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-box border border-strong bg-base-100 shadow-xl outline-none"
+    >
+        <!-- Header -->
+        <div
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-subtle bg-elevated px-4 py-3 shrink-0"
+        >
+            <div class="flex min-w-0 items-center gap-2">
+                <svg
+                    [lucideIcon]="
+                        target().kind === 'config' ? 'file-code' : 'scroll-text'
+                    "
+                    class="h-4 w-4 shrink-0 text-primary"
+                ></svg>
+                <h3
+                    id="rext-files-modal-title"
+                    class="truncate text-sm font-semibold text-base-content"
+                >
+                    {{
+                        t(
+                            target().kind === 'config'
+                                ? 'rext.files.configTitle'
+                                : 'rext.files.logTitle',
+                            { name: target().pluginName }
+                        )
+                    }}
+                </h3>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5">
+                <button
+                    type="button"
+                    class="btn btn-sm gap-1.5"
+                    (click)="onOpenDir()"
+                >
+                    <svg lucideIcon="folder-open" class="h-3.5 w-3.5"></svg>
+                    {{ t('rext.files.openFolder') }}
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-sm gap-1.5"
+                    (click)="loadFiles()"
+                    [disabled]="loadingList()"
+                >
+                    <svg
+                        lucideIcon="refresh-cw"
+                        [class]="
+                            loadingList()
+                                ? 'h-3.5 w-3.5 animate-spin'
+                                : 'h-3.5 w-3.5'
+                        "
+                    ></svg>
+                    {{ t('rext.refresh') }}
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-ghost btn-sm btn-square"
+                    [attr.aria-label]="t('rext.files.close')"
+                    (click)="close.emit()"
+                >
+                    <svg lucideIcon="x" class="h-4 w-4"></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Error alerts always visible regardless of list state -->
+        @if (errorMessage(); as err) {
+            <div
+                class="alert-box alert-err mx-3 mt-3 shrink-0 items-center text-xs"
+                role="alert"
+            >
+                <svg
+                    lucideIcon="alert-circle"
+                    class="h-4 w-4 shrink-0 text-error"
+                ></svg>
+                <span class="break-all">{{ err }}</span>
+            </div>
+        }
+        @if (folderErrorMessage(); as ferr) {
+            <div
+                class="alert-box alert-err mx-3 mt-2 shrink-0 items-center text-xs"
+                role="alert"
+            >
+                <svg
+                    lucideIcon="alert-circle"
+                    class="h-4 w-4 shrink-0 text-error"
+                ></svg>
+                <span class="break-all">{{ ferr }}</span>
+            </div>
+        }
+
+        <!-- Body -->
+        <div class="flex min-h-0 flex-1 flex-col md:flex-row">
+            @if (loadingList()) {
+                <div class="flex flex-1 items-center justify-center py-12">
+                    <span class="loading loading-spinner loading-md"></span>
+                </div>
+            } @else if (files().length === 0) {
+                @if (!errorMessage()) {
+                    <div class="flex flex-1 items-center justify-center p-6">
+                        <app-empty-state
+                            size="sm"
+                            [icon]="
+                                target().kind === 'config'
+                                    ? 'file-code'
+                                    : 'scroll-text'
+                            "
+                            [messageKey]="
+                                target().kind === 'config'
+                                    ? 'rext.files.emptyConfig'
+                                    : 'rext.files.emptyLog'
+                            "
+                        />
+                    </div>
+                }
+            } @else {
+                <!-- File list -->
+                <ul
+                    class="max-h-40 w-full shrink-0 overflow-y-auto border-b border-subtle bg-base-200 md:max-h-none md:w-64 md:border-r md:border-b-0 custom-scrollbar"
+                >
+                    @for (file of files(); track file.relPath) {
+                        <li>
+                            <button
+                                type="button"
+                                class="flex w-full items-center justify-between gap-2 border-b border-subtle px-3 py-2 text-left text-xs transition-colors hover-surface"
+                                [class.bg-base-100]="
+                                    selectedRelPath() === file.relPath
+                                "
+                                [class.font-semibold]="
+                                    selectedRelPath() === file.relPath
+                                "
+                                (click)="selectFile(file.relPath)"
+                            >
+                                <span
+                                    class="min-w-0 truncate font-mono"
+                                    [title]="file.relPath"
+                                >
+                                    {{ file.relPath }}
+                                </span>
+                                <span
+                                    class="shrink-0 font-mono text-base-content/50 tabular-nums"
+                                >
+                                    {{ formatBytes(file.size) }}
+                                </span>
+                            </button>
+                        </li>
+                    }
+                </ul>
+
+                <!-- Content view -->
+                <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+                    @if (loadingFile()) {
+                        <div
+                            class="flex flex-1 items-center justify-center py-12"
+                        >
+                            <span
+                                class="loading loading-spinner loading-sm"
+                            ></span>
+                        </div>
+                    } @else if (content(); as file) {
+                        <div
+                            class="flex flex-wrap items-center justify-between gap-2 border-b border-subtle bg-elevated px-3 py-1.5 text-xs"
+                        >
+                            <span
+                                class="min-w-0 truncate font-mono text-base-content/70"
+                                [title]="file.path"
+                            >
+                                {{ file.path }}
+                            </span>
+                            <div class="flex shrink-0 items-center gap-2">
+                                @if (file.truncated) {
+                                    <span class="tag-mono tag-warn">
+                                        {{
+                                            target().kind === 'log'
+                                                ? t('rext.files.truncatedTail')
+                                                : t('rext.files.truncatedHead')
+                                        }}
+                                    </span>
+                                }
+                                <button
+                                    type="button"
+                                    class="btn btn-ghost btn-xs gap-1"
+                                    [disabled]="!file.content"
+                                    (click)="onCopy()"
+                                >
+                                    <svg
+                                        [lucideIcon]="
+                                            isCopied() ? 'check' : 'copy'
+                                        "
+                                        class="h-3 w-3"
+                                    ></svg>
+                                    {{
+                                        t(
+                                            isCopied()
+                                                ? 'rext.files.copied'
+                                                : 'rext.files.copy'
+                                        )
+                                    }}
+                                </button>
+                            </div>
+                        </div>
+                        @if (copyErrorMessage(); as copyErr) {
+                            <div
+                                role="alert"
+                                class="alert-box alert-err mx-3 mt-2 items-center text-xs"
+                            >
+                                <span>{{ copyErr }}</span>
+                            </div>
+                        }
+                        <pre
+                            tabindex="0"
+                            [attr.aria-label]="file.path"
+                            class="custom-scrollbar min-h-0 flex-1 overflow-auto bg-base-100 p-3 font-mono text-xs leading-relaxed whitespace-pre focus:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                            >{{ file.content }}</pre
+                        >
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</div>

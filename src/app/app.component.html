@@ -214,10 +214,12 @@
                             [class.justify-center]="railMode()"
                             [title]="
                                 railMode()
-                                    ? t(item.label || '') +
-                                      ' (' +
-                                      item.shortcut +
-                                      ')'
+                                    ? item.shortcut
+                                        ? t(item.label || '') +
+                                          ' (' +
+                                          item.shortcut +
+                                          ')'
+                                        : t(item.label || '')
                                     : t(item.description || '')
                             "
                         >
@@ -412,6 +414,7 @@
 
         <!-- Content Area -->
         <div
+            data-main-scroll
             class="flex-1 overflow-auto p-4 max-[900px]:p-3 bg-base-200 min-h-0"
         >
             <div class="max-w-[1480px] mx-auto min-w-0">
@@ -455,6 +458,7 @@
         <div
             class="fixed inset-0 z-40 flex justify-end scrim-backdrop-drawer"
             role="dialog"
+            data-shell-overlay
             (click)="onDrawerBackdropClick($event)"
         >
             <aside
@@ -633,7 +637,7 @@
 
     <!-- Keyboard Shortcuts Modal (Ctrl+/) -->
     @if (showShortcutsModal()) {
-        <dialog class="modal modal-open">
+        <dialog class="modal modal-open" data-shell-overlay>
             <div
                 class="modal-box max-w-[600px] p-0 overflow-hidden bg-base-100 border border-strong shadow-2xl"
             >
@@ -804,6 +808,7 @@
         <div
             class="fixed inset-0 z-50 flex flex-col items-center scrim-backdrop pt-16 px-4"
             role="dialog"
+            data-shell-overlay
             (click)="onPaletteBackdropClick($event)"
         >
             <div

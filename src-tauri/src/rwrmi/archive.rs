@@ -15,5 +15,5 @@ pub(super) fn compute_file_md5(path: &std::path::Path) -> Result<String, String>
         hasher.consume(&buffer[..count]);
     }
 
-    Ok(format!("{:x}", hasher.compute()))
+    Ok(format!("{:x}", hasher.finalize()))
 }

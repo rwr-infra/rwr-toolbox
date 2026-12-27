@@ -1,5 +1,6 @@
 import {
     Component,
+    computed,
     inject,
     OnInit,
     OnDestroy,
@@ -13,13 +14,19 @@ import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoPipe } from '@jsverse/transloco';
 import {
     EmptyStateComponent,
+    MapPreviewModalComponent,
     PageHeaderComponent,
     PingCellComponent,
     StatCardComponent,
 } from '../../shared/components';
+import type { MapPreviewTarget } from '../../shared/services/map-preview.service';
 import { DashboardService, Activity } from './services/dashboard.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { buildSteamLaunchArgsText } from '../settings/services/steam-launch.constants';
+import {
+    getCapacityBadgeClass,
+    getCapacityTitle,
+} from '../servers/server-capacity';
 import type { Server } from '../../shared/models/server.models';
 
 @Component({
@@ -31,6 +38,7 @@ import type { Server } from '../../shared/models/server.models';
         TranslocoDirective,
         TranslocoPipe,
         EmptyStateComponent,
+        MapPreviewModalComponent,
         PageHeaderComponent,
         PingCellComponent,
         StatCardComponent,
@@ -52,11 +60,25 @@ export class DashboardComponent implements OnInit, OnDestroy {
     pingingFavoriteIds = this.dashboardService.pingingFavoriteIdsSig;
     gameLogErrorKey = this.dashboardService.gameLogErrorKeySig;
     revealingGameLog = this.dashboardService.revealingGameLogSig;
+    rextUpdates = this.dashboardService.rextUpdates;
+    rextUpdateCount = this.dashboardService.rextUpdateCount;
+    rextUpdatePreview = computed(() =>
+        this.rextUpdates()
+            .slice(0, 3)
+            .map((pkg) => `${pkg.name} v${pkg.version}`)
+            .join(', '),
+    );
+    rextUpdateOverflow = computed(() =>
+        Math.max(0, this.rextUpdateCount() - 3),
+    );
 
     /** Server id currently launching a one-click join, for row spinners. */
     joiningServerId = signal<string | null>(null);
     /** i18n key of the last one-click join failure, mirroring the Servers page. */
     joinErrorKey = signal<string | null>(null);
+    readonly mapPreviewTarget = signal<MapPreviewTarget | null>(null);
+    readonly getCapacityBadgeClass = getCapacityBadgeClass;
+    readonly getCapacityTitle = getCapacityTitle;
 
     ngOnInit(): void {
         this.dashboardService.initialize();
@@ -80,6 +102,18 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
     isFavoritePinging(serverId: string): boolean {
         return this.pingingFavoriteIds().has(serverId);
+    }
+
+    onPreviewMap(server: Server): void {
+        if (!server.mapId) return;
+        this.mapPreviewTarget.set({
+            mapName: server.map || server.mapId,
+            mapId: server.mapId,
+        });
+    }
+
+    closeMapPreview(): void {
+        this.mapPreviewTarget.set(null);
     }
 
     async onOpenGameLog(): Promise<void> {

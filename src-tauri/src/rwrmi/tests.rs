@@ -77,6 +77,46 @@ fn workshop_scan_lists_only_items_with_an_archive() {
 }
 
 #[test]
+fn duplicate_destination_archive_preserves_existing_backup() {
+    let root = temp_root("dup-dest");
+    let item = root.join("item").join("1001");
+    let target = root.join("game");
+    let backup_prefix = root.join("backup_prefix");
+    let backup_file = root.join("backup").join("backup.zip");
+    fs::create_dir_all(&item).unwrap();
+    fs::create_dir_all(target.join("media")).unwrap();
+    fs::create_dir_all(backup_file.parent().unwrap()).unwrap();
+    fs::write(target.join("media/a.txt"), b"original").unwrap();
+    fs::write(&backup_file, b"sentinel-backup").unwrap();
+
+    let zip_path = item.join("dup.zip");
+    {
+        let file = fs::File::create(&zip_path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("config.json", options).unwrap();
+        std::io::Write::write_all(&mut writer, b"{\"name\":\"Dup\"}").unwrap();
+        writer.start_file("media/a.txt", options).unwrap();
+        std::io::Write::write_all(&mut writer, b"first").unwrap();
+        writer.start_file("media/./a.txt", options).unwrap();
+        std::io::Write::write_all(&mut writer, b"second").unwrap();
+        writer.finish().unwrap();
+    }
+
+    let err = install_workshop_item_at(
+        &item,
+        target.to_str().unwrap(),
+        Some((&backup_prefix, &backup_file)),
+    )
+    .unwrap_err();
+    assert_eq!(err, "rwrmi.duplicate_destination");
+    assert_eq!(fs::read(&backup_file).unwrap(), b"sentinel-backup");
+    assert_eq!(fs::read(target.join("media/a.txt")).unwrap(), b"original");
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn workshop_install_extracts_the_archive() {
     let root = temp_root("install");
     let item = root.join("item").join("1001");
@@ -366,7 +406,7 @@ fn workshop_install_backs_up_overwritten_files() {
     let mut recovered = Vec::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).unwrap();
-        let name = entry.name().replace('\\', "/");
+        let name = entry.name().unwrap().replace('\\', "/");
         let name = name.trim_start_matches('/');
         if name == "media/packages/Alpha/a.rwmod" {
             std::io::Read::read_to_end(&mut entry, &mut recovered).unwrap();

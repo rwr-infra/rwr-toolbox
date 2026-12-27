@@ -17,28 +17,34 @@ export class WeaponIconCacheService {
     // T013: Track loading state for icons: weapon.key -> boolean
     readonly loadingIcons = signal<Set<string>>(new Set());
 
-    private loadToken = 0;
+    private generation = 0;
 
-    /** Load icons for the currently visible slice of paginated weapons */
-    async loadVisible(
+    /** Invalidate queued icon batches from previous pages/views. */
+    resetGeneration(): void {
+        this.generation += 1;
+    }
+
+    /** Load icons for visible weapons in the current page generation. */
+    async loadItems(
         weapons: Weapon[],
-        startIndex: number,
-        endIndex: number,
+        generation = this.generation,
     ): Promise<void> {
-        const token = ++this.loadToken;
-        const end = Math.min(endIndex, weapons.length);
+        let loaded = 0;
 
-        for (let i = startIndex; i < end; i++) {
-            if (token !== this.loadToken) return;
-
-            const weapon = weapons[i];
+        for (const weapon of weapons) {
+            if (generation !== this.generation) return;
             if (!weapon) continue;
             await this.loadWeaponIcon(weapon);
+            loaded += 1;
 
-            if (i > startIndex && (i - startIndex) % 6 === 0) {
+            if (loaded % 6 === 0) {
                 await yieldToMain();
             }
         }
+    }
+
+    currentGeneration(): number {
+        return this.generation;
     }
 
     /** T004: Load weapon icon URL and cache the result */
@@ -82,5 +88,16 @@ export class WeaponIconCacheService {
     getIconUrl(weapon: Weapon): string {
         const weaponKey = weapon.key || '';
         return this.iconUrls().get(weaponKey) || '';
+    }
+
+    /** Drop a cached URL whose image request failed so re-entry can retry. */
+    invalidateIcon(weapon: Weapon): void {
+        const weaponKey = weapon.key || '';
+        if (!weaponKey || !this.iconUrls().has(weaponKey)) return;
+        this.iconUrls.update((map) => {
+            const next = new Map(map);
+            next.delete(weaponKey);
+            return next;
+        });
     }
 }

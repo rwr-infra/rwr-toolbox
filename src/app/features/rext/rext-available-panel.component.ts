@@ -1,8 +1,11 @@
 import {
     Component,
+    computed,
+    effect,
     inject,
     input,
     output,
+    signal,
     ChangeDetectionStrategy,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -14,8 +17,10 @@ import {
 } from '../../shared/components';
 import {
     RextAvailableView,
+    RextCoreView,
     RextError,
     RextIncompatibleView,
+    RextPluginView,
     RextWarning,
 } from '../../shared/models/rext.models';
 import { RextPreviewComponent } from './rext-preview.component';
@@ -54,6 +59,12 @@ export class RextAvailablePanelComponent {
     readonly warnings = input.required<RextWarning[]>();
     readonly loading = input.required<boolean>();
     readonly hasCore = input.required<boolean>();
+    /** Current installed core state (used to exclude no-op core selections). */
+    readonly core = input<RextCoreView | null>(null);
+    /** Currently installed sub-plugins (used to exclude no-op plugin selections). */
+    readonly plugins = input<RextPluginView[]>([]);
+    /** Bumped by the host only after a selected batch install succeeds. */
+    readonly selectionClearVersion = input(0);
     /** Whether the hard gate locks sub-plugin installs. */
     readonly gated = input(false);
     /** Number of steps in the one-click install-all plan (0 hides the button). */
@@ -63,7 +74,138 @@ export class RextAvailablePanelComponent {
 
     readonly install = output<RextPackageInstall>();
     readonly installAll = output<void>();
+    readonly installSelected = output<RextAvailableView[]>();
     readonly removeWorkshop = output<RextAvailableView>();
+
+    /** Selected package identities (path -> `${name}@${version}`) for batch install. */
+    private readonly selectedIdentities = signal<Map<string, string>>(
+        new Map(),
+    );
+    private lastClearVersion = 0;
+
+    readonly selectablePackages = computed(() => {
+        const core = this.core();
+        const pluginsByKey = new Map(
+            this.plugins().map((p) => [p.name.toLowerCase(), p]),
+        );
+        return this.available().filter((pkg) => {
+            if (!pkg.compatible) return false;
+            if (pkg.kind === 'core') {
+                // Exclude an active, up-to-date core (no planned step).
+                return !core || core.status !== 'active' || pkg.needsUpdate;
+            }
+            if (this.gated()) return false;
+            const installed = pluginsByKey.get(pkg.name.toLowerCase());
+            if (!installed || pkg.needsUpdate) return true;
+            return (
+                installed.status !== 'enabled' && installed.status !== 'broken'
+            );
+        });
+    });
+
+    readonly selectablePathSet = computed(
+        () => new Set(this.selectablePackages().map((pkg) => pkg.path)),
+    );
+
+    readonly selectedPackages = computed(() => {
+        const selected = this.selectedIdentities();
+        return this.selectablePackages().filter(
+            (pkg) => selected.get(pkg.path) === this.packageIdentity(pkg),
+        );
+    });
+
+    readonly allSelected = computed(() => {
+        const selectable = this.selectablePackages();
+        return (
+            selectable.length > 0 &&
+            this.selectedPackages().length === selectable.length
+        );
+    });
+
+    constructor() {
+        // Reconcile selected entries whenever scan results or eligibility change.
+        effect(() => {
+            const eligibleByPath = new Map(
+                this.selectablePackages().map((pkg) => [
+                    pkg.path,
+                    this.packageIdentity(pkg),
+                ]),
+            );
+            const current = this.selectedIdentities();
+            let changed = false;
+            const next = new Map<string, string>();
+            for (const [path, identity] of current) {
+                if (eligibleByPath.get(path) === identity) {
+                    next.set(path, identity);
+                } else {
+                    changed = true;
+                }
+            }
+            if (changed) {
+                this.selectedIdentities.set(next);
+            }
+        });
+
+        // Clear selections only when the host confirms batch success.
+        effect(() => {
+            const version = this.selectionClearVersion();
+            if (version !== this.lastClearVersion) {
+                this.lastClearVersion = version;
+                this.selectedIdentities.set(new Map());
+            }
+        });
+    }
+
+    private packageIdentity(pkg: RextAvailableView): string {
+        return `${pkg.kind}:${pkg.name.toLowerCase()}@${pkg.version}:${pkg.modifiedMs}`;
+    }
+
+    protected isSelectable(pkg: RextAvailableView): boolean {
+        return this.selectablePathSet().has(pkg.path);
+    }
+
+    protected isSelected(pkg: RextAvailableView): boolean {
+        return (
+            this.selectedIdentities().get(pkg.path) ===
+            this.packageIdentity(pkg)
+        );
+    }
+
+    protected toggleSelect(pkg: RextAvailableView): void {
+        if (!this.isSelectable(pkg)) return;
+        const identity = this.packageIdentity(pkg);
+        this.selectedIdentities.update((prev) => {
+            const next = new Map(prev);
+            if (next.get(pkg.path) === identity) {
+                next.delete(pkg.path);
+            } else {
+                next.set(pkg.path, identity);
+            }
+            return next;
+        });
+    }
+
+    protected toggleSelectAll(): void {
+        if (this.allSelected()) {
+            this.selectedIdentities.set(new Map());
+            return;
+        }
+        const next = new Map<string, string>();
+        for (const pkg of this.selectablePackages()) {
+            next.set(pkg.path, this.packageIdentity(pkg));
+        }
+        this.selectedIdentities.set(next);
+    }
+
+    protected clearSelection(): void {
+        this.selectedIdentities.set(new Map());
+    }
+
+    protected onInstallSelected(): void {
+        const list = this.selectedPackages();
+        if (list.length === 0) return;
+        this.installSelected.emit(list);
+    }
 
     protected errorHeadline(error: RextError): string | null {
         return resolveErrorHeadline(error, this.translocoService);

@@ -1,10 +1,6 @@
-import {
-    ComponentFixture,
-    TestBed,
-    fakeAsync,
-    tick,
-} from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import { provideAppTesting } from '../../../testing/test-providers';
 import { ServersComponent } from './servers.component';
 import { ShellStateService } from '../../core/services/shell-state.service';
 import { ScrollingModeService } from '../shared/services/scrolling-mode.service';
@@ -96,34 +92,49 @@ describe('ServersComponent', () => {
     let component: ServersComponent;
     let fixture: ComponentFixture<ServersComponent>;
     let shellState: ShellStateService;
-    let tauriInvoke: jasmine.Spy<
-        (cmd: string, args?: Record<string, unknown>) => Promise<unknown>
+    let tauriInvoke: ReturnType<
+        typeof vi.fn<
+            (cmd: string, args?: Record<string, unknown>) => Promise<unknown>
+        >
     >;
 
+    async function flushAsync(ms = 0): Promise<void> {
+        if (ms > 0) {
+            await vi.advanceTimersByTimeAsync(ms);
+        }
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        await Promise.resolve();
+    }
+
     beforeEach(async () => {
-        tauriInvoke = jasmine
-            .createSpy<
-                (
-                    cmd: string,
-                    args?: Record<string, unknown>,
-                ) => Promise<unknown>
-            >()
-            .and.callFake((cmd: string) => {
+        vi.useFakeTimers();
+        tauriInvoke = vi.fn(
+            (
+                cmd: string,
+                _args?: Record<string, unknown>,
+            ): Promise<unknown> => {
                 if (cmd === 'proxy_fetch') {
                     return Promise.resolve(xmlOf([makeServer()]));
                 }
                 return Promise.resolve(null);
-            });
+            },
+        );
         // One-line reason: `__TAURI_INTERNALS__` only exists inside the
         // Tauri webview; the test browser window needs the explicit shape.
         const win = window as unknown as {
             __TAURI_INTERNALS__: TauriInternals | undefined;
+            isTauri?: boolean;
         };
         win.__TAURI_INTERNALS__ = { invoke: tauriInvoke };
+        win.isTauri = true;
 
         await TestBed.configureTestingModule({
             imports: [ServersComponent],
             providers: [
+                ...provideAppTesting(),
                 {
                     provide: ScrollingModeService,
                     useClass: ScrollingModeServiceStub,
@@ -140,19 +151,20 @@ describe('ServersComponent', () => {
         expect(component).toBeTruthy();
     });
 
-    it('marks the servers route active and loads servers on init', fakeAsync(() => {
+    it('marks the servers route active and loads servers on init', async () => {
         fixture.detectChanges();
-        tick();
+        await flushAsync();
 
         expect(component.servers().length).toBe(1);
-        expect(shellState.isServersRoute()).toBeTrue();
-    }));
+        expect(shellState.isServersRoute()).toBe(true);
+    });
 
-    it('selects a row, mirrors it to the shell, and toggles off', fakeAsync(() => {
+    it('selects a row, mirrors it to the shell, and toggles off', async () => {
         fixture.detectChanges();
-        tick();
+        await flushAsync();
 
-        component.onSelectServer(component.servers()[0]);
+        const first = component.servers()[0]!;
+        component.onSelectServer(first);
         expect(shellState.selectedServer()).toEqual({
             id: '1.2.3.4:5000',
             name: 'Test Server',
@@ -161,28 +173,28 @@ describe('ServersComponent', () => {
             currentPlayers: 8,
             maxPlayers: 32,
         });
-        expect(component.isSelected('1.2.3.4:5000')).toBeTrue();
+        expect(component.isSelected('1.2.3.4:5000')).toBe(true);
 
-        component.onSelectServer(component.servers()[0]);
+        component.onSelectServer(first);
         expect(shellState.selectedServer()).toBeNull();
-        expect(component.isSelected('1.2.3.4:5000')).toBeFalse();
-    }));
+        expect(component.isSelected('1.2.3.4:5000')).toBe(false);
+    });
 
-    it('clears shell route state and selection on destroy', fakeAsync(() => {
+    it('clears shell route state and selection on destroy', async () => {
         fixture.detectChanges();
-        tick();
+        await flushAsync();
 
-        component.onSelectServer(component.servers()[0]);
+        component.onSelectServer(component.servers()[0]!);
         expect(shellState.selectedServer()).not.toBeNull();
 
         fixture.destroy();
 
-        expect(shellState.isServersRoute()).toBeFalse();
+        expect(shellState.isServersRoute()).toBe(false);
         expect(shellState.selectedServer()).toBeNull();
-    }));
+    });
 
-    it('reports connected API status and telemetry after a successful fetch', fakeAsync(() => {
-        tauriInvoke.and.callFake((cmd: string) => {
+    it('reports connected API status and telemetry after a successful fetch', async () => {
+        tauriInvoke.mockImplementation((cmd: string) => {
             if (cmd === 'proxy_fetch') {
                 return Promise.resolve(
                     xmlOf([
@@ -199,36 +211,40 @@ describe('ServersComponent', () => {
             return Promise.resolve(null);
         });
         fixture.detectChanges();
-        tick();
+        await flushAsync();
 
         expect(shellState.apiStatus()).toBe('connected');
         expect(shellState.serverCount()).toBe(2);
         expect(shellState.onlinePlayerCount()).toBe(12);
-    }));
+    });
 
-    it('reports API error when every fetch attempt fails', fakeAsync(() => {
-        tauriInvoke.and.rejectWith(new Error('network gone'));
+    it('reports API error when every fetch attempt fails', async () => {
+        tauriInvoke.mockRejectedValue(new Error('network gone'));
         fixture.detectChanges();
         // proxy_fetch retries twice with a 1s delay between attempts.
-        tick(5000);
+        await flushAsync(5000);
 
         expect(shellState.apiStatus()).toBe('error');
-    }));
+    });
 
-    it('joins the selected server through the shell join handler', fakeAsync(() => {
+    it('joins the selected server through the shell join handler', async () => {
         fixture.detectChanges();
-        tick();
+        await flushAsync();
 
-        component.onSelectServer(component.servers()[0]);
+        component.onSelectServer(component.servers()[0]!);
         shellState.requestJoinSelectedServer();
-        tick();
+        await flushAsync();
 
-        expect(tauriInvoke).toHaveBeenCalledWith('steam_launch_rwr', {
-            argsText: jasmine.stringContaining(
-                'server_address=1.2.3.4 server_port=5000',
+        expect(
+            tauriInvoke.mock.calls.some(
+                ([cmd, args]) =>
+                    cmd === 'steam_launch_rwr' &&
+                    String(args?.['argsText'] ?? '').includes(
+                        'server_address=1.2.3.4 server_port=5000',
+                    ),
             ),
-        });
-    }));
+        ).toBe(true);
+    });
 
     it('orders default visible columns with ping right after playerCount', () => {
         const visibleOrder = SERVER_COLUMNS.filter(
@@ -267,23 +283,23 @@ describe('ServersComponent', () => {
         ).toEqual(['b:1', 'd:1', 'a:1', 'c:1']);
     });
 
-    it('clears stale ping value and marks timeout when updateServerPing receives null', fakeAsync(() => {
+    it('clears stale ping value and marks timeout when updateServerPing receives null', async () => {
         const service = TestBed.inject(ServerService);
         fixture.detectChanges();
-        tick();
+        await flushAsync();
 
         service.updateServerPing('1.2.3.4:5000', 48);
-        expect(service.serversSig()[0].ping).toBe(48);
-        expect(service.serversSig()[0].pingStatus).toBe('ok');
+        expect(service.serversSig()[0]?.ping).toBe(48);
+        expect(service.serversSig()[0]?.pingStatus).toBe('ok');
 
         service.updateServerPing('1.2.3.4:5000', null);
-        expect(service.serversSig()[0].ping).toBeUndefined();
-        expect(service.serversSig()[0].pingStatus).toBe('timeout');
-    }));
+        expect(service.serversSig()[0]?.ping).toBeUndefined();
+        expect(service.serversSig()[0]?.pingStatus).toBe('timeout');
+    });
 
-    it('renders clickable app-ping-cell and removes ping button from action column', fakeAsync(() => {
+    it('renders clickable app-ping-cell and removes ping button from action column', async () => {
         fixture.detectChanges();
-        tick();
+        await flushAsync();
         fixture.detectChanges();
 
         const host: HTMLElement = fixture.nativeElement;
@@ -296,9 +312,95 @@ describe('ServersComponent', () => {
             'tbody tr app-ping-cell button',
         ) as HTMLButtonElement | null;
         expect(pingBtn).not.toBeNull();
-        const pingSpy = spyOn(component, 'onPingServer');
+        const pingSpy = vi.spyOn(component, 'onPingServer');
         pingBtn?.click();
         expect(pingSpy).toHaveBeenCalledTimes(1);
         expect(component.selectedServerId()).toBeNull();
-    }));
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        const win = window as unknown as {
+            __TAURI_INTERNALS__: TauriInternals | undefined;
+            isTauri?: boolean;
+        };
+        win.__TAURI_INTERNALS__ = undefined;
+        delete win.isTauri;
+    });
+
+    it('hydrates cached ping results on reload and skips re-pinging unless forced', async () => {
+        const service = TestBed.inject(ServerService);
+        const pingCalls: string[] = [];
+        tauriInvoke.mockImplementation(
+            (cmd: string, args?: Record<string, unknown>) => {
+                if (cmd === 'proxy_fetch') {
+                    return Promise.resolve(xmlOf([makeServer()]));
+                }
+                if (cmd === 'ping_server') {
+                    pingCalls.push(`${args?.['address']}:${args?.['port']}`);
+                    return Promise.resolve(42);
+                }
+                return Promise.resolve(null);
+            },
+        );
+
+        fixture.detectChanges();
+        await flushAsync();
+
+        // First load pings the unpinged server and caches its result.
+        expect(pingCalls).toEqual(['1.2.3.4:5000']);
+        expect(service.serversSig()[0]?.ping).toBe(42);
+        expect(service.serversSig()[0]?.pingStatus).toBe('ok');
+
+        // Re-entering / reloading keeps the cached ping and does not auto-ping again.
+        component.loadData();
+        await flushAsync();
+
+        expect(pingCalls).toEqual(['1.2.3.4:5000']);
+        expect(service.serversSig()[0]?.ping).toBe(42);
+        expect(service.serversSig()[0]?.pingStatus).toBe('ok');
+
+        // Explicit manual Ping All (force = true) re-pings it.
+        component.onPingServers(true);
+        await flushAsync();
+
+        expect(pingCalls).toEqual(['1.2.3.4:5000', '1.2.3.4:5000']);
+    });
+
+    it('batch auto-ping skips already-measured rows while still pinging new rows', async () => {
+        const serverA = makeServer({
+            id: '1.1.1.1:1000',
+            address: '1.1.1.1',
+            port: 1000,
+        });
+        const serverB = makeServer({
+            id: '2.2.2.2:2000',
+            address: '2.2.2.2',
+            port: 2000,
+        });
+        const pingCalls: string[] = [];
+        tauriInvoke.mockImplementation(
+            (cmd: string, args?: Record<string, unknown>) => {
+                if (cmd === 'proxy_fetch') {
+                    return Promise.resolve(xmlOf([serverA, serverB]));
+                }
+                if (cmd === 'ping_server') {
+                    const id = `${args?.['address']}:${args?.['port']}`;
+                    pingCalls.push(id);
+                    return Promise.resolve(id === serverA.id ? 30 : 85);
+                }
+                return Promise.resolve(null);
+            },
+        );
+
+        TestBed.inject(ServerService).updateServerPing(serverA.id, 30);
+
+        fixture.detectChanges();
+        await flushAsync();
+
+        expect(pingCalls).toEqual([serverB.id]);
+        const byId = new Map(component.servers().map((s) => [s.id, s]));
+        expect(byId.get(serverA.id)?.ping).toBe(30);
+        expect(byId.get(serverB.id)?.ping).toBe(85);
+    });
 });

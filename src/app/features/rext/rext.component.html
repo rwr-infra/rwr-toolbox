@@ -135,6 +135,7 @@
                 (enable)="onEnable($event)"
                 (disable)="onDisable($event)"
                 (uninstall)="openUninstall($event)"
+                (viewFiles)="openPluginFiles($event)"
             ></app-rext-plugins-panel>
 
             <app-rext-available-panel
@@ -145,11 +146,15 @@
                 [warnings]="warnings()"
                 [loading]="busy()"
                 [hasCore]="view.core !== null"
+                [core]="view.core"
+                [plugins]="plugins()"
+                [selectionClearVersion]="selectionClearVersion()"
                 [gated]="coreGate() !== null"
                 [installAllCount]="installAllCount()"
                 [installAllActive]="installAllProgress() !== null"
                 (install)="onInstallPackage($event.pkg, $event.enable)"
                 (installAll)="onInstallAll()"
+                (installSelected)="onInstallSelected($event)"
                 (removeWorkshop)="onRemoveWorkshopItem($event)"
             ></app-rext-available-panel>
         } @else if (loading()) {
@@ -171,5 +176,12 @@
             (confirm)="confirmUninstall($event)"
             (close)="closeUninstall()"
         ></app-rext-uninstall-modal>
+    }
+
+    @if (filesModalTarget(); as target) {
+        <app-rext-files-modal
+            [target]="target"
+            (close)="closePluginFiles()"
+        ></app-rext-files-modal>
     }
 </div>
