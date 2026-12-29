@@ -40,6 +40,13 @@
                     }
                 </select>
             </div>
+            @if (availablePackages().length > 1) {
+                <app-package-multi-select
+                    [options]="availablePackages()"
+                    [selectedKeys]="selectedPackages()"
+                    (selectedKeysChange)="onPackagesFilter($event)"
+                />
+            }
         </div>
 
         <!-- Inline Tools Group -->

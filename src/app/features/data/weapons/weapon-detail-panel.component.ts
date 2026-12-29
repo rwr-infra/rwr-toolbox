@@ -73,7 +73,7 @@ export class WeaponDetailPanelComponent {
     readonly iconLoading = computed(() => {
         const weapon = this.weapon();
         return weapon
-            ? this.weaponIcons.loadingIcons().has(weapon.key || '')
+            ? this.weaponIcons.isLoading(weapon)
             : false;
     });
 

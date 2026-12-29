@@ -131,18 +131,20 @@ export interface AdvancedFilters {
 
     /** Exact match filters */
     tag?: string; // assault, sniper, smg, etc.
+    packages?: string[]; // multi-select `${sourceDirectory}::${packageName}` keys
     suppressed?: boolean; // true/false
     canRespawnWith?: boolean; // true/false
 }
 
 /**
- * Weapon column keys (6 default columns for 800x600 + filePath + sourceDirectory + image)
+ * Weapon column keys (6 default columns for 800x600 + filePath + packageName + sourceDirectory + image)
  */
 export type WeaponColumnKey =
     | 'image'
     | 'key'
     | 'name'
     | 'tag'
+    | 'packageName'
     | 'class'
     | 'magazineSize'
     | 'killProbability'

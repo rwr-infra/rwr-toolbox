@@ -7,6 +7,7 @@
     [visibleColumns]="visibleColumns()"
     (searchChange)="onSearch($event)"
     (tagFilterChange)="onTagFilterChange()"
+    (packageFilterChange)="onPackageFilterChange()"
     (clearFilters)="onClearFilters()"
     (pageSizeChange)="onPageSizeChange($event)"
     (refreshComplete)="onRefreshComplete()"
@@ -149,10 +150,10 @@
                             [attr.data-row-index]="idx"
                             class="cursor-pointer"
                             [class.is-selected]="
-                                selectedWeapon()?.key === weapon.key
+                                selectedWeapon()?.id === weapon.id
                             "
                             [class.active-surface]="
-                                selectedWeapon()?.key === weapon.key
+                                selectedWeapon()?.id === weapon.id
                             "
                             (click)="selectWeapon(weapon)"
                         >
@@ -173,16 +174,10 @@
                                         <div
                                             class="w-8 h-8 mx-auto bg-input-surface border border-subtle rounded-field flex items-center justify-center p-0.5 relative"
                                             [class.skeleton]="
-                                                loadingIcons().has(
-                                                    weapon.key || ''
-                                                )
+                                                isWeaponIconLoading(weapon)
                                             "
                                         >
-                                            @if (
-                                                loadingIcons().has(
-                                                    weapon.key || ''
-                                                )
-                                            ) {
+                                            @if (isWeaponIconLoading(weapon)) {
                                                 <svg
                                                     lucideIcon="loader-2"
                                                     class="absolute h-3.5 w-3.5 animate-spin text-base-content/50"
@@ -203,9 +198,7 @@
                                                     "
                                                 />
                                             } @else if (
-                                                !loadingIcons().has(
-                                                    weapon.key || ''
-                                                )
+                                                !isWeaponIconLoading(weapon)
                                             ) {
                                                 <svg
                                                     lucideIcon="image-off"

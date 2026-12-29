@@ -592,7 +592,40 @@
         "scanningProgress": "Scanning: {{ completed }}/{{ total }} directories",
         "rescanAll": "Rescan All",
         "title": "Game Data",
-        "subtitle": "Parallel media/packages XML scan · independent weapon/item column models, advanced numeric filters and structured detail panels"
+        "subtitle": "Parallel media/packages XML scan · independent weapon/item column models, advanced numeric filters and structured detail panels",
+        "workshopMedia": {
+            "title": "Steam Workshop Media",
+            "itemsCount": "{{ count }} Workshop items",
+            "packagesCount": "{{ count }} packages",
+            "weaponsCount": "{{ count }} weapons",
+            "gameItemsCount": "{{ count }} items",
+            "mapsCount": "{{ count }} maps",
+            "disabledHint": "Automatic Steam Workshop media discovery is disabled.",
+            "goToSettings": "Enable in Settings",
+            "scanning": "Scanning Steam Workshop media packages...",
+            "discoveryError": "Failed to scan Steam Workshop media packages. Only local directories are shown.",
+            "expand": "Details",
+            "collapse": "Hide",
+            "noConfig": "no config",
+            "columns": {
+                "itemId": "Workshop ID",
+                "packages": "Packages",
+                "weapons": "Weapons",
+                "items": "Items",
+                "maps": "Maps",
+                "files": "Files",
+                "size": "Size"
+            }
+        },
+        "packageFilter": {
+            "all": "All Packages",
+            "selectedCount": "{{ count }} packages",
+            "searchPlaceholder": "Filter packages...",
+            "selectAll": "All",
+            "clear": "Clear",
+            "empty": "No matching packages",
+            "baseTag": "Base"
+        }
     },
     "mods": {
         "title": "Local Mods",
@@ -737,6 +770,12 @@
         "installFromFile": "Install from file",
         "install": "Install",
         "installAndEnable": "Install & enable",
+        "update": "Update",
+        "updateAndEnable": "Update & enable",
+        "reinstall": "Reinstall",
+        "reinstallAndEnable": "Reinstall & enable",
+        "downgrade": "Downgrade",
+        "downgradeAndEnable": "Downgrade & enable",
         "loading": "Loading REXT state...",
         "progress": {
             "gameCheck": "Checking whether the game is running…",
@@ -1181,6 +1220,7 @@
             "key": "Key",
             "name": "Name",
             "tag": "Tag",
+            "packageName": "Package",
             "class": "Class",
             "magazineSize": "Magazine",
             "killProbability": "Damage",
@@ -1279,6 +1319,7 @@
             "name": "Name",
             "image": "Image",
             "itemType": "Type",
+            "packageName": "Package",
             "slot": "Slot",
             "encumbrance": "Weight",
             "price": "Price",

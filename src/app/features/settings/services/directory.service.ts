@@ -1,4 +1,4 @@
-import { Injectable, signal, computed, inject } from '@angular/core';
+import { Injectable, effect, signal, computed, inject } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
 import { Store } from '@tauri-apps/plugin-store';
 import {
@@ -8,8 +8,13 @@ import {
     ScanProgress,
     ScanState,
     DirectoryErrorCode,
+    WorkshopMediaSource,
 } from '../../../shared/models/directory.models';
 import { SettingsService } from '../../../core/services/settings.service';
+import {
+    extractWorkshopItemId,
+    normalizePathKey,
+} from '../../data/shared/package-filter.utils';
 import { WeaponService } from '../../data/weapons/services/weapon.service';
 import { ItemService } from '../../data/items/services/item.service';
 
@@ -52,6 +57,12 @@ export class DirectoryService {
     private loadingState = signal<boolean>(false);
     private errorState = signal<string | null>(null);
     private initializedState = signal<boolean>(false);
+    private workshopSourcesState = signal<WorkshopMediaSource[]>([]);
+    private workshopLoadingState = signal<boolean>(false);
+    private workshopErrorState = signal<string | null>(null);
+    private workshopDiscoverGen = 0;
+    private lastDiscoveryKey: string | null = null;
+    private scanInFlight = false;
 
     // T017: Public readonly signals
     readonly directoriesSig = this.directoriesState.asReadonly();
@@ -60,6 +71,33 @@ export class DirectoryService {
     readonly loadingSig = this.loadingState.asReadonly();
     readonly errorSig = this.errorState.asReadonly();
     readonly initializedSig = this.initializedState.asReadonly();
+    readonly workshopSourcesSig = this.workshopSourcesState.asReadonly();
+    readonly workshopLoadingSig = this.workshopLoadingState.asReadonly();
+    readonly workshopErrorSig = this.workshopErrorState.asReadonly();
+
+    readonly workshopSummarySig = computed(() => {
+        const sources = this.workshopSourcesState();
+        return sources.reduce(
+            (acc, s) => ({
+                itemCount: acc.itemCount + 1,
+                packageCount: acc.packageCount + s.packages.length,
+                weaponCount: acc.weaponCount + s.weaponCount,
+                gameItemCount: acc.gameItemCount + s.itemCount,
+                mapCount: acc.mapCount + s.mapCount,
+                fileCount: acc.fileCount + s.fileCount,
+                sizeBytes: acc.sizeBytes + s.sizeBytes,
+            }),
+            {
+                itemCount: 0,
+                packageCount: 0,
+                weaponCount: 0,
+                gameItemCount: 0,
+                mapCount: 0,
+                fileCount: 0,
+                sizeBytes: 0,
+            },
+        );
+    });
 
     constructor() {
         // Kick off initialization on first injection so pages like Weapons/Items work even
@@ -67,6 +105,32 @@ export class DirectoryService {
         this.ensureInitialized().catch((e) =>
             console.error('[DirectoryService] Initialization failed:', e),
         );
+
+        // Centrally invalidate Workshop discovery and loaded weapon/item caches
+        // whenever gameInstallDirectory, workshopScanEnabled, or disabledWorkshopItems changes.
+        effect(() => {
+            const gameDir = this.settingsService.getGameInstallDirectory() || '';
+            const enabled = this.settingsService.settings().workshopScanEnabled;
+            const disabled =
+                this.settingsService.settings().disabledWorkshopItems ?? [];
+            const key = `${normalizePathKey(gameDir)}|${enabled ? 1 : 0}|${[...disabled].sort().join(',')}`;
+
+            if (!this.initializedState()) {
+                return;
+            }
+            if (this.lastDiscoveryKey === null) {
+                this.lastDiscoveryKey = key;
+                return;
+            }
+            if (key === this.lastDiscoveryKey) {
+                return;
+            }
+            this.lastDiscoveryKey = key;
+            // Cancel in-flight batches and clear stale records so /data re-scans cleanly.
+            this.weaponService.clearWeapons();
+            this.itemService.clearItems();
+            void this.refreshWorkshopSources();
+        });
     }
 
     /**
@@ -145,20 +209,84 @@ export class DirectoryService {
             // Must be awaited so we don't attempt an auto-scan while directories are still "pending".
             await this.revalidateAll();
 
-            // Auto-scan if we have any directories (triggers data loading on startup)
-            // After revalidation, directories will be marked as 'valid' or 'invalid'
-            if (hasAnyDirectories) {
-                // Only auto-scan if there is at least one valid active directory after revalidation.
-                if (this.getValidDirectories().length > 0) {
-                    // Run scan in background without blocking initialization
-                    this.scanAllDirectories().catch((e) =>
-                        console.error('Auto-scan failed on startup:', e),
-                    );
-                }
+            // Snapshot settings key before discovery so concurrent settings edits
+            // after initialization still trigger a fresh invalidation pass.
+            const gameDir = this.settingsService.getGameInstallDirectory() || '';
+            const enabled = this.settingsService.settings().workshopScanEnabled;
+            const disabled =
+                this.settingsService.settings().disabledWorkshopItems ?? [];
+            this.lastDiscoveryKey = `${normalizePathKey(gameDir)}|${enabled ? 1 : 0}|${[...disabled].sort().join(',')}`;
+
+            // Auto-discover Steam Workshop media packages (respects workshopScanEnabled & disabledWorkshopItems).
+            await this.refreshWorkshopSources();
+
+            // Auto-scan if we have any valid manual directories (reusing the startup discovery result).
+            if (hasAnyDirectories && this.getValidDirectories().length > 0) {
+                // Reserve scanProgressState synchronously inside scanAllDirectories before marking initialized.
+                this.scanAllDirectories({ skipWorkshopRefresh: true }).catch(
+                    (e) => console.error('Auto-scan failed on startup:', e),
+                );
             }
         } finally {
             // Mark service as initialized regardless of errors
             this.initializedState.set(true);
+        }
+    }
+
+    /**
+     * Discover unpacked Steam Workshop `media/packages/*` sources and refresh their resource counts.
+     * Clears the list when Workshop scanning is disabled or no game directory is configured.
+     * Preserves `workshopErrorSig` on failure instead of conflating failure with an empty result.
+     */
+    async refreshWorkshopSources(): Promise<WorkshopMediaSource[]> {
+        const gen = ++this.workshopDiscoverGen;
+        const gameDir = this.settingsService.getGameInstallDirectory();
+        const workshopEnabled =
+            this.settingsService.settings().workshopScanEnabled;
+
+        if (!gameDir || !workshopEnabled) {
+            this.workshopSourcesState.set([]);
+            this.workshopErrorState.set(null);
+            this.workshopLoadingState.set(false);
+            return [];
+        }
+
+        const disabledItems =
+            this.settingsService.settings().disabledWorkshopItems ?? [];
+        this.workshopLoadingState.set(true);
+        this.workshopErrorState.set(null);
+
+        try {
+            const sources = await invoke<WorkshopMediaSource[]>(
+                'discover_workshop_media',
+                {
+                    gameDir,
+                    disabledItems,
+                },
+            );
+            if (gen !== this.workshopDiscoverGen) {
+                return this.workshopSourcesState();
+            }
+            const next = Array.isArray(sources) ? sources : [];
+            this.workshopSourcesState.set(next);
+            this.workshopErrorState.set(null);
+            return next;
+        } catch (e) {
+            if (gen === this.workshopDiscoverGen) {
+                console.warn(
+                    '[DirectoryService] Workshop media discovery failed:',
+                    e,
+                );
+                this.workshopErrorState.set(
+                    e instanceof Error ? e.message : String(e),
+                );
+                this.workshopSourcesState.set([]);
+            }
+            return [];
+        } finally {
+            if (gen === this.workshopDiscoverGen) {
+                this.workshopLoadingState.set(false);
+            }
         }
     }
 
@@ -328,15 +456,18 @@ export class DirectoryService {
     /**
      * T022: Scan all configured directories in parallel and batch updates
      */
-    async scanAllDirectories(): Promise<void> {
-        const directories = this.getValidDirectories();
-        if (directories.length === 0) {
-            this.errorState.set('No valid directories to scan');
+    async scanAllDirectories(options?: {
+        skipWorkshopRefresh?: boolean;
+    }): Promise<void> {
+        if (this.scanInFlight) {
             return;
         }
+        this.scanInFlight = true;
 
+        // Reserve scanning state synchronously BEFORE awaiting discovery so
+        // concurrent UI triggers and component effects do not overlap.
         this.scanProgressState.set({
-            total: directories.length,
+            total: 0,
             completed: 0,
             currentPath: 'Scanning all directories...',
             state: 'scanning',
@@ -344,7 +475,30 @@ export class DirectoryService {
         });
 
         try {
-            const paths = directories.map((d) => d.path);
+            if (!options?.skipWorkshopRefresh) {
+                await this.refreshWorkshopSources();
+            }
+            const workshopErr = this.workshopErrorState();
+            const paths = this.getCombinedScanRoots();
+            if (paths.length === 0) {
+                this.errorState.set('No valid directories to scan');
+                this.scanProgressState.set({
+                    total: 0,
+                    completed: 0,
+                    currentPath: null,
+                    state: workshopErr ? 'partial' : 'idle',
+                    errors: workshopErr ? { workshop: workshopErr } : {},
+                });
+                return;
+            }
+
+            this.scanProgressState.set({
+                total: paths.length,
+                completed: 0,
+                currentPath: 'Scanning all directories...',
+                state: 'scanning',
+                errors: workshopErr ? { workshop: workshopErr } : {},
+            });
 
             // Execute batch scans which handle parallel backend calls and single signal updates
             const [weapons, items] = await Promise.all([
@@ -352,13 +506,16 @@ export class DirectoryService {
                 this.itemService.batchScanItems(paths) as Promise<any[]>,
             ]);
 
-            // Update directory metadata based on the loaded data
+            // Update manual directory metadata based on the loaded data
             const updated = this.directoriesState().map((d) => {
+                const dirKey = normalizePathKey(d.path);
                 const dirWeaponCount = weapons.filter(
-                    (w: any) => w.sourceDirectory === d.path,
+                    (w: any) =>
+                        normalizePathKey(w.sourceDirectory || '') === dirKey,
                 ).length;
                 const dirItemCount = items.filter(
-                    (i: any) => i.sourceDirectory === d.path,
+                    (i: any) =>
+                        normalizePathKey(i.sourceDirectory || '') === dirKey,
                 ).length;
 
                 return {
@@ -374,8 +531,8 @@ export class DirectoryService {
 
             this.scanProgressState.update((p) => ({
                 ...p,
-                state: 'completed',
-                completed: directories.length,
+                state: workshopErr ? 'partial' : 'completed',
+                completed: paths.length,
                 currentPath: null,
             }));
         } catch (e) {
@@ -385,6 +542,8 @@ export class DirectoryService {
                 state: 'partial',
                 currentPath: null,
             }));
+        } finally {
+            this.scanInFlight = false;
         }
     }
 
@@ -593,21 +752,43 @@ export class DirectoryService {
     }
 
     /**
-     * Roots used by Data pages: game install directory + all valid scan directories.
+     * Roots used by Data pages: game install directory + valid manual scan
+     * directories + auto-detected Steam Workshop media item directories.
      */
     getCombinedScanRoots(): string[] {
         const roots: string[] = [];
+        const seen = new Set<string>();
+        const pushUnique = (path: string | null | undefined) => {
+            if (!path) return;
+            const key = normalizePathKey(path);
+            if (!key || seen.has(key)) return;
+            seen.add(key);
+            roots.push(path);
+        };
 
-        const gameDir = this.settingsService.getGameInstallDirectory();
-        if (gameDir) {
-            roots.push(gameDir);
-        }
+        pushUnique(this.settingsService.getGameInstallDirectory());
 
-        // Include all valid/active scan directories.
+        // Include all valid/active manual scan directories.
         for (const dir of this.getValidDirectories()) {
-            roots.push(dir.path);
+            pushUnique(dir.path);
         }
 
-        return Array.from(new Set(roots));
+        // Include auto-detected Steam Workshop media directories when enabled,
+        // filtering currently disabled IDs immediately even before async refresh finishes.
+        if (this.settingsService.settings().workshopScanEnabled) {
+            const disabled = new Set(
+                this.settingsService.settings().disabledWorkshopItems ?? [],
+            );
+            for (const source of this.workshopSourcesState()) {
+                const itemId =
+                    source.itemId || extractWorkshopItemId(source.path);
+                if (itemId && disabled.has(itemId)) {
+                    continue;
+                }
+                pushUnique(source.path);
+            }
+        }
+
+        return roots;
     }
 }

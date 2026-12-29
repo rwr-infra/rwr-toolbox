@@ -94,7 +94,7 @@ export class ItemDetailPanelComponent {
 
     readonly iconLoading = computed(() => {
         const item = this.item();
-        return item ? this.itemIcons.loadingIcons().has(item.key || '') : false;
+        return item ? this.itemIcons.isLoading(item) : false;
     });
 
     /** Get slot value for display (null-safe for VisualItem) */

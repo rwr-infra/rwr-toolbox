@@ -637,7 +637,7 @@ export class RextService {
     }
 }
 
-function compareVersions(left: string, right: string): number {
+export function compareVersions(left: string, right: string): number {
     const split = (v: string) => {
         const withoutBuild = v.split('+')[0] ?? v;
         const dash = withoutBuild.indexOf('-');

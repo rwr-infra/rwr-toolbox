@@ -7,6 +7,7 @@
     [visibleColumns]="visibleColumns()"
     (searchChange)="onSearch($event)"
     (itemTypeFilterChange)="onItemTypeFilterChange()"
+    (packageFilterChange)="onPackageFilterChange()"
     (clearFilters)="onClearFilters()"
     (pageSizeChange)="onPageSizeChange($event)"
     (refreshComplete)="onRefreshComplete()"
@@ -149,10 +150,10 @@
                             [attr.data-row-index]="idx"
                             class="cursor-pointer"
                             [class.is-selected]="
-                                selectedItem()?.key === item.key
+                                selectedItem()?.id === item.id
                             "
                             [class.active-surface]="
-                                selectedItem()?.key === item.key
+                                selectedItem()?.id === item.id
                             "
                             (click)="selectItem(item)"
                         >
@@ -173,16 +174,10 @@
                                         <div
                                             class="w-8 h-8 mx-auto bg-input-surface border border-subtle rounded-field flex items-center justify-center p-0.5 relative"
                                             [class.skeleton]="
-                                                loadingIcons().has(
-                                                    item.key || ''
-                                                )
+                                                isItemIconLoading(item)
                                             "
                                         >
-                                            @if (
-                                                loadingIcons().has(
-                                                    item.key || ''
-                                                )
-                                            ) {
+                                            @if (isItemIconLoading(item)) {
                                                 <svg
                                                     lucideIcon="loader-2"
                                                     class="absolute h-3.5 w-3.5 animate-spin text-base-content/50"
@@ -199,9 +194,7 @@
                                                     "
                                                 />
                                             } @else if (
-                                                !loadingIcons().has(
-                                                    item.key || ''
-                                                )
+                                                !isItemIconLoading(item)
                                             ) {
                                                 <svg
                                                     lucideIcon="image-off"

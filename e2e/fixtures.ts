@@ -164,6 +164,7 @@ export async function mockTauriRuntime(page: Page): Promise<void> {
                 case 'detect_game_install_directories':
                 case 'list_mod_archives':
                 case 'rwrmi_scan_workshop':
+                case 'discover_workshop_media':
                 case 'read_extra_scan_directories':
                     return [];
                 case 'trigger_version_check':

@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Weapon } from '../../../../shared/models/weapons.models';
 import { yieldToMain } from '../../../../core/utils/performance.utils';
+import { getPackageScopedEntityKey } from '../../shared/package-filter.utils';
 import { WeaponService } from './weapon.service';
 
 /**
@@ -47,9 +48,17 @@ export class WeaponIconCacheService {
         return this.generation;
     }
 
+    private cacheKey(weapon: Weapon): string {
+        return getPackageScopedEntityKey(weapon);
+    }
+
+    isLoading(weapon: Weapon): boolean {
+        return this.loadingIcons().has(this.cacheKey(weapon));
+    }
+
     /** T004: Load weapon icon URL and cache the result */
     private async loadWeaponIcon(weapon: Weapon): Promise<void> {
-        const weaponKey = weapon.key || '';
+        const weaponKey = this.cacheKey(weapon);
         if (
             !weapon.hudIcon ||
             this.iconUrls().has(weaponKey) ||
@@ -86,13 +95,13 @@ export class WeaponIconCacheService {
 
     /** T004: Get cached icon URL for a weapon */
     getIconUrl(weapon: Weapon): string {
-        const weaponKey = weapon.key || '';
+        const weaponKey = this.cacheKey(weapon);
         return this.iconUrls().get(weaponKey) || '';
     }
 
     /** Drop a cached URL whose image request failed so re-entry can retry. */
     invalidateIcon(weapon: Weapon): void {
-        const weaponKey = weapon.key || '';
+        const weaponKey = this.cacheKey(weapon);
         if (!weaponKey || !this.iconUrls().has(weaponKey)) return;
         this.iconUrls.update((map) => {
             const next = new Map(map);

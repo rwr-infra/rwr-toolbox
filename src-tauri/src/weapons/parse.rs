@@ -4,6 +4,9 @@ use super::models::{
     RawProjectile, RawProjectileResult, RawSpecification, RawStance, RawWeapon, StanceAccuracy,
     Weapon,
 };
+use crate::utils::{
+    is_weapon_path, package_name_from_root, read_file_bounded_utf8, MAX_XML_SCAN_BYTES,
+};
 use quick_xml::de::from_str;
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -20,9 +23,12 @@ const MAX_PROJECTILE_BYTES: u64 = 1024 * 1024;
 /// Discover all .weapon files in packages directory
 pub(super) fn discover_weapons(input_path: &Path) -> Vec<PathBuf> {
     WalkDir::new(input_path)
+        .follow_links(false)
         .into_iter()
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "weapon"))
+        .filter(|e| {
+            e.file_type().is_file() && !e.file_type().is_symlink() && is_weapon_path(e.path())
+        })
         .map(|e| e.path().to_path_buf())
         .collect()
 }
@@ -34,15 +40,11 @@ pub(super) fn parse_weapon_file(
     id: String,
     source_directory: &str,
 ) -> Result<Weapon, anyhow::Error> {
-    let content = std::fs::read_to_string(weapon_path)?;
+    let content = read_file_bounded_utf8(weapon_path, input_path, MAX_XML_SCAN_BYTES)
+        .map_err(anyhow::Error::msg)?;
 
-    // Get package name from path
-    let package_name = weapon_path
-        .components()
-        .rev()
-        .nth(2) // Skip filename and "weapons" directory
-        .and_then(|c| c.as_os_str().to_str())
-        .unwrap_or("unknown");
+    // Get package name from the first segment relative to `packages_root`
+    let package_name = package_name_from_root(weapon_path, input_path);
 
     // Parse raw weapon and extract non-contiguous <next_in_chain key="..."/> entries
     let mut raw_weapon: RawWeapon = from_str(&content)?;
@@ -236,7 +238,8 @@ fn resolve_template(
         ));
     }
 
-    let content = std::fs::read_to_string(&template_path)?;
+    let content = read_file_bounded_utf8(&template_path, packages_root, MAX_XML_SCAN_BYTES)
+        .map_err(anyhow::Error::msg)?;
     let mut raw_weapon: RawWeapon = from_str(&content)?;
     raw_weapon.next_in_chain = parse_next_in_chain_keys(&content);
 

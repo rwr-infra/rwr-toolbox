@@ -1,5 +1,6 @@
 import {
     Component,
+    computed,
     signal,
     inject,
     ChangeDetectionStrategy,
@@ -40,7 +41,18 @@ export class LocalComponent {
     private settingsService = inject(SettingsService);
 
     readonly activeTab = signal<'weapons' | 'items'>('weapons');
+    readonly workshopExpanded = signal<boolean>(false);
     readonly scanProgressSig = this.directoryService.scanProgressSig;
+    readonly workshopSourcesSig = this.directoryService.workshopSourcesSig;
+    readonly workshopSummarySig = this.directoryService.workshopSummarySig;
+    readonly workshopLoadingSig = this.directoryService.workshopLoadingSig;
+    readonly workshopErrorSig = this.directoryService.workshopErrorSig;
+    readonly workshopScanEnabledSig = computed(
+        () => this.settingsService.settings().workshopScanEnabled,
+    );
+    readonly hasGameDirSig = computed(
+        () => Boolean(this.settingsService.getGameInstallDirectory()),
+    );
 
     readonly tabs = [
         { key: 'weapons' as const, label: 'weapons.title' },
@@ -53,18 +65,39 @@ export class LocalComponent {
         const progress = this.directoryService.scanProgressSig();
         const initialized = this.directoryService.initializedSig();
         const gameDir = this.settingsService.getGameInstallDirectory();
+        const workshopSources = this.directoryService.workshopSourcesSig();
 
         // Empty state only when:
         // - initialized
         // - not scanning
         // - no extra scan directories
+        // - no auto-detected Workshop media sources
         // - AND no game install directory
         return (
             initialized &&
             progress.state === 'idle' &&
             dirs.length === 0 &&
+            workshopSources.length === 0 &&
             !gameDir
         );
+    }
+
+    toggleWorkshopExpanded(): void {
+        this.workshopExpanded.update((v) => !v);
+    }
+
+    formatSize(bytes: number): string {
+        if (!bytes || bytes <= 0) return '0 B';
+        const units = ['B', 'KB', 'MB', 'GB'];
+        let value = bytes;
+        let idx = 0;
+        while (value >= 1024 && idx < units.length - 1) {
+            value /= 1024;
+            idx += 1;
+        }
+        return idx === 0
+            ? `${Math.round(value)} ${units[idx]}`
+            : `${value.toFixed(1)} ${units[idx]}`;
     }
 
     /**

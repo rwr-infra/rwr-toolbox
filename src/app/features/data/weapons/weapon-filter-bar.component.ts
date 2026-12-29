@@ -12,6 +12,7 @@ import { LucideDynamicIcon } from '@lucide/angular';
 import { WeaponService } from './services/weapon.service';
 import { DirectoryService } from '../../settings/services/directory.service';
 import { ScrollingModeService } from '../../shared/services/scrolling-mode.service';
+import { PackageMultiSelectComponent } from '../shared/package-multi-select.component';
 import type {
     AdvancedFilters,
     ColumnVisibility,
@@ -27,7 +28,7 @@ import type {
 @Component({
     selector: 'app-weapon-filter-bar',
     standalone: true,
-    imports: [TranslocoPipe, LucideDynamicIcon],
+    imports: [TranslocoPipe, LucideDynamicIcon, PackageMultiSelectComponent],
     templateUrl: './weapon-filter-bar.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
 })
@@ -46,6 +47,7 @@ export class WeaponFilterBarComponent {
 
     readonly searchChange = output<string>();
     readonly tagFilterChange = output<void>();
+    readonly packageFilterChange = output<void>();
     readonly clearFilters = output<void>();
     readonly pageSizeChange = output<number>();
     readonly refreshComplete = output<void>();
@@ -53,6 +55,8 @@ export class WeaponFilterBarComponent {
     readonly showAdvancedSearch = signal<boolean>(false);
     readonly filters = signal<AdvancedFilters>({});
     readonly selectedTag = signal<string | undefined>(undefined);
+    readonly selectedPackages = this.weaponService.selectedPackagesSig;
+    readonly availablePackages = this.weaponService.availablePackagesSig;
 
     readonly availableTags = computed(() => {
         const tags = new Set<string>();
@@ -77,11 +81,23 @@ export class WeaponFilterBarComponent {
         this.updateFilters();
     }
 
+    /** Handle multi-select package filter change */
+    onPackagesFilter(keys: string[]): void {
+        this.filters.update((f) => ({
+            ...f,
+            packages: keys.length > 0 ? keys : undefined,
+        }));
+        this.weaponService.setSelectedPackages(keys);
+        this.packageFilterChange.emit();
+    }
+
     /** Update advanced filters with current tag selection */
     private updateFilters(): void {
+        const packages = this.selectedPackages();
         const updated: AdvancedFilters = {
             ...this.filters(),
             tag: this.selectedTag(),
+            packages: packages.length > 0 ? packages : undefined,
         };
         this.filters.set(updated);
         this.weaponService.setAdvancedFilters(updated);
@@ -122,7 +138,11 @@ export class WeaponFilterBarComponent {
             }));
         }
 
-        this.weaponService.setAdvancedFilters(this.filters());
+        const packages = this.selectedPackages();
+        this.weaponService.setAdvancedFilters({
+            ...this.filters(),
+            packages: packages.length > 0 ? packages : undefined,
+        });
     }
 
     /** Handle exact filter checkbox change */
@@ -130,9 +150,11 @@ export class WeaponFilterBarComponent {
         field: 'suppressed' | 'canRespawnWith',
         value: boolean | undefined,
     ): void {
+        const packages = this.selectedPackages();
         this.filters.update((f) => ({
             ...f,
             [field]: value,
+            packages: packages.length > 0 ? packages : undefined,
         }));
         this.weaponService.setAdvancedFilters(this.filters());
     }
@@ -148,9 +170,17 @@ export class WeaponFilterBarComponent {
     /** Toggle column visibility */
     onColumnToggle(columnId: string): void {
         const current = this.weaponService.visibleColumnsSig();
-        const updated = current.map((col) =>
-            col.columnId === columnId ? { ...col, visible: !col.visible } : col,
-        );
+        const exists = current.some((col) => col.columnId === columnId);
+        const updated = exists
+            ? current.map((col) =>
+                  col.columnId === columnId
+                      ? { ...col, visible: !col.visible }
+                      : col,
+              )
+            : [
+                  ...current,
+                  { columnId, visible: false, order: current.length },
+              ];
         this.weaponService.setColumnVisibility(updated);
     }
 

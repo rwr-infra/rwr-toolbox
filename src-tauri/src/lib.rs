@@ -16,6 +16,7 @@ mod steam_registry;
 mod utils;
 mod version_check;
 mod weapons;
+mod workshop_media;
 
 pub use events::ScanEvent;
 
@@ -429,7 +430,8 @@ pub fn run() {
             version_check::get_update_status,
             version_check::trigger_version_check,
             version_check::dismiss_update,
-            version_check::open_releases_url
+            version_check::open_releases_url,
+            workshop_media::discover_workshop_media
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

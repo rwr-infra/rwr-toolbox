@@ -25,6 +25,9 @@ import {
 } from '../../shared/models/rext.models';
 import { RextPreviewComponent } from './rext-preview.component';
 import { resolveErrorHeadline } from './rext-view.utils';
+import { compareVersions } from './services/rext.service';
+
+export type RextPackageAction = 'install' | 'update' | 'reinstall' | 'downgrade';
 
 export interface RextPackageInstall {
     pkg: RextAvailableView;
@@ -83,11 +86,13 @@ export class RextAvailablePanelComponent {
     );
     private lastClearVersion = 0;
 
+    private readonly pluginsByKey = computed(
+        () => new Map(this.plugins().map((p) => [p.name.toLowerCase(), p])),
+    );
+
     readonly selectablePackages = computed(() => {
         const core = this.core();
-        const pluginsByKey = new Map(
-            this.plugins().map((p) => [p.name.toLowerCase(), p]),
-        );
+        const pluginsByKey = this.pluginsByKey();
         return this.available().filter((pkg) => {
             if (!pkg.compatible) return false;
             if (pkg.kind === 'core') {
@@ -209,6 +214,54 @@ export class RextAvailablePanelComponent {
 
     protected errorHeadline(error: RextError): string | null {
         return resolveErrorHeadline(error, this.translocoService);
+    }
+
+    protected packageAction(pkg: RextAvailableView): RextPackageAction {
+        const installedVersion =
+            pkg.kind === 'core'
+                ? this.core()
+                    ? this.core()!.version
+                    : undefined
+                : this.pluginsByKey().get(pkg.name.toLowerCase())?.version;
+
+        if (installedVersion === undefined) {
+            return 'install';
+        }
+        // Installed but manifest version could not be parsed: fall back to
+        // backend `needsUpdate` or treat as reinstall.
+        if (installedVersion === null) {
+            return pkg.needsUpdate ? 'update' : 'reinstall';
+        }
+        const cmp = compareVersions(pkg.version, installedVersion);
+        if (cmp > 0) return 'update';
+        if (cmp < 0) return 'downgrade';
+        return 'reinstall';
+    }
+
+    protected actionLabelKey(pkg: RextAvailableView): string {
+        switch (this.packageAction(pkg)) {
+            case 'update':
+                return 'rext.update';
+            case 'reinstall':
+                return 'rext.reinstall';
+            case 'downgrade':
+                return 'rext.downgrade';
+            default:
+                return 'rext.install';
+        }
+    }
+
+    protected actionAndEnableLabelKey(pkg: RextAvailableView): string {
+        switch (this.packageAction(pkg)) {
+            case 'update':
+                return 'rext.updateAndEnable';
+            case 'reinstall':
+                return 'rext.reinstallAndEnable';
+            case 'downgrade':
+                return 'rext.downgradeAndEnable';
+            default:
+                return 'rext.installAndEnable';
+        }
     }
 
     protected onInstall(pkg: RextAvailableView, enable: boolean): void {

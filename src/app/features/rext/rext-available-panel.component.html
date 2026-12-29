@@ -212,9 +212,13 @@
                             <!-- Installing/updating the core is the action that
                                  lifts the hard gate, so only sub-plugin
                                  packages stay locked while it is active. -->
+                            @let action = packageAction(pkg);
                             <button
                                 type="button"
-                                class="btn btn-primary btn-sm whitespace-nowrap"
+                                class="btn btn-sm whitespace-nowrap"
+                                [class.btn-primary]="
+                                    action === 'install' || action === 'update'
+                                "
                                 (click)="onInstall(pkg, false)"
                                 [disabled]="
                                     loading() ||
@@ -223,14 +227,14 @@
                                 "
                             >
                                 <svg
-                                    lucideIcon="download"
+                                    [lucideIcon]="
+                                        action === 'reinstall'
+                                            ? 'refresh-cw'
+                                            : 'download'
+                                    "
                                     class="h-3.5 w-3.5 shrink-0"
                                 ></svg>
-                                {{
-                                    pkg.kind === 'core' && hasCore()
-                                        ? t('rext.core.update')
-                                        : t('rext.install')
-                                }}
+                                {{ t(actionLabelKey(pkg)) }}
                             </button>
                             @if (pkg.kind !== 'core') {
                                 <button
@@ -245,7 +249,7 @@
                                         lucideIcon="play"
                                         class="h-3.5 w-3.5 shrink-0"
                                     ></svg>
-                                    {{ t('rext.installAndEnable') }}
+                                    {{ t(actionAndEnableLabelKey(pkg)) }}
                                 </button>
                             }
                             @if (pkg.workshopItemId) {

@@ -10,6 +10,12 @@ import {
 } from '../../../../shared/models/weapons.models';
 import { SortState } from '../../../../shared/models/sort.models';
 import { GameTranslationService } from '../../../../shared/services/game-translation.service';
+import { SettingsService } from '../../../../core/services/settings.service';
+import {
+    buildPackageOptions,
+    getPackageKey,
+    getPackageScopedEntityKey,
+} from '../../shared/package-filter.utils';
 
 import { yieldToMain } from '../../../../core/utils/performance.utils';
 
@@ -22,8 +28,11 @@ import { yieldToMain } from '../../../../core/utils/performance.utils';
 export class WeaponService implements OnDestroy {
     private transloco = inject(TranslocoService);
     private translationService = inject(GameTranslationService);
+    private settingsService = inject(SettingsService);
     private worker: Worker | null = null;
     private currentRequestId: string | null = null;
+    private activeRequestIds = new Set<string>();
+    private batchGen = 0;
 
     // Private writable signals
     private weapons = signal<Weapon[]>([]);
@@ -39,6 +48,7 @@ export class WeaponService implements OnDestroy {
     // Buffering for Signal updates
     private weaponBuffer: Weapon[] = [];
     private lastFlushTime = 0;
+    private flushTimer: ReturnType<typeof setTimeout> | null = null;
     private readonly FLUSH_THRESHOLD = 100;
     private readonly FLUSH_INTERVAL = 16; // ms
 
@@ -47,6 +57,10 @@ export class WeaponService implements OnDestroy {
     }
 
     ngOnDestroy() {
+        if (this.flushTimer !== null) {
+            clearTimeout(this.flushTimer);
+            this.flushTimer = null;
+        }
         this.terminateWorker();
     }
 
@@ -60,7 +74,7 @@ export class WeaponService implements OnDestroy {
             );
             this.worker.onmessage = ({ data }) => {
                 const { type, payload, requestId } = data;
-                if (requestId !== this.currentRequestId) return;
+                if (!this.activeRequestIds.has(requestId)) return;
 
                 if (type === 'DATA_CHUNK') {
                     this.handleDataChunk(payload);
@@ -102,27 +116,70 @@ export class WeaponService implements OnDestroy {
             now - this.lastFlushTime >= this.FLUSH_INTERVAL
         ) {
             this.flushBuffer();
+        } else if (this.flushTimer === null) {
+            this.flushTimer = setTimeout(() => {
+                this.flushTimer = null;
+                this.flushBuffer();
+            }, this.FLUSH_INTERVAL);
         }
     }
 
     private flushBuffer() {
+        if (this.flushTimer !== null) {
+            clearTimeout(this.flushTimer);
+            this.flushTimer = null;
+        }
         if (this.weaponBuffer.length === 0) return;
 
         const chunk = [...this.weaponBuffer];
         this.weaponBuffer = [];
         this.lastFlushTime = Date.now();
 
-        // De-dupe by key (mods can override base game entries).
+        // De-dupe within each source package so Workshop mods sharing keys
+        // (e.g. ak47) never overwrite vanilla or other packages.
         this.weapons.update((current) => {
             const map = new Map<string, Weapon>();
             for (const w of current) {
-                map.set(w.key || w.id, w);
+                map.set(getPackageScopedEntityKey(w), w);
             }
             for (const w of chunk) {
-                map.set(w.key || w.id, w);
+                map.set(getPackageScopedEntityKey(w), w);
             }
             return Array.from(map.values());
         });
+    }
+
+    /** Available source packages with weapon counts, sorted base-game first. */
+    readonly availablePackagesSig = computed(() =>
+        buildPackageOptions(
+            this.weapons(),
+            this.settingsService.getGameInstallDirectory(),
+        ),
+    );
+
+    /** Currently selected package keys (persisted in root service across tab switches). */
+    readonly selectedPackagesSig = computed(
+        () => this.advancedFilters().packages ?? [],
+    );
+
+    /** Update selected package keys without clobbering other active filters. */
+    setSelectedPackages(keys: string[]): void {
+        const next = keys.length > 0 ? [...keys] : undefined;
+        this.advancedFilters.update((f) => ({ ...f, packages: next }));
+    }
+
+    /** Drop selected package keys that no longer exist in loaded results. */
+    private reconcileSelectedPackages(): void {
+        const selected = this.advancedFilters().packages;
+        if (!selected || selected.length === 0) return;
+        const valid = new Set(this.availablePackagesSig().map((o) => o.key));
+        const pruned = selected.filter((k) => valid.has(k));
+        if (pruned.length !== selected.length) {
+            this.advancedFilters.update((f) => ({
+                ...f,
+                packages: pruned.length > 0 ? pruned : undefined,
+            }));
+        }
     }
 
     // Private signals for processing
@@ -130,13 +187,21 @@ export class WeaponService implements OnDestroy {
         const weapons = this.weapons();
         const term = this.searchTerm();
         const filters = this.advancedFilters();
+        const packageSet = filters.packages?.length
+            ? new Set(filters.packages)
+            : null;
         // Read the localized-name map so filtering re-runs when translations
         // load or the UI language changes.
         this.translationService.translations();
 
         return weapons.filter(
             (w) =>
-                this.matchesSearch(w, term) && this.matchesFilters(w, filters),
+                (!packageSet ||
+                    packageSet.has(
+                        getPackageKey(w.sourceDirectory, w.packageName),
+                    )) &&
+                this.matchesSearch(w, term) &&
+                this.matchesFilters(w, filters),
         );
     });
 
@@ -176,13 +241,16 @@ export class WeaponService implements OnDestroy {
             this.error.set(null);
             this.weapons.set([]);
             this.weaponBuffer = [];
+            this.activeRequestIds.clear();
         }
 
         // Load the localized-name map for the current language so weapons can
         // be searched by their translated names (fire-and-forget, non-blocking).
         void this.translationService.load(gamePath, directory);
 
-        this.currentRequestId = crypto.randomUUID();
+        const requestId = crypto.randomUUID();
+        this.currentRequestId = requestId;
+        this.activeRequestIds.add(requestId);
         const onEvent = new Channel<any>();
         const collectedWeapons: Weapon[] = [];
 
@@ -192,7 +260,7 @@ export class WeaponService implements OnDestroy {
                 gamePath,
                 directory,
                 append,
-                requestId: this.currentRequestId,
+                requestId,
             });
         }
 
@@ -269,7 +337,7 @@ export class WeaponService implements OnDestroy {
                             this.worker.postMessage({
                                 type: 'PROCESS_WEAPONS',
                                 payload: data,
-                                requestId: this.currentRequestId,
+                                requestId,
                             });
                         } catch (e) {
                             console.error(
@@ -309,7 +377,7 @@ export class WeaponService implements OnDestroy {
                                 this.worker.postMessage({
                                     type: 'PROCESS_WEAPONS',
                                     payload: chunk,
-                                    requestId: this.currentRequestId,
+                                    requestId,
                                 });
                             } catch (e) {
                                 this.terminateWorker();
@@ -343,29 +411,49 @@ export class WeaponService implements OnDestroy {
     async batchScanWeapons(paths: string[]): Promise<Weapon[]> {
         if (paths.length === 0) return [];
 
+        const myBatch = ++this.batchGen;
         this.loading.set(true);
         this.error.set(null);
         this.weapons.set([]);
         this.weaponBuffer = [];
+        this.activeRequestIds.clear();
 
         const allWeapons: Weapon[] = [];
         for (const path of paths) {
+            if (myBatch !== this.batchGen) {
+                return [];
+            }
             try {
                 const weapons = await this.scanWeapons(path, path, true, false);
+                if (myBatch !== this.batchGen) {
+                    return [];
+                }
                 allWeapons.push(...weapons);
             } catch (e) {
                 console.error(`Batch scan failed for ${path}:`, e);
             }
         }
 
+        if (myBatch !== this.batchGen) {
+            return [];
+        }
         this.flushBuffer();
+        this.reconcileSelectedPackages();
         this.loading.set(false);
         return allWeapons;
     }
 
-    /** Clear weapons */
+    /** Clear weapons and cancel any in-flight scan batches. */
     clearWeapons(): void {
+        this.batchGen += 1;
+        this.activeRequestIds.clear();
+        if (this.flushTimer !== null) {
+            clearTimeout(this.flushTimer);
+            this.flushTimer = null;
+        }
+        this.weaponBuffer = [];
         this.weapons.set([]);
+        this.loading.set(false);
     }
 
     /** Refresh weapons using stored game path */
@@ -449,6 +537,7 @@ export class WeaponService implements OnDestroy {
             weapon.name.toLowerCase().includes(lowerTerm) ||
             (weapon.key?.toLowerCase().includes(lowerTerm) ?? false) ||
             (weapon.tag?.toLowerCase().includes(lowerTerm) ?? false) ||
+            (weapon.packageName?.toLowerCase().includes(lowerTerm) ?? false) ||
             (localizedName?.toLowerCase().includes(lowerTerm) ?? false)
         );
     }
@@ -549,9 +638,10 @@ export class WeaponService implements OnDestroy {
             { columnId: 'key', visible: true, order: 0 },
             { columnId: 'name', visible: true, order: 1 },
             { columnId: 'tag', visible: true, order: 2 },
-            { columnId: 'magazineSize', visible: true, order: 3 },
-            { columnId: 'killProbability', visible: true, order: 4 },
-            { columnId: 'retriggerTime', visible: true, order: 5 },
+            { columnId: 'packageName', visible: true, order: 3 },
+            { columnId: 'magazineSize', visible: true, order: 4 },
+            { columnId: 'killProbability', visible: true, order: 5 },
+            { columnId: 'retriggerTime', visible: true, order: 6 },
         ];
     }
 }

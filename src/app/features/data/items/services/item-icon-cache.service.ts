@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { GenericItem } from '../../../../shared/models/items.models';
 import { yieldToMain } from '../../../../core/utils/performance.utils';
+import { getPackageScopedEntityKey } from '../../shared/package-filter.utils';
 import { ItemService } from './item.service';
 
 /**
@@ -47,9 +48,17 @@ export class ItemIconCacheService {
         return this.generation;
     }
 
+    private cacheKey(item: GenericItem): string {
+        return getPackageScopedEntityKey(item);
+    }
+
+    isLoading(item: GenericItem): boolean {
+        return this.loadingIcons().has(this.cacheKey(item));
+    }
+
     /** Load item icon URL and cache the result */
     private async loadItemIcon(item: GenericItem): Promise<void> {
-        const itemKey = item.key || '';
+        const itemKey = this.cacheKey(item);
         // Only CarryItem has hudIcon
         if (
             item.itemType !== 'carry_item' ||
@@ -90,13 +99,13 @@ export class ItemIconCacheService {
 
     /** Get cached icon URL for an item */
     getIconUrl(item: GenericItem): string {
-        const itemKey = item.key || '';
+        const itemKey = this.cacheKey(item);
         return this.iconUrls().get(itemKey) || '';
     }
 
     /** Drop a cached URL whose image request failed so re-entry can retry. */
     invalidateIcon(item: GenericItem): void {
-        const itemKey = item.key || '';
+        const itemKey = this.cacheKey(item);
         if (!itemKey || !this.iconUrls().has(itemKey)) return;
         this.iconUrls.update((map) => {
             const next = new Map(map);

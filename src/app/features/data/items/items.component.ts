@@ -188,17 +188,20 @@ export class ItemsComponent implements AfterViewInit {
             // Ensure DirectoryService initialization is kicked off (it is idempotent).
             void this.directoryService.ensureInitialized();
 
+            const initialized = this.directoryService.initializedSig();
             const roots = this.directoryService.getCombinedScanRoots();
             const scanState = this.directoryService.scanProgressSig().state;
             const hasAttempted = this.hasAttemptedLoad();
             const hasItems = this.itemService.itemsSig().length > 0;
 
             // Only trigger load when:
-            // 1. At least one scan root exists (game install dir OR extra scan dirs)
-            // 2. Not currently running a multi-directory scan (avoid races/duplicate scans)
-            // 3. Haven't attempted loading yet
-            // 4. No items loaded yet
+            // 1. DirectoryService initialization (including Workshop discovery) finished
+            // 2. At least one scan root exists (game install dir, extra dirs, or Workshop)
+            // 3. Not currently running a multi-directory scan (avoid races/duplicate scans)
+            // 4. Haven't attempted loading yet
+            // 5. No items loaded yet
             if (
+                initialized &&
                 roots.length > 0 &&
                 scanState !== 'scanning' &&
                 !hasAttempted &&
@@ -371,11 +374,23 @@ export class ItemsComponent implements AfterViewInit {
         }
     }
 
+    isItemIconLoading(item: GenericItem): boolean {
+        return this.itemIcons.isLoading(item);
+    }
+
     /** Handle itemType filter change from the filter bar */
     onItemTypeFilterChange(): void {
         // T077: Reset pagination to page 1 on filter change
         this.pagination.update((p) => ({ ...p, currentPage: 1 }));
         this.scrollTableToTop();
+    }
+
+    /** Handle package multi-select change without scrolling the open dropdown away. */
+    onPackageFilterChange(): void {
+        this.pagination.update((p) => ({ ...p, currentPage: 1 }));
+        if (this.isTableOnlyMode()) {
+            this.scrollTableToTop();
+        }
     }
 
     /** Clear all filters */

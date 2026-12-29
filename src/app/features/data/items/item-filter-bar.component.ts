@@ -16,6 +16,7 @@ import type {
 import { ItemService, ItemFilters } from './services/item.service';
 import { DirectoryService } from '../../settings/services/directory.service';
 import { ScrollingModeService } from '../../shared/services/scrolling-mode.service';
+import { PackageMultiSelectComponent } from '../shared/package-multi-select.component';
 
 /**
  * Search, filter, column-visibility and page-size toolbar for the items page.
@@ -26,7 +27,7 @@ import { ScrollingModeService } from '../../shared/services/scrolling-mode.servi
 @Component({
     selector: 'app-item-filter-bar',
     standalone: true,
-    imports: [TranslocoPipe, LucideDynamicIcon],
+    imports: [TranslocoPipe, LucideDynamicIcon, PackageMultiSelectComponent],
     templateUrl: './item-filter-bar.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
 })
@@ -45,6 +46,7 @@ export class ItemFilterBarComponent {
 
     readonly searchChange = output<string>();
     readonly itemTypeFilterChange = output<void>();
+    readonly packageFilterChange = output<void>();
     readonly clearFilters = output<void>();
     readonly pageSizeChange = output<number>();
     readonly refreshComplete = output<void>();
@@ -52,6 +54,8 @@ export class ItemFilterBarComponent {
     readonly showAdvancedSearch = signal<boolean>(false);
     readonly filters = signal<ItemFilters>({});
     readonly selectedItemType = signal<string | undefined>(undefined);
+    readonly selectedPackages = this.itemService.selectedPackagesSig;
+    readonly availablePackages = this.itemService.availablePackagesSig;
 
     readonly availableItemTypes = computed(() => {
         const types = new Set<string>();
@@ -76,14 +80,26 @@ export class ItemFilterBarComponent {
         this.updateFilters();
     }
 
+    /** Handle multi-select package filter change */
+    onPackagesFilter(keys: string[]): void {
+        this.filters.update((f) => ({
+            ...f,
+            packages: keys.length > 0 ? keys : undefined,
+        }));
+        this.itemService.setSelectedPackages(keys);
+        this.packageFilterChange.emit();
+    }
+
     /** Update filters with current itemType selection */
     private updateFilters(): void {
+        const packages = this.selectedPackages();
         const updated: ItemFilters = {
             ...this.filters(),
             itemType: (this.selectedItemType() || undefined) as
                 | 'carry_item'
                 | 'visual_item'
                 | undefined,
+            packages: packages.length > 0 ? packages : undefined,
         };
         this.filters.set(updated);
         this.itemService.setFilters(updated);
@@ -122,7 +138,11 @@ export class ItemFilterBarComponent {
             }));
         }
 
-        this.itemService.setFilters(this.filters());
+        const packages = this.selectedPackages();
+        this.itemService.setFilters({
+            ...this.filters(),
+            packages: packages.length > 0 ? packages : undefined,
+        });
     }
 
     /** Handle exact filter checkbox change */
@@ -130,9 +150,11 @@ export class ItemFilterBarComponent {
         field: 'canRespawnWith' | 'inStock' | 'draggable',
         value: boolean | 'missing' | undefined,
     ): void {
+        const packages = this.selectedPackages();
         this.filters.update((f) => ({
             ...f,
             [field]: value,
+            packages: packages.length > 0 ? packages : undefined,
         }));
         this.itemService.setFilters(this.filters());
     }
@@ -164,9 +186,17 @@ export class ItemFilterBarComponent {
     /** Toggle column visibility */
     onColumnToggle(columnId: string): void {
         const current = this.itemService.visibleColumnsSig();
-        const updated = current.map((col) =>
-            col.columnId === columnId ? { ...col, visible: !col.visible } : col,
-        );
+        const exists = current.some((col) => col.columnId === columnId);
+        const updated = exists
+            ? current.map((col) =>
+                  col.columnId === columnId
+                      ? { ...col, visible: !col.visible }
+                      : col,
+              )
+            : [
+                  ...current,
+                  { columnId, visible: false, order: current.length },
+              ];
         this.itemService.setColumnVisibility(updated);
     }
 

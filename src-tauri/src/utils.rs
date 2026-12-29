@@ -2,7 +2,78 @@
 //!
 //! Contains shared helper functions used across multiple modules.
 
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
+
+/// Maximum XML/template file size read by the data scanners (1 MiB).
+pub(crate) const MAX_XML_SCAN_BYTES: u64 = 1024 * 1024;
+
+pub(crate) fn is_weapon_path(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "weapon")
+}
+
+pub(crate) fn is_carry_item_path(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "carry_item")
+}
+
+pub(crate) fn is_visual_item_path(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "visual_item")
+}
+
+/// Derive the package directory name from the first component of `path`
+/// relative to `packages_root` (`media/packages`).
+pub(crate) fn package_name_from_root(path: &Path, packages_root: &Path) -> String {
+    path.strip_prefix(packages_root)
+        .ok()
+        .and_then(|rel| rel.components().next())
+        .and_then(|c| c.as_os_str().to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("unknown")
+        .to_string()
+}
+
+/// Ensure `dir` exists as a real (non-symlink) directory whose canonical path
+/// stays contained within `canon_root`.
+pub(crate) fn is_contained_dir_no_symlink(dir: &Path, canon_root: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(dir) else {
+        return false;
+    };
+    if !meta.file_type().is_dir() || meta.file_type().is_symlink() {
+        return false;
+    }
+    fs::canonicalize(dir).is_ok_and(|canon| canon.starts_with(canon_root))
+}
+
+/// Read a UTF-8 file only if it is a regular (non-symlink) file contained
+/// within `root` and no larger than `max_bytes`.
+pub(crate) fn read_file_bounded_utf8(
+    path: &Path,
+    root: &Path,
+    max_bytes: u64,
+) -> Result<String, String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| format!("Failed to stat file: {e}"))?;
+    if !meta.file_type().is_file() || meta.file_type().is_symlink() {
+        return Err("Refusing to read non-regular or symlinked file".to_string());
+    }
+    let canon_root =
+        fs::canonicalize(root).map_err(|e| format!("Failed to resolve root directory: {e}"))?;
+    let canon_path =
+        fs::canonicalize(path).map_err(|e| format!("Failed to resolve file path: {e}"))?;
+    if !canon_path.starts_with(&canon_root) {
+        return Err("Refusing to read file outside packages root".to_string());
+    }
+
+    let file = File::open(&canon_path).map_err(|e| format!("Failed to open file: {e}"))?;
+    let mut buf = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Failed to read file: {e}"))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(format!("File exceeds maximum size ({max_bytes} bytes)"));
+    }
+    String::from_utf8(buf).map_err(|e| format!("File is not valid UTF-8: {e}"))
+}
 
 /// Resolve packages directories for game/workshop paths
 ///

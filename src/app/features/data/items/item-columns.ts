@@ -53,6 +53,15 @@ export const ITEM_COLUMNS: ColumnConfig[] = [
         dataType: 'string',
     },
     {
+        key: 'packageName',
+        field: 'packageName',
+        label: 'Package',
+        i18nKey: 'items.columns.packageName',
+        alignment: 'left',
+        alwaysVisible: false,
+        dataType: 'string',
+    },
+    {
         key: 'slot',
         field: 'slot',
         label: 'Slot',
@@ -181,6 +190,7 @@ export const ITEM_COLUMN_WIDTHS: Record<string, number> = {
     key: 220,
     name: 240,
     itemType: 140,
+    packageName: 150,
     slot: 120,
     encumbrance: 110,
     price: 110,
