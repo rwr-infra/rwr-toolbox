@@ -1012,7 +1012,7 @@
             "uninstallConfirm": "确定卸载 \"{{ name }}\"？游戏主程序将使用原版备份还原，配置默认保留。",
             "update": "从包更新…",
             "openBackups": "打开备份文件夹",
-            "noAutoUpdate": "无自动更新",
+            "noAutoUpdate": "仅手动更新",
             "installFromPackage": "从 .rextpkg 安装核心",
             "installedHint": "RExtCore 文件已就位，但游戏主程序尚未打补丁，插件不会加载。点击启用以应用补丁。"
         },
@@ -1108,6 +1108,14 @@
             "zoomOut": "缩小",
             "reset": "重置缩放",
             "close": "关闭预览"
+        },
+        "updates": {
+            "title": "检测到 {{ count }} 个本地可用更新",
+            "more": "另有 {{ count }} 项",
+            "cta": "一键更新",
+            "ctaCompatible": "更新兼容包",
+            "view": "查看可安装列表",
+            "coreHint": "包含 RExtCore 更新，将先更新核心。"
         },
         "incompatible": {
             "title": "无效插件包"

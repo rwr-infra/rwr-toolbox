@@ -1012,7 +1012,7 @@
             "uninstallConfirm": "Uninstall \"{{ name }}\"? The game executable is restored from the pristine backup. Configuration is kept by default.",
             "update": "Update from package…",
             "openBackups": "Open backups folder",
-            "noAutoUpdate": "No auto-update",
+            "noAutoUpdate": "Manual updates only",
             "installFromPackage": "Install core from .rextpkg",
             "installedHint": "RExtCore files are in place, but the game executable is not patched yet, so plugins are not loaded. Click Enable to apply the patch."
         },
@@ -1108,6 +1108,14 @@
             "zoomOut": "Zoom out",
             "reset": "Reset zoom",
             "close": "Close preview"
+        },
+        "updates": {
+            "title": "{{ count }} local update(s) available",
+            "more": "+{{ count }} more",
+            "cta": "Update all",
+            "ctaCompatible": "Update compatible packages",
+            "view": "Jump to packages",
+            "coreHint": "Includes an RExtCore update; core will be updated first."
         },
         "incompatible": {
             "title": "Invalid packages"

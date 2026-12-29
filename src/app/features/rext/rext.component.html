@@ -100,6 +100,83 @@
                 (openBackups)="onOpenBackups()"
             ></app-rext-core-panel>
 
+            @if (updatablePackages().length > 0) {
+                <div class="alert-box alert-info items-start" role="status">
+                    <svg
+                        lucideIcon="refresh-cw"
+                        class="mt-0.5 h-4 w-4 shrink-0 text-info"
+                    ></svg>
+                    <div class="min-w-0 flex-1 space-y-1">
+                        <p class="text-sm font-medium text-base-content">
+                            {{
+                                t('rext.updates.title', {
+                                    count: updatablePackages().length,
+                                })
+                            }}
+                        </p>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            @for (
+                                pkg of visibleUpdates();
+                                track pkg.kind + ':' + pkg.name
+                            ) {
+                                <span
+                                    class="tag-mono inline-flex max-w-full min-w-0 items-center tabular-nums"
+                                    [class.tag-info]="pkg.kind === 'core'"
+                                    [title]="pkg.name + ' v' + pkg.version"
+                                >
+                                    <span class="truncate">{{ pkg.name }}</span>
+                                    <span class="ml-1 shrink-0"
+                                        >v{{ pkg.version }}</span
+                                    >
+                                </span>
+                            }
+                            @if (hiddenUpdateCount() > 0) {
+                                <span class="text-xs text-base-content/70">
+                                    {{
+                                        t('rext.updates.more', {
+                                            count: hiddenUpdateCount(),
+                                        })
+                                    }}
+                                </span>
+                            }
+                        </div>
+                        @if (hasCoreUpdate()) {
+                            <p class="text-xs text-base-content/70">
+                                {{ t('rext.updates.coreHint') }}
+                            </p>
+                        }
+                    </div>
+                    <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            class="btn btn-ghost btn-sm whitespace-nowrap"
+                            (click)="onJumpToAvailable()"
+                        >
+                            {{ t('rext.updates.view') }}
+                        </button>
+                        @if (actionableUpdates().length > 0) {
+                            <button
+                                type="button"
+                                class="btn btn-primary btn-sm whitespace-nowrap"
+                                (click)="onUpdateAll()"
+                                [disabled]="busy()"
+                            >
+                                <svg
+                                    lucideIcon="download"
+                                    class="h-3.5 w-3.5 shrink-0"
+                                ></svg>
+                                {{
+                                    actionableUpdates().length <
+                                    updatablePackages().length
+                                        ? t('rext.updates.ctaCompatible')
+                                        : t('rext.updates.cta')
+                                }}
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+
             <!-- State-aware hard gate: plugins only load while RExtCore
                  is `active`, so every other state locks the panels below
                  and offers the action that lifts the lock. -->
@@ -139,6 +216,7 @@
             ></app-rext-plugins-panel>
 
             <app-rext-available-panel
+                id="rext-available-panel"
                 class="block"
                 [available]="available()"
                 [incompatible]="incompatible()"
