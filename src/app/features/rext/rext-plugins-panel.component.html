@@ -63,6 +63,17 @@
                             </span>
                         </div>
 
+                        @if (
+                            plugin.description | rextDescription: activeLang();
+                            as desc
+                        ) {
+                            <p
+                                class="mt-1 wrap-anywhere text-xs leading-relaxed text-base-content/70"
+                            >
+                                {{ desc }}
+                            </p>
+                        }
+
                         @if (plugin.brokenReasons.length > 0) {
                             <div
                                 class="alert-box alert-err mt-2 items-start"

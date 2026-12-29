@@ -1100,6 +1100,15 @@
                 "installer_io_error": "Failed to read the plugin directory or file."
             }
         },
+        "preview": {
+            "title": "Plugin Preview",
+            "openHint": "Click to enlarge preview",
+            "openAria": "Enlarge preview for {{ name }}",
+            "zoomIn": "Zoom in",
+            "zoomOut": "Zoom out",
+            "reset": "Reset zoom",
+            "close": "Close preview"
+        },
         "incompatible": {
             "title": "Invalid packages"
         },

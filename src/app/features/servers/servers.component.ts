@@ -90,11 +90,13 @@ export class ServersComponent implements OnInit, OnDestroy {
     joinErrorKey = signal<string | null>(null);
     selectedServerId = signal<string | null>(null);
     pingingServerIds = signal<Set<string>>(new Set());
+    private batchPingingIds = signal<Set<string>>(new Set());
     readonly mapPreviewTarget = signal<MapPreviewTarget | null>(null);
 
     /** In-flight server list request; replaced on refresh, stopped on destroy. */
     private fetchSubscription: Subscription | null = null;
     private autoPingSubscription: Subscription | null = null;
+    private batchPingGen = 0;
     private rowPingSubscriptions = new Map<string, Subscription>();
 
     // Column configuration
@@ -354,13 +356,30 @@ export class ServersComponent implements OnInit, OnDestroy {
             return;
         }
 
-        const requestGens = this.serverService.beginPingRequests(
-            serversToPing.map((s) => `${s.address}:${s.port}`),
-        );
+        const batchIds = serversToPing.map((s) => `${s.address}:${s.port}`);
+        const requestGens = this.serverService.beginPingRequests(batchIds);
+        const myBatchGen = ++this.batchPingGen;
+        this.batchPingingIds.set(new Set(batchIds));
         this.autoPingSubscription = this.pingService
-            .pingServers(serversToPing)
-            .subscribe((results) => {
-                this.serverService.updateServerPings(results, requestGens);
+            .pingServersStream(serversToPing)
+            .pipe(
+                finalize(() => {
+                    if (this.batchPingGen === myBatchGen) {
+                        this.batchPingingIds.set(new Set());
+                        this.autoPingSubscription = null;
+                    }
+                }),
+            )
+            .subscribe((result) => {
+                if (this.batchPingGen === myBatchGen) {
+                    this.batchPingingIds.update((prev) => {
+                        if (!prev.has(result.address)) return prev;
+                        const next = new Set(prev);
+                        next.delete(result.address);
+                        return next;
+                    });
+                }
+                this.serverService.updateServerPings([result], requestGens);
             });
     }
 
@@ -368,7 +387,10 @@ export class ServersComponent implements OnInit, OnDestroy {
      * Check whether a single server ping request is currently running
      */
     isServerPinging(serverId: string): boolean {
-        return this.pingingServerIds().has(serverId);
+        return (
+            this.pingingServerIds().has(serverId) ||
+            this.batchPingingIds().has(serverId)
+        );
     }
 
     /**

@@ -72,19 +72,30 @@ export class DashboardService {
     private apiPingState = signal<number | null>(null);
     private lastApiUpdatedAtState = signal<number | null>(null);
     private pingingFavoritesState = signal<boolean>(false);
-    private pingingFavoriteIdsState = signal<Set<string>>(new Set());
+    private manualPingingFavoriteIdsState = signal<Set<string>>(new Set());
+    private batchPingingFavoriteIdsState = signal<Set<string>>(new Set());
+    private pingingFavoriteIdsState = computed(() => {
+        const manual = this.manualPingingFavoriteIdsState();
+        const batch = this.batchPingingFavoriteIdsState();
+        if (batch.size === 0) return manual;
+        if (manual.size === 0) return batch;
+        const merged = new Set(manual);
+        batch.forEach((id) => merged.add(id));
+        return merged;
+    });
     private gameLogErrorKeyState = signal<string | null>(null);
     private revealingGameLogState = signal<boolean>(false);
     /** True while the dashboard is mounted; gates shell API-status writes. */
     private dashboardActive = false;
     /** Bumped on teardown so late async callbacks never leak across visits. */
     private visitGen = 0;
+    private favoritePingBatchGen = 0;
 
     readonly activitiesSig = this.activitiesState.asReadonly();
     readonly apiStatusSig = this.apiStatusState.asReadonly();
     readonly apiPingSig = this.apiPingState.asReadonly();
     readonly pingingFavoritesSig = this.pingingFavoritesState.asReadonly();
-    readonly pingingFavoriteIdsSig = this.pingingFavoriteIdsState.asReadonly();
+    readonly pingingFavoriteIdsSig = this.pingingFavoriteIdsState;
     readonly gameLogErrorKeySig = this.gameLogErrorKeyState.asReadonly();
     readonly revealingGameLogSig = this.revealingGameLogState.asReadonly();
     readonly apiEndpointHost = computed(() => RWR_API_HOST);
@@ -313,7 +324,9 @@ export class DashboardService {
         this.rowFavoritePingSubscriptions.forEach((sub) => sub.unsubscribe());
         this.rowFavoritePingSubscriptions.clear();
         this.pingingFavoritesState.set(false);
-        this.pingingFavoriteIdsState.set(new Set());
+        this.favoritePingBatchGen += 1;
+        this.batchPingingFavoriteIdsState.set(new Set());
+        this.manualPingingFavoriteIdsState.set(new Set());
     }
 
     /**
@@ -341,27 +354,31 @@ export class DashboardService {
         }));
         const requestGens = this.serverService.beginPingRequests(targetIds);
         this.favoritePingSubscription?.unsubscribe();
+        const myBatchGen = ++this.favoritePingBatchGen;
         this.pingingFavoritesState.set(true);
-        this.pingingFavoriteIdsState.update((prev) => {
-            const next = new Set(prev);
-            targetIds.forEach((id) => next.add(id));
-            return next;
-        });
+        this.batchPingingFavoriteIdsState.set(new Set(targetIds));
         this.favoritePingSubscription = this.pingService
-            .pingServers(targets)
+            .pingServersStream(targets)
             .pipe(
                 finalize(() => {
+                    if (this.favoritePingBatchGen !== myBatchGen) {
+                        return;
+                    }
                     this.pingingFavoritesState.set(false);
-                    this.pingingFavoriteIdsState.update((prev) => {
-                        const next = new Set(prev);
-                        targetIds.forEach((id) => next.delete(id));
-                        return next;
-                    });
+                    this.batchPingingFavoriteIdsState.set(new Set());
                     this.favoritePingSubscription = null;
                 }),
             )
-            .subscribe((results) => {
-                this.serverService.updateServerPings(results, requestGens);
+            .subscribe((result) => {
+                if (this.favoritePingBatchGen === myBatchGen) {
+                    this.batchPingingFavoriteIdsState.update((prev) => {
+                        if (!prev.has(result.address)) return prev;
+                        const next = new Set(prev);
+                        next.delete(result.address);
+                        return next;
+                    });
+                }
+                this.serverService.updateServerPings([result], requestGens);
             });
     }
 
@@ -377,7 +394,7 @@ export class DashboardService {
             return;
         }
         const requestGens = this.serverService.beginPingRequests([server.id]);
-        this.pingingFavoriteIdsState.update((prev) => {
+        this.manualPingingFavoriteIdsState.update((prev) => {
             const next = new Set(prev);
             next.add(server.id);
             return next;
@@ -386,7 +403,7 @@ export class DashboardService {
             .pingServer(server.address, server.port)
             .pipe(
                 finalize(() => {
-                    this.pingingFavoriteIdsState.update((prev) => {
+                    this.manualPingingFavoriteIdsState.update((prev) => {
                         const next = new Set(prev);
                         next.delete(server.id);
                         return next;

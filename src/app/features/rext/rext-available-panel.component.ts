@@ -8,6 +8,7 @@ import {
     signal,
     ChangeDetectionStrategy,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
@@ -24,7 +25,10 @@ import {
     RextWarning,
 } from '../../shared/models/rext.models';
 import { RextPreviewComponent } from './rext-preview.component';
-import { resolveErrorHeadline } from './rext-view.utils';
+import {
+    RextDescriptionPipe,
+    resolveErrorHeadline,
+} from './rext-view.utils';
 import { compareVersions } from './services/rext.service';
 
 export type RextPackageAction = 'install' | 'update' | 'reinstall' | 'downgrade';
@@ -49,12 +53,16 @@ export interface RextPackageInstall {
         SectionTitleComponent,
         EmptyStateComponent,
         RextPreviewComponent,
+        RextDescriptionPipe,
     ],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext-available-panel.component.html',
 })
 export class RextAvailablePanelComponent {
     private translocoService = inject(TranslocoService);
+    protected readonly activeLang = signal(
+        this.translocoService.getActiveLang(),
+    );
 
     readonly available = input.required<RextAvailableView[]>();
     readonly incompatible = input.required<RextIncompatibleView[]>();
@@ -128,6 +136,10 @@ export class RextAvailablePanelComponent {
     });
 
     constructor() {
+        this.translocoService.langChanges$
+            .pipe(takeUntilDestroyed())
+            .subscribe((lang) => this.activeLang.set(lang));
+
         // Reconcile selected entries whenever scan results or eligibility change.
         effect(() => {
             const eligibleByPath = new Map(

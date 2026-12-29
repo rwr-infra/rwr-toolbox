@@ -367,6 +367,60 @@ describe('ServersComponent', () => {
         expect(pingCalls).toEqual(['1.2.3.4:5000', '1.2.3.4:5000']);
     });
 
+    it('streams batch ping results as each server finishes instead of waiting for the slowest one', async () => {
+        const service = TestBed.inject(ServerService);
+        const fastServer = makeServer({
+            id: '10.0.0.1:5000',
+            address: '10.0.0.1',
+            port: 5000,
+        });
+        const slowServer = makeServer({
+            id: '10.0.0.2:5000',
+            address: '10.0.0.2',
+            port: 5000,
+        });
+        let resolveSlow!: (value: number) => void;
+        const slowPromise = new Promise<number>((resolve) => {
+            resolveSlow = resolve;
+        });
+
+        tauriInvoke.mockImplementation(
+            (cmd: string, args?: Record<string, unknown>) => {
+                if (cmd === 'proxy_fetch') {
+                    return Promise.resolve(xmlOf([fastServer, slowServer]));
+                }
+                if (cmd === 'ping_server') {
+                    return args?.['address'] === fastServer.address
+                        ? Promise.resolve(15)
+                        : slowPromise;
+                }
+                return Promise.resolve(null);
+            },
+        );
+
+        fixture.detectChanges();
+        await flushAsync();
+
+        // Fast server already displays latency and stops spinning while slow server is still pending.
+        const beforeSlow = new Map(
+            service.serversSig().map((s) => [s.id, s]),
+        );
+        expect(beforeSlow.get(fastServer.id)?.ping).toBe(15);
+        expect(beforeSlow.get(fastServer.id)?.pingStatus).toBe('ok');
+        expect(component.isServerPinging(fastServer.id)).toBe(false);
+        expect(beforeSlow.get(slowServer.id)?.ping).toBeUndefined();
+        expect(component.isServerPinging(slowServer.id)).toBe(true);
+
+        // Resolving slow server streams its result in and clears the spinner.
+        resolveSlow(120);
+        await flushAsync();
+
+        const afterSlow = new Map(service.serversSig().map((s) => [s.id, s]));
+        expect(afterSlow.get(slowServer.id)?.ping).toBe(120);
+        expect(afterSlow.get(slowServer.id)?.pingStatus).toBe('ok');
+        expect(component.isServerPinging(slowServer.id)).toBe(false);
+    });
+
     it('batch auto-ping skips already-measured rows while still pinging new rows', async () => {
         const serverA = makeServer({
             id: '1.1.1.1:1000',

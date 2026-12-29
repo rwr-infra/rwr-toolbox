@@ -156,6 +156,7 @@
                             />
                             <app-rext-preview
                                 [path]="pkg.path"
+                                [label]="pkg.name"
                             ></app-rext-preview>
                             <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-2">
@@ -198,6 +199,17 @@
                                         </span>
                                     }
                                 </div>
+                                @if (
+                                    pkg.description
+                                        | rextDescription: activeLang();
+                                    as desc
+                                ) {
+                                    <p
+                                        class="mt-1 wrap-anywhere text-xs leading-relaxed text-base-content/70"
+                                    >
+                                        {{ desc }}
+                                    </p>
+                                }
                                 <p
                                     class="mt-1 break-all font-mono text-xs text-base-content/50"
                                 >

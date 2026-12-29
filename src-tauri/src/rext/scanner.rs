@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
 use super::compat::StrictVersion;
-use super::manifest::{names_conflict, Manifest, ManifestKind};
+use super::manifest::{names_conflict, Manifest, ManifestDescription, ManifestKind};
 use super::package::{validate_package, PackageError};
 use super::state::{
     read_installed_view, InstalledPlugin, InstalledView, PluginsConfigError, StateError,
@@ -32,6 +32,8 @@ pub struct AvailablePackage {
     pub kind: ManifestKind,
     /// Manifest `entryDll`.
     pub entry_dll: String,
+    /// Optional manifest `description`.
+    pub description: Option<ManifestDescription>,
     /// An installed item with the same name (case insensitively) has a lower
     /// version (spec §9.2).
     pub needs_update: bool,
@@ -248,6 +250,7 @@ pub fn scan_workshop_dir(
                     rextcore_compat_version: package.manifest.rextcore_compat_version,
                     kind: package.manifest.kind,
                     entry_dll: package.manifest.entry_dll.clone(),
+                    description: package.manifest.description.clone(),
                     needs_update,
                     dependencies: package
                         .manifest

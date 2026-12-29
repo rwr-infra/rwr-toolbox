@@ -4,11 +4,12 @@
 //! spec (aliases, anchors, custom tags, multiple documents, duplicate keys)
 //! can be rejected structurally.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use base64::Engine;
+use serde::{Deserialize, Serialize};
 use yaml_rust2::parser::{Event, MarkedEventReceiver, Parser, Tag};
-use yaml_rust2::scanner::Marker;
+use yaml_rust2::scanner::{Marker, TScalarStyle};
 
 use super::compat::{StrictVersion, VersionParseError, VersionRange, VersionRangeError};
 
@@ -492,6 +493,18 @@ pub struct Conflict {
     pub version: VersionRange,
 }
 
+/// Optional human-readable manifest `description`.
+///
+/// Accepts either a plain string or a locale mapping (e.g. `zh-CN`, `en`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ManifestDescription {
+    /// Single non-localized description string.
+    Text(String),
+    /// Locale-keyed description strings (`zh-CN`, `en`, ...).
+    Localized(BTreeMap<String, String>),
+}
+
 /// A parsed and validated `manifest.yaml` (spec §6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
@@ -509,6 +522,8 @@ pub struct Manifest {
     pub entry_dll: String,
     /// `preview` (file name at package root).
     pub preview: Option<String>,
+    /// Optional `description` (plain text or locale map).
+    pub description: Option<ManifestDescription>,
     /// `originalInfo`.
     pub original_info: OriginalInfo,
     /// `patchInfo` (core only).
@@ -905,7 +920,7 @@ pub fn parse_manifest_str(text: &str) -> Result<Manifest, ManifestError> {
 /// YAML node tree produced by the event walk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Node {
-    Scalar(String),
+    Scalar { value: String, plain: bool },
     Sequence(Vec<Node>),
     Mapping(Vec<(String, Node)>),
 }
@@ -949,7 +964,7 @@ impl NodeBuilder {
             }) => {
                 if let Some(key) = pending_key.take() {
                     entries.push((key, node));
-                } else if let Node::Scalar(key) = node {
+                } else if let Node::Scalar { value: key, .. } = node {
                     *pending_key = Some(key);
                 } else {
                     // Non-scalar keys are rejected, but the tree must stay well
@@ -972,11 +987,17 @@ impl MarkedEventReceiver for NodeBuilder {
             Event::Alias(_) => {
                 self.has_alias = true;
                 // Keep the tree well formed; the alias flag rejects it later.
-                self.attach(Node::Scalar("<alias>".to_string()));
+                self.attach(Node::Scalar {
+                    value: "<alias>".to_string(),
+                    plain: true,
+                });
             }
-            Event::Scalar(value, _style, anchor, tag) => {
+            Event::Scalar(value, style, anchor, tag) => {
                 self.note_anchor_tag(anchor, tag);
-                self.attach(Node::Scalar(value));
+                self.attach(Node::Scalar {
+                    value,
+                    plain: matches!(style, TScalarStyle::Plain),
+                });
             }
             Event::SequenceStart(anchor, tag) => {
                 self.note_anchor_tag(anchor, tag);
@@ -1048,7 +1069,7 @@ fn parse_yaml_document(text: &str) -> Result<Node, ManifestError> {
 
 fn check_duplicate_keys(node: &Node) -> Result<(), ManifestError> {
     match node {
-        Node::Scalar(_) => Ok(()),
+        Node::Scalar { .. } => Ok(()),
         Node::Sequence(items) => {
             for item in items {
                 check_duplicate_keys(item)?;
@@ -1092,7 +1113,7 @@ fn expect_sequence<'a>(node: &'a Node, field: &str) -> Result<&'a [Node], Manife
 
 fn expect_scalar<'a>(node: &'a Node, field: &str) -> Result<&'a str, ManifestError> {
     match node {
-        Node::Scalar(value) => Ok(value),
+        Node::Scalar { value, .. } => Ok(value),
         _ => Err(ManifestError::InvalidType {
             field: field.to_string(),
             expected: "string",
@@ -1118,8 +1139,8 @@ fn require<'a>(
 }
 
 /// Lenient field validation (user feedback): unknown fields are ignored, not
-/// rejected — forward-compatible with manifest extensions like a future
-/// `description` field this toolbox does not support yet. Structural
+/// rejected — forward-compatible with future manifest extensions. Known
+/// optional metadata like `description` is parsed fail-soft. Structural
 /// validation (required fields, types, values) stays strict; only the
 /// unknown-key rule was relaxed, so `ManifestError::UnknownField` is now
 /// unreachable from parsing.
@@ -1485,7 +1506,7 @@ impl Manifest {
     fn from_node(root: &Node) -> Result<Self, ManifestError> {
         let entries = match root {
             Node::Mapping(entries) => entries,
-            Node::Scalar(_) | Node::Sequence(_) => return Err(ManifestError::RootNotMapping),
+            Node::Scalar { .. } | Node::Sequence(_) => return Err(ManifestError::RootNotMapping),
         };
 
         let schema_version = {
@@ -1531,6 +1552,9 @@ impl Manifest {
                 Some(value.to_string())
             }
         };
+
+        // Optional, fail-soft metadata: unexpected shapes never reject a package.
+        let description = get(entries, "description").and_then(parse_description);
 
         let original_info =
             parse_original_info(require(entries, "originalInfo", "originalInfo")?, kind)?;
@@ -1637,12 +1661,62 @@ impl Manifest {
             rextcore_compat_version,
             entry_dll,
             preview,
+            description,
             original_info,
             patch_info,
             dependencies,
             conflicts,
             files,
         })
+    }
+}
+
+/// Maximum aggregate UTF-8 bytes retained for optional manifest `description`
+/// (including locale keys) so Workshop scans stay memory-bounded.
+const MAX_DESCRIPTION_BYTES: usize = 4096;
+
+fn parse_description(node: &Node) -> Option<ManifestDescription> {
+    match node {
+        Node::Scalar { value, plain } => {
+            let text = normalize_description_text(value, *plain)?;
+            (text.len() <= MAX_DESCRIPTION_BYTES).then_some(ManifestDescription::Text(text))
+        }
+        Node::Mapping(entries) => {
+            let mut map = BTreeMap::new();
+            let mut total_bytes = 0usize;
+            for (locale, value) in entries {
+                let key = locale.trim();
+                if key.is_empty() {
+                    continue;
+                }
+                if let Node::Scalar { value: raw, plain } = value {
+                    if let Some(text) = normalize_description_text(raw, *plain) {
+                        total_bytes = total_bytes
+                            .saturating_add(key.len())
+                            .saturating_add(text.len());
+                        if total_bytes > MAX_DESCRIPTION_BYTES {
+                            return None;
+                        }
+                        map.insert(key.to_string(), text);
+                    }
+                }
+            }
+            if map.is_empty() {
+                None
+            } else {
+                Some(ManifestDescription::Localized(map))
+            }
+        }
+        Node::Sequence(_) => None,
+    }
+}
+
+fn normalize_description_text(raw: &str, plain: bool) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || (plain && matches!(trimmed, "null" | "Null" | "NULL" | "~")) {
+        None
+    } else {
+        Some(trimmed.to_string())
     }
 }
 
@@ -2227,13 +2301,83 @@ mod tests {
     }
 
     #[test]
-    /// Unknown fields are IGNORED (lenient, forward-compatible with e.g.
-    /// `description`); missing required fields are still rejected.
+    /// Optional `description` parses fail-soft (bounded, quoted nulls kept),
+    /// unknown fields are ignored, and missing required fields still reject.
     fn rext_manifest_ignores_unknown_and_rejects_missing_fields() {
-        // A future field like `description` parses cleanly.
+        // Optional `description` accepts plain text, localized maps, or blank values.
+        let missing = parse_manifest_bytes(plugin_manifest("TestPlugin").as_bytes())
+            .expect("missing description parses");
+        assert_eq!(missing.description, None);
+
         let text = format!("{}description: My plugin\n", plugin_manifest("TestPlugin"));
         let manifest = parse_manifest_bytes(text.as_bytes()).expect("lenient parse");
         assert_eq!(manifest.name.as_str(), "TestPlugin");
+        assert_eq!(
+            manifest.description,
+            Some(ManifestDescription::Text("My plugin".to_string()))
+        );
+
+        let localized = format!(
+            "{}description:\n  zh-CN: 中文简介\n  en: English summary\n  fr: \"  \"\n",
+            plugin_manifest("TestPlugin")
+        );
+        assert_eq!(
+            parse_manifest_bytes(localized.as_bytes())
+                .expect("localized description parses")
+                .description,
+            Some(ManifestDescription::Localized(BTreeMap::from([
+                ("en".to_string(), "English summary".to_string()),
+                ("zh-CN".to_string(), "中文简介".to_string()),
+            ])))
+        );
+
+        let unexpected = format!("{}description:\n  - item\n", plugin_manifest("TestPlugin"));
+        assert_eq!(
+            parse_manifest_bytes(unexpected.as_bytes())
+                .expect("non-map description is ignored")
+                .description,
+            None
+        );
+
+        let plain_null = format!("{}description: null\n", plugin_manifest("TestPlugin"));
+        assert_eq!(
+            parse_manifest_bytes(plain_null.as_bytes())
+                .expect("plain null parses")
+                .description,
+            None
+        );
+
+        let quoted_null = format!("{}description: \"null\"\n", plugin_manifest("TestPlugin"));
+        assert_eq!(
+            parse_manifest_bytes(quoted_null.as_bytes())
+                .expect("quoted null preserved")
+                .description,
+            Some(ManifestDescription::Text("null".to_string()))
+        );
+
+        let quoted_tilde = format!("{}description: '~'\n", plugin_manifest("TestPlugin"));
+        assert_eq!(
+            parse_manifest_bytes(quoted_tilde.as_bytes())
+                .expect("quoted tilde preserved")
+                .description,
+            Some(ManifestDescription::Text("~".to_string()))
+        );
+
+        let oversized = format!(
+            "{}description: \"{}\"\n",
+            plugin_manifest("TestPlugin"),
+            "a".repeat(MAX_DESCRIPTION_BYTES + 1)
+        );
+        assert_eq!(
+            parse_manifest_bytes(oversized.as_bytes())
+                .expect("oversized description dropped without rejecting package")
+                .description,
+            None
+        );
+
+        let unknown = format!("{}futureField: value\n", plugin_manifest("TestPlugin"));
+        let unknown_manifest = parse_manifest_bytes(unknown.as_bytes()).expect("unknown ignored");
+        assert_eq!(unknown_manifest.description, None);
 
         // The plugin-only `gameVersionLabel` constraint (spec §7.5) still
         // rejects, even though unknown keys in general are ignored.

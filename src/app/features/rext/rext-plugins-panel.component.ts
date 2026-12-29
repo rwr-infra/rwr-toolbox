@@ -3,8 +3,10 @@ import {
     inject,
     input,
     output,
+    signal,
     ChangeDetectionStrategy,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
 import {
@@ -17,6 +19,7 @@ import {
     RextPluginView,
 } from '../../shared/models/rext.models';
 import {
+    RextDescriptionPipe,
     pluginBadgeKey as resolvePluginBadgeKey,
     pluginStatusIcon as resolvePluginStatusIcon,
     resolveErrorHeadline,
@@ -44,14 +47,24 @@ export interface RextPluginFilesRequest {
         LucideDynamicIcon,
         SectionTitleComponent,
         EmptyStateComponent,
+        RextDescriptionPipe,
     ],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext-plugins-panel.component.html',
 })
 export class RextPluginsPanelComponent {
     private translocoService = inject(TranslocoService);
+    protected readonly activeLang = signal(
+        this.translocoService.getActiveLang(),
+    );
 
     readonly plugins = input.required<RextPluginView[]>();
+
+    constructor() {
+        this.translocoService.langChanges$
+            .pipe(takeUntilDestroyed())
+            .subscribe((lang) => this.activeLang.set(lang));
+    }
     readonly enabledCount = input.required<number>();
     readonly loading = input.required<boolean>();
     /** Whether the hard gate locks every sub-plugin operation. */

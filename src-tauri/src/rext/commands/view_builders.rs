@@ -338,6 +338,10 @@ fn core_view(core: &CoreView) -> RextCoreView {
             .manifest
             .as_ref()
             .map(|manifest| manifest.rextcore_compat_version.to_string()),
+        description: core
+            .manifest
+            .as_ref()
+            .and_then(|manifest| manifest.description.clone()),
         broken_reasons: core.broken_reasons.iter().map(broken_reason_view).collect(),
     }
 }
@@ -350,6 +354,10 @@ fn installed_plugin_view(plugin: &InstalledPlugin, enabled: &[String]) -> Instal
     InstalledPluginView {
         name: plugin.name.clone(),
         version: plugin.version().map(|version| version.to_string()),
+        description: plugin
+            .manifest
+            .as_ref()
+            .and_then(|manifest| manifest.description.clone()),
         status: plugin_status_label(plugin.status).to_string(),
         order,
         broken_reasons: plugin
@@ -408,6 +416,7 @@ pub(super) fn scan_view(report: &ScanReport) -> ScanView {
                     needs_update: package.needs_update,
                     path: package.path.display().to_string(),
                     entry_dll: package.entry_dll.clone(),
+                    description: package.description.clone(),
                     dependencies: package.dependencies.clone(),
                     modified_ms: package.modified_ms,
                     workshop_item_id: workshop_item_id_of(&package.path),
@@ -426,6 +435,7 @@ pub(super) fn scan_view(report: &ScanReport) -> ScanView {
                     needs_update: package.needs_update,
                     path: package.path.display().to_string(),
                     entry_dll: package.entry_dll.clone(),
+                    description: package.description.clone(),
                     dependencies: package.dependencies.clone(),
                     modified_ms: package.modified_ms,
                     workshop_item_id: workshop_item_id_of(&package.path),

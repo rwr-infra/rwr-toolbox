@@ -37,6 +37,9 @@ export interface RextProgressPayload {
     step?: string;
 }
 
+/** Optional manifest `description`: plain text or locale-keyed map. */
+export type RextDescription = string | Record<string, string>;
+
 /** RExtCore state returned by `rext_scan` (spec §9.1). */
 export interface RextCoreView {
     /** `active`, `disabled`, `installed` or `broken`. */
@@ -47,6 +50,8 @@ export interface RextCoreView {
     version: string | null;
     /** `rextcoreCompatVersion`, when the manifest parsed. */
     rextcoreCompatVersion: string | null;
+    /** Optional manifest `description`, when present. */
+    description?: RextDescription | null;
     /** Why the core is broken; empty when installed. */
     brokenReasons: RextError[];
 }
@@ -57,6 +62,8 @@ export interface RextPluginView {
     name: string;
     /** Manifest version, when the manifest parsed. */
     version: string | null;
+    /** Optional manifest `description`, when present. */
+    description?: RextDescription | null;
     /** `enabled`, `installed` or `broken`. */
     status: string;
     /** 1-based position in `plugins.yaml`, when enabled. */
@@ -83,6 +90,8 @@ export interface RextAvailableView {
     path: string;
     /** Manifest `entryDll`. */
     entryDll: string;
+    /** Optional manifest `description`, when present. */
+    description?: RextDescription | null;
     /** Declared dependency plugin names (sorted, spec §3). */
     dependencies: string[];
     /**

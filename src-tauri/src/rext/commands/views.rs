@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::error::SerializedError;
+use crate::rext::manifest::ManifestDescription;
 
 /// RExtCore as returned by the scan command (spec §9.1).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -14,6 +15,9 @@ pub struct RextCoreView {
     pub version: Option<String>,
     /// `rextcoreCompatVersion`, when the manifest parsed.
     pub rextcore_compat_version: Option<String>,
+    /// Optional manifest `description`, when the manifest parsed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<ManifestDescription>,
     /// Why the core is broken; empty when installed.
     pub broken_reasons: Vec<SerializedError>,
 }
@@ -26,6 +30,9 @@ pub struct InstalledPluginView {
     pub name: String,
     /// Manifest version, when the manifest parsed.
     pub version: Option<String>,
+    /// Optional manifest `description`, when the manifest parsed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<ManifestDescription>,
     /// `enabled`, `installed` or `broken`.
     pub status: String,
     /// 1-based position in `plugins.yaml`, when enabled.
@@ -54,6 +61,9 @@ pub struct AvailablePackageView {
     pub path: String,
     /// Manifest `entryDll`.
     pub entry_dll: String,
+    /// Optional manifest `description`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<ManifestDescription>,
     /// Declared dependency plugin names (sorted, spec §3).
     pub dependencies: Vec<String>,
     /// Package file modification time in milliseconds since the Unix epoch;
