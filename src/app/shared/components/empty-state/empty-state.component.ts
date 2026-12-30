@@ -26,7 +26,7 @@ export type EmptyStateSize = 'sm' | 'md' | 'lg';
         >
             <svg
                 [lucideIcon]="icon()"
-                [class]="'mb-2 text-base-content/50 ' + iconClass()"
+                [class]="'mb-2 text-muted ' + iconClass()"
             ></svg>
             <p
                 class="font-medium text-base-content/70"
@@ -35,7 +35,7 @@ export type EmptyStateSize = 'sm' | 'md' | 'lg';
                 {{ messageKey() | transloco }}
             </p>
             @if (descriptionKey()) {
-                <p class="mt-1 max-w-[45ch] text-xs text-base-content/50">
+                <p class="mt-1 max-w-[45ch] text-xs text-muted">
                     {{ descriptionKey() | transloco }}
                 </p>
             }

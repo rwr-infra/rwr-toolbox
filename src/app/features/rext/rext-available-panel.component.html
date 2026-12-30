@@ -84,7 +84,8 @@
                 @if (installAllCount() > 0 || installAllActive()) {
                     <button
                         type="button"
-                        class="btn btn-primary btn-sm whitespace-nowrap"
+                        class="btn btn-sm whitespace-nowrap"
+                        [class.btn-primary]="selectedPackages().length === 0"
                         [disabled]="loading()"
                         [attr.aria-busy]="installAllActive()"
                         [title]="t('rext.available.installAllHint')"
@@ -109,6 +110,10 @@
                 }
             </div>
         </div>
+
+        <p class="sr-only" role="status" aria-live="polite">
+            {{ copyAnnouncement() }}
+        </p>
 
         @if (
             workshopDirs().length === 0 &&
@@ -161,7 +166,7 @@
                             <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <p
-                                        class="min-w-0 truncate text-sm font-medium text-base-content"
+                                        class="min-w-0 truncate text-sm font-semibold text-base-content"
                                         [title]="pkg.name"
                                     >
                                         {{ pkg.name }}
@@ -205,16 +210,79 @@
                                     as desc
                                 ) {
                                     <p
-                                        class="mt-1 wrap-anywhere text-xs leading-relaxed text-base-content/70"
+                                        class="mt-1 wrap-anywhere text-sm leading-relaxed text-base-content/70"
                                     >
                                         {{ desc }}
                                     </p>
                                 }
-                                <p
-                                    class="mt-1 break-all font-mono text-xs text-base-content/50"
+                                <div
+                                    class="mt-1 flex min-w-0 items-center gap-1.5"
                                 >
-                                    {{ pkg.path }}
-                                </p>
+                                    @if (
+                                        packageSourceLabel(pkg);
+                                        as sourceLabel
+                                    ) {
+                                        <span
+                                            class="min-w-0 max-w-[10rem] truncate font-mono text-xs text-muted"
+                                            [title]="sourceLabel"
+                                        >
+                                            {{ sourceLabel }}
+                                        </span>
+                                        <span
+                                            class="shrink-0 text-xs text-muted"
+                                            aria-hidden="true"
+                                            >·</span
+                                        >
+                                    }
+                                    <span
+                                        class="min-w-0 truncate font-mono text-xs text-muted"
+                                        [title]="pkg.path"
+                                    >
+                                        {{ packageFileName(pkg.path) }}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        class="btn btn-ghost btn-xs btn-square shrink-0 text-muted hover:text-base-content"
+                                        [title]="
+                                            t('rext.available.copyPathTitle', {
+                                                path: pkg.path,
+                                            })
+                                        "
+                                        [attr.aria-label]="
+                                            t('rext.available.copyPath', {
+                                                name: pkg.name,
+                                            })
+                                        "
+                                        (click)="onCopyPath(pkg)"
+                                    >
+                                        <svg
+                                            [lucideIcon]="
+                                                copiedPath() === pkg.path
+                                                    ? 'check'
+                                                    : copyFailedPath() ===
+                                                        pkg.path
+                                                      ? 'alert-circle'
+                                                      : 'copy'
+                                            "
+                                            class="h-3.5 w-3.5"
+                                            [class.text-success]="
+                                                copiedPath() === pkg.path
+                                            "
+                                            [class.text-error]="
+                                                copyFailedPath() === pkg.path
+                                            "
+                                        ></svg>
+                                    </button>
+                                </div>
+                                @if (copyFailedPath() === pkg.path) {
+                                    <p class="mt-0.5 text-xs text-error">
+                                        {{
+                                            t('rext.available.copyPathFailed', {
+                                                name: pkg.name,
+                                            })
+                                        }}
+                                    </p>
+                                }
                             </div>
                         </div>
 

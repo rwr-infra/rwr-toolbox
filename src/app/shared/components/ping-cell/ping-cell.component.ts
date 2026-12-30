@@ -91,7 +91,7 @@ const PING_BARS = [1, 2, 3, 4] as const;
                 </span>
             } @else {
                 <span
-                    class="text-xs text-base-content/50"
+                    class="text-xs text-muted"
                     [class.group-hover:hidden]="clickable()"
                 >
                     -
@@ -140,7 +140,7 @@ export class PingCellComponent {
 
     readonly textClass = computed(() => {
         const value = this.ping();
-        if (value === undefined) return 'text-base-content/50';
+        if (value === undefined) return 'text-muted';
         if (value < 100) return 'text-success';
         if (value < 200) return 'text-warning';
         return 'text-error';

@@ -9,11 +9,25 @@ interface ConsoleCollector {
  * services invoking Tauri commands/stores don't throw `reading 'invoke'`
  * inside standalone Chromium/Edge E2E runs.
  */
-export async function mockTauriRuntime(page: Page): Promise<void> {
-    await page.addInitScript(() => {
+export interface MockTauriOptions {
+    storeOverrides?: Record<string, unknown>;
+    commandOverrides?: Record<string, unknown>;
+}
+
+export async function mockTauriRuntime(
+    page: Page,
+    options: MockTauriOptions = {},
+): Promise<void> {
+    await page.addInitScript((opts: MockTauriOptions) => {
         let nextRid = 1;
         const pathToRid = new Map<string, number>();
         const storeData = new Map<number, Record<string, unknown>>();
+        const storeOverrides = opts.storeOverrides ?? {};
+        const commandOverrides = opts.commandOverrides ?? {};
+        const clipboardWrites: string[] = [];
+        (
+            window as unknown as { __e2eClipboardWrites: string[] }
+        ).__e2eClipboardWrites = clipboardWrites;
         let callbackId = 1;
         const callbacks = new Map<number, (event: unknown) => void>();
 
@@ -21,6 +35,9 @@ export async function mockTauriRuntime(page: Page): Promise<void> {
             cmd: string,
             args: Record<string, unknown> = {},
         ): Promise<unknown> => {
+            if (Object.hasOwn(commandOverrides, cmd)) {
+                return commandOverrides[cmd];
+            }
             switch (cmd) {
                 case 'plugin:store|load': {
                     const path = String(args['path'] ?? 'default');
@@ -39,6 +56,9 @@ export async function mockTauriRuntime(page: Page): Promise<void> {
                 case 'plugin:store|get': {
                     const rid = Number(args['rid'] ?? 1);
                     const key = String(args['key'] ?? '');
+                    if (Object.hasOwn(storeOverrides, key)) {
+                        return [storeOverrides[key], true];
+                    }
                     const bucket = storeData.get(rid);
                     const has = bucket ? Object.hasOwn(bucket, key) : false;
                     return [has ? bucket![key] : null, has];
@@ -167,6 +187,23 @@ export async function mockTauriRuntime(page: Page): Promise<void> {
                 case 'discover_workshop_media':
                 case 'read_extra_scan_directories':
                     return [];
+                case 'rext_scan':
+                    return {
+                        core: null,
+                        plugins: [],
+                        enabled: [],
+                        available: [],
+                        incompatible: [],
+                        warnings: [],
+                    };
+                case 'rext_package_preview':
+                    return null;
+                case 'read_profiles':
+                    return JSON.stringify({
+                        version: 1,
+                        activeProfileId: 'default',
+                        profiles: [],
+                    });
                 case 'trigger_version_check':
                 case 'check_for_updates':
                 case 'check_version_update':
@@ -178,9 +215,11 @@ export async function mockTauriRuntime(page: Page): Promise<void> {
                         lastChecked: String(Date.now()),
                         error: null,
                     };
+                case 'plugin:clipboard-manager|write_text':
+                    clipboardWrites.push(String(args['text'] ?? ''));
+                    return null;
                 case 'plugin:dialog|open':
                 case 'plugin:opener|open_path':
-                case 'plugin:clipboard-manager|write_text':
                 case 'steam_launch_rwr':
                     return null;
                 default:
@@ -208,7 +247,7 @@ export async function mockTauriRuntime(page: Page): Promise<void> {
                     return filePath;
                 },
             };
-    });
+    }, options);
 }
 
 /**
@@ -293,9 +332,10 @@ export async function seedLocale(
     }, locale);
 }
 
-export const test = base.extend({
-    page: async ({ page }, use) => {
-        await mockTauriRuntime(page);
+export const test = base.extend<{ tauriMockOptions: MockTauriOptions }>({
+    tauriMockOptions: [{}, { option: true }],
+    page: async ({ page, tauriMockOptions }, use) => {
+        await mockTauriRuntime(page, tauriMockOptions);
         await use(page);
     },
 });

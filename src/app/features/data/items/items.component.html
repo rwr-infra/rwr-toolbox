@@ -180,7 +180,7 @@
                                             @if (isItemIconLoading(item)) {
                                                 <svg
                                                     lucideIcon="loader-2"
-                                                    class="absolute h-3.5 w-3.5 animate-spin text-base-content/50"
+                                                    class="absolute h-3.5 w-3.5 animate-spin text-muted"
                                                 ></svg>
                                             }
                                             @if (getItemIconUrl(item)) {
@@ -198,7 +198,7 @@
                                             ) {
                                                 <svg
                                                     lucideIcon="image-off"
-                                                    class="w-4 h-4 text-base-content/50"
+                                                    class="w-4 h-4 text-muted"
                                                 ></svg>
                                             }
                                         </div>
@@ -217,7 +217,7 @@
                                             >
                                                 <button
                                                     type="button"
-                                                    class="btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-base-content"
+                                                    class="btn btn-ghost btn-xs btn-square text-muted hover:text-base-content"
                                                     [title]="
                                                         'items.actions.openInEditor'
                                                             | transloco
@@ -234,7 +234,7 @@
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    class="btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-base-content"
+                                                    class="btn btn-ghost btn-xs btn-square text-muted hover:text-base-content"
                                                     [title]="
                                                         'items.actions.copyPath'
                                                             | transloco
@@ -366,7 +366,7 @@
                                             }}</span>
                                         } @else {
                                             <span
-                                                class="font-mono text-xs text-base-content/50"
+                                                class="font-mono text-xs text-muted"
                                                 >-</span
                                             >
                                         }
@@ -394,7 +394,7 @@
                                             }}</span>
                                         } @else {
                                             <span
-                                                class="font-mono text-xs text-base-content/50"
+                                                class="font-mono text-xs text-muted"
                                                 >-</span
                                             >
                                         }
@@ -441,7 +441,7 @@
                                             }}</span>
                                         } @else {
                                             <span
-                                                class="font-mono text-xs text-base-content/50"
+                                                class="font-mono text-xs text-muted"
                                                 >-</span
                                             >
                                         }
@@ -483,7 +483,7 @@
                                       total: totalItems(),
                                   }
                     }}
-                    <span class="mx-2 text-base-content/50">|</span>
+                    <span class="mx-2 text-muted">|</span>
                     {{ 'items.itemCount' | transloco: { count: itemCount() } }}
                 </span>
             </app-pagination>

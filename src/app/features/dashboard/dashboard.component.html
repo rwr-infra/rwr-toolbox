@@ -7,7 +7,7 @@
         <div actions class="flex flex-wrap items-center gap-2">
             <button
                 type="button"
-                class="btn btn-primary btn-sm gap-1.5"
+                class="btn btn-sm gap-1.5"
                 (click)="refresh()"
             >
                 <svg lucideIcon="refresh-cw" class="h-3.5 w-3.5"></svg>
@@ -43,7 +43,7 @@
                         @if (gamePathValidation(); as validation) {
                             @if (validation.errorCode) {
                                 <p
-                                    class="mt-1 font-mono text-xs text-base-content/50"
+                                    class="mt-1 font-mono text-xs text-muted"
                                 >
                                     {{ validation.message | transloco }}
                                 </p>
@@ -258,7 +258,7 @@
                                         @if (server.mapId) {
                                             <button
                                                 type="button"
-                                                class="btn btn-ghost btn-xs btn-square shrink-0 text-base-content/50 hover:text-primary"
+                                                class="btn btn-ghost btn-xs btn-square shrink-0 text-muted hover:text-primary"
                                                 [title]="t('mapPreview.button')"
                                                 [attr.aria-label]="
                                                     t('mapPreview.button')
@@ -280,7 +280,7 @@
                                         }}</span>
                                     } @else {
                                         <span
-                                            class="text-xs text-base-content/50"
+                                            class="text-xs text-muted"
                                             >-</span
                                         >
                                     }

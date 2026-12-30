@@ -27,7 +27,7 @@ import { LucideDynamicIcon } from '@lucide/angular';
                 @if (icon()) {
                     <svg
                         [lucideIcon]="icon()"
-                        class="h-4 w-4 shrink-0 text-base-content/50"
+                        class="h-4 w-4 shrink-0 text-muted"
                     ></svg>
                 } @else {
                     <ng-content select="[figure]" />
@@ -41,7 +41,7 @@ import { LucideDynamicIcon } from '@lucide/angular';
             </p>
 
             <div
-                class="mt-1 truncate text-xs text-base-content/50 empty:hidden"
+                class="mt-1 truncate text-xs text-muted empty:hidden"
             >
                 <ng-content select="[desc]" />
             </div>

@@ -84,7 +84,7 @@
                         </div>
 
                         <p
-                            class="mt-0.5 truncate font-mono text-xs text-base-content/50"
+                            class="mt-0.5 truncate font-mono text-xs text-muted"
                             [title]="dir.path"
                         >
                             {{ dir.path }}
@@ -176,7 +176,7 @@
                                 'btn btn-ghost btn-sm btn-square ' +
                                 ((dir.active ?? true)
                                     ? 'text-primary'
-                                    : 'text-base-content/50')
+                                    : 'text-muted')
                             "
                             (click)="onToggleActive(dir.id)"
                             [title]="

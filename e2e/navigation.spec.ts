@@ -11,9 +11,17 @@ const topLevelRoutes = [
     '/dashboard',
     '/servers',
     '/players',
+    '/hotkeys',
     '/saves',
     '/data',
     '/about',
+];
+
+const nestedModRoutes = [
+    { path: '/mods/install', selector: 'app-install', viaInstallTab: false },
+    { path: '/mods/bundle', selector: 'app-bundle', viaInstallTab: true },
+    { path: '/mods/assets', selector: 'app-assets', viaInstallTab: true },
+    { path: '/mods/rext', selector: 'app-rext', viaInstallTab: false },
 ];
 
 test.describe('Core navigation smoke', () => {
@@ -72,6 +80,154 @@ test.describe('Core navigation smoke', () => {
             runtime.assertClean();
         });
     }
+
+    for (const modRoute of nestedModRoutes) {
+        test(`${modRoute.path} renders page header and icons cleanly at 800x600`, async ({
+            page,
+        }) => {
+            const runtime = collectRuntimeErrors(page);
+            await seedLocale(page, 'en');
+            await page.setViewportSize({ width: 800, height: 600 });
+            await page.goto('/dashboard');
+
+            if (modRoute.viaInstallTab) {
+                await page.locator('aside a[href="/mods/install"]').click();
+                await expect(page).toHaveURL(/\/mods\/install$/);
+                await page
+                    .locator(`app-mods-layout a[href="${modRoute.path}"]`)
+                    .click();
+            } else {
+                await page.locator(`aside a[href="${modRoute.path}"]`).click();
+            }
+
+            await expect(page).toHaveURL(new RegExp(`${modRoute.path}$`));
+            await expect(page.locator(modRoute.selector)).toBeVisible();
+            await expect(page.locator('app-page-header h1')).toBeVisible();
+            await assertNoEmptyLucideIcons(page);
+            await assertNoHorizontalOverflow(page);
+            runtime.assertClean();
+        });
+    }
+
+    test.describe('configured /mods/rext', () => {
+        const packagePath =
+            'F:\\SteamLibrary\\steamapps\\workshop\\content\\270150\\3865621283\\CapturePanel-0.1.0.rextpkg';
+
+        test.use({
+            tauriMockOptions: {
+                storeOverrides: {
+                    app_settings: {
+                        language: 'en',
+                        theme: 'dark',
+                        gameInstallDirectory:
+                            'F:\\SteamLibrary\\steamapps\\common\\RunningWithRifles',
+                        workshopScanEnabled: true,
+                        disabledWorkshopItems: [],
+                        scanDirectories: [],
+                        apiEndpoint: 'http://rwr.runningwithrifles.com',
+                        pingTimeout: 5000,
+                        steamLaunchBoolParams: [],
+                        steamLaunchKeyValueParams: [],
+                        steamLaunchCustomTokens: [],
+                        rextBackupLimit: 10,
+                        rextWorkshopDirectories: [],
+                        favorites: [],
+                        serverColumnVisibility: [],
+                        playerColumnVisibility: [],
+                    },
+                },
+                commandOverrides: {
+                    validate_game_install_directory: {
+                        valid: true,
+                        errorCode: null,
+                        message: '',
+                        packageCount: 1,
+                    },
+                    rext_scan: {
+                        core: {
+                            status: 'active',
+                            name: 'RExtCore',
+                            version: '2.1.0',
+                            rextcoreCompatVersion: '1.1.0',
+                            brokenReasons: [],
+                            description: { en: 'Core runtime for REXT.' },
+                        },
+                        plugins: [],
+                        enabled: [],
+                        available: [
+                            {
+                                name: 'CapturePanel',
+                                version: '0.1.0',
+                                kind: 'plugin',
+                                rextcoreCompatVersion: '1.1.0',
+                                path: packagePath,
+                                entryDll: 'CapturePanel.dll',
+                                description: {
+                                    en: 'Read-only capture-point overlay panel.',
+                                },
+                                modifiedMs: 1,
+                                compatible: true,
+                                needsUpdate: false,
+                                workshopItemId: '3865621283',
+                                dependencies: [],
+                            },
+                        ],
+                        incompatible: [],
+                        warnings: [],
+                    },
+                },
+            },
+        });
+
+        test('renders package rows, filename, and keyboard-operable copy-path control at 800x600', async ({
+            page,
+        }) => {
+            const runtime = collectRuntimeErrors(page);
+            await seedLocale(page, 'en');
+            await page.setViewportSize({ width: 800, height: 600 });
+            await page.goto('/dashboard');
+            await page.locator('aside a[href="/mods/rext"]').click();
+
+            await expect(page).toHaveURL(/\/mods\/rext$/);
+            const panel = page.locator('app-rext-available-panel');
+            await expect(panel).toContainText('CapturePanel');
+            await expect(panel).toContainText('#3865621283');
+            await expect(panel).toContainText('CapturePanel-0.1.0.rextpkg');
+            await expect(panel).toContainText(
+                'Read-only capture-point overlay panel.',
+            );
+
+            // Walk sequential keyboard focus from checkbox -> Copy Path -> Enter.
+            const checkbox = panel.locator('input[aria-label="CapturePanel"]');
+            const copyBtn = panel.getByRole('button', {
+                name: 'Copy full path for CapturePanel',
+            });
+            await checkbox.focus();
+            await page.keyboard.press('Tab');
+            await expect(copyBtn).toBeFocused();
+            await page.keyboard.press('Enter');
+
+            await expect
+                .poll(() =>
+                    page.evaluate(
+                        () =>
+                            (
+                                window as unknown as {
+                                    __e2eClipboardWrites: string[];
+                                }
+                            ).__e2eClipboardWrites,
+                    ),
+                )
+                .toEqual([packagePath]);
+            await expect(panel.locator('[role="status"]')).toContainText(
+                'Path copied',
+            );
+
+            await assertNoEmptyLucideIcons(page);
+            await assertNoHorizontalOverflow(page);
+            runtime.assertClean();
+        });
+    });
 
     test('settings <-> mods/assets onboarding round-trip explicitly names RWRMI', async ({
         page,

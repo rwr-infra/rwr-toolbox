@@ -33,7 +33,7 @@
                 <div class="relative flex-1 min-w-0">
                     <svg
                         lucideIcon="search"
-                        class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-base-content/50"
+                        class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted"
                     ></svg>
                     <input
                         type="text"
@@ -66,7 +66,7 @@
                 class="custom-scrollbar max-h-72 overflow-y-auto flex flex-col gap-0.5 pr-1"
             >
                 @if (filteredOptions().length === 0) {
-                    <p class="py-3 text-center text-xs text-base-content/50">
+                    <p class="py-3 text-center text-xs text-muted">
                         {{ 'data.packageFilter.empty' | transloco }}
                     </p>
                 } @else {

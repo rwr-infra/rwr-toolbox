@@ -60,7 +60,7 @@ Regenerated from the author's local `docs/` notes. Last updated: 2026-12-20
 9. Type and de-emphasis scale
     - Minimum font size 12px; arbitrary sizes (`text-[10px]`) are forbidden
     - `text-xs` is the auxiliary tier only; `text-sm` is body default
-    - De-emphasise with colour alpha (`text-base-content/70`, `/50`), not `opacity-*`
+    - De-emphasise with `text-base-content/70` or AA-safe `text-muted` (`--text-muted`, ≥ 4.76:1 in both themes), never `opacity-*` or `text-base-content/40|50`
     - `uppercase` always carries `tracking-wider` / `tracking-wide`
 10. daisyUI v5 class blacklist
     - `form-control`, `label-text`, `input-bordered`, `select-bordered`, `textarea-bordered`, `card-compact`, `tabs-boxed`, `stats-sm`, `timeline-sm`, bare `active` on menu items
@@ -77,11 +77,11 @@ src/
     core/               # app-shell only, not reused
       components/ services/ utils/ workers/
     shared/             # reused across features
-      components/       # 7 presentational components (barrel: index.ts)
+      components/       # 9 presentational components (barrel: index.ts)
       adapters/ constants/ guards/ icons/ interfaces/ models/ pipes/ services/ utils/
     features/
-      dashboard/ servers/ players/ hotkeys/ settings/ about/
-      data/             # local (tabs) + items + weapons
+      dashboard/ servers/ players/ hotkeys/ saves/ rext/ settings/ about/
+      data/             # local (tabs) + items + weapons + shared (package filter)
       mods/             # mods-layout + install + bundle + assets
       shared/services/  # cross-feature services only
 src-tauri/
@@ -95,6 +95,9 @@ Use `pnpm` as the package manager baseline.
 pnpm install
 pnpm start          # Angular dev server
 pnpm tauri dev      # Tauri desktop development
+pnpm check:ui       # Static UI & i18n gate (scripts/check-ui.mjs)
+pnpm test           # Angular 22 Vitest unit tests
+pnpm test:e2e       # Playwright E2E smoke suite (Edge; PW_CHANNEL="" for Chromium)
 pnpm build          # Angular production build
 pnpm tauri build    # Tauri desktop production build
 
@@ -130,6 +133,8 @@ cargo test          # Rust tests
 ## Working Protocol
 
 - Define task boundaries clearly (`What` / `Not What`) before implementation
+- Align on the verification flow upfront when scoping a requirement: state which automated checks (`pnpm check:ui`, `pnpm test`, `pnpm test:e2e`, `cargo test`) and which desktop-only manual checks (Tauri WebView2 / live Steam Workshop) define "done"
+- Codify repeated work into scripts: when a manual check, multi-step grep, smoke flow, or fixture setup recurs across tasks, turn it into a deterministic script (e.g. `scripts/check-ui.mjs`, `e2e/*.spec.ts`) wired into `package.json` instead of re-running ad-hoc commands
 - Deliver small, verifiable increments (MVP first)
 - For file overwrite/backup/risky operations, document rollback strategy
 - Keep docs updated when project snapshot, architecture guidance, or reusable implementation references change
@@ -141,23 +146,33 @@ cargo test          # Rust tests
 - Completed: data management (scanning, filtering, detail panels) per `docs/STATUS.md`
 - Completed: Steam Workshop auto-detection — shared `steam_library` module resolves every library of the game's Steam client; the RWRMI install page lists subscribed items that ship an installable root zip (a `config.json` + `media/` package archive) and installs by extracting it (overwritten files are backed up first); REXT derives packages from each library's `workshop/content/270150` first level
 - Completed: REXT plugin management — `/mods/rext` page under Local Mods ▸ REXT Plugins (scan, install/enable/disable/uninstall with dependency-aware cascades, load order, previews, backups folder, Workshop multi-directory scan with Steam auto-detect fallback, recursive dependency enable), RExtCore lifecycle (install/enable/disable/uninstall/update), backup retention setting, config backfill, localized error copy
-- Deferred: merging the items/weapons virtual-scroll tables into one generic data-table. The two pages still duplicate the CDK double-table header-sync implementation; the merge needs a scroll-performance comparison against real game data, which only runs in the Tauri desktop build
+- Completed: single sticky `<table class="ide-table">` data tables for items/weapons (replaced CDK virtual scroll & dual-table header sync), automatic Workshop `media/packages` discovery with multi-select package filtering, Vitest unit test migration, and Playwright E2E smoke suite
 
-## UI Self-check
+## UI Verification Protocol
 
-After any UI change, all seven must return no lines (kept in sync with `docs/UI.md`):
+Run in three tiers after UI changes:
 
-```bash
-grep -rEn 'text-\[[0-9.]+(px|rem|em)\]' src/app
-grep -rEn "label-text|input-bordered|select-bordered|textarea-bordered|form-control|card-compact|tabs-boxed|stats-sm|timeline-sm" src/app
-grep -rEn '(bg|text|border|fill|stroke|ring|divide|from|to|via)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(50|950|[1-9]00)' src/app
-grep -rnE '\[class\.active\]|class="([^"]*[[:space:]])?active([[:space:]][^"]*)?"' src/app --include="*.html"
-grep -rn "uppercase" src/app --include="*.html" | grep -v tracking
-grep -rEn "var\(--b[123]\)|var\(--bc\)|var\(--p\)|--rounded-box" src/
-grep -rnE '<(path|circle|rect|line|polyline|polygon|ellipse|g|defs|mask|clipPath)([ >/])' src/app --include="*.html" --include="*.ts"
-```
+### Tier 1 — Static Gate (`pnpm check:ui`)
+`scripts/check-ui.mjs` checks `.html`, `.ts` (including inline templates), `.css`, and `src/assets/i18n/{en,zh}.json` with zero external dependencies:
+- No arbitrary font sizes (`text-[Npx|rem|em]`), daisyUI v4 classes (`form-control`, `label-text`, `input-bordered`, etc.), or daisyUI v4 variables (`--b1`/`--bc`/`--p`/`--rounded-box`)
+- No hardcoded Tailwind palette classes, `opacity-*`, `text-base-content/40|50`, or hardcoded `#hex` / `rgb()` / `hsl()` / `oklch()` literals in `src/app`
+- Automated OKLCH → sRGB gamut & WCAG AA (`>= 4.5:1`) / 1.4.11 (`--border-control >= 3.0:1`) contrast assertions across both `light` and `dark` themes in `src/styles.css`
+- No bare `active` classes or `uppercase` without `tracking-*` (both `.html` and inline `.ts` templates)
+- No hand-written SVG shape primitives (`<svg lucideIcon=...>` hosts are allowed)
+- Every static `lucideIcon="name"` is registered in `src/app/shared/icons/index.ts` (including aliases)
+- Full key and `{{ placeholder }}` parity between `en.json` and `zh.json`
 
-The `<svg lucideIcon=...>` host tags produced by `@lucide/angular` are allowed; the last grep only forbids hand-written SVG primitives.
+### Tier 2 — Runtime Smoke (`pnpm test:e2e`)
+Playwright covers all top-level and `/mods/*` routes at `800x600`:
+- Single `<app-page-header> h1`, zero horizontal overflow, zero empty Lucide SVGs, zero `console.error`
+- Locale `html[lang]` sync (`zh-CN` / `en`) and CJK font fallbacks
+
+### Tier 3 — Review Checklist (Manual / Code Review)
+- **Visual hierarchy**: distinguish L1 title (`text-sm font-semibold`), L2 body/description (`text-sm text-base-content/70`), and L3 muted metadata/paths (`text-xs font-mono text-muted`, keeping filenames visible with a keyboard-focusable copy/disclosure button rather than hover-only `[title]`)
+- **Narrow-screen truncation**: `flex` children use `min-w-0`; `.tag-mono` badges with dynamic names use `max-w-full` + inner `.truncate`
+- **Action emphasis**: avoid competing `btn-primary` actions within one viewport; keep secondary/utility/refresh actions as default or ghost buttons
+- **Overlays & keyboard**: yield `Escape` to `[data-shell-overlay]`, trap focus inside modals, restore focus on close, respect `prefers-reduced-motion`
+- **Desktop-only gaps**: call out anything requiring real Tauri WebView2 verification (e.g. live Steam Workshop scans, local image loading)
 
 ## Data Integrity Rules
 

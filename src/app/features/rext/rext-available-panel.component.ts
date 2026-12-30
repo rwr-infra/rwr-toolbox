@@ -1,5 +1,6 @@
 import {
     Component,
+    DestroyRef,
     computed,
     effect,
     inject,
@@ -12,6 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import {
     EmptyStateComponent,
     SectionTitleComponent,
@@ -60,6 +62,7 @@ export interface RextPackageInstall {
 })
 export class RextAvailablePanelComponent {
     private translocoService = inject(TranslocoService);
+    private destroyRef = inject(DestroyRef);
     protected readonly activeLang = signal(
         this.translocoService.getActiveLang(),
     );
@@ -136,6 +139,13 @@ export class RextAvailablePanelComponent {
     });
 
     constructor() {
+        this.destroyRef.onDestroy(() => {
+            this.destroyed = true;
+            this.copySeq += 1;
+            clearTimeout(this.copiedTimer ?? undefined);
+            this.copiedTimer = null;
+        });
+
         this.translocoService.langChanges$
             .pipe(takeUntilDestroyed())
             .subscribe((lang) => this.activeLang.set(lang));
@@ -278,6 +288,83 @@ export class RextAvailablePanelComponent {
 
     protected onInstall(pkg: RextAvailableView, enable: boolean): void {
         this.install.emit({ pkg, enable });
+    }
+
+    protected readonly copiedPath = signal<string | null>(null);
+    protected readonly copyFailedPath = signal<string | null>(null);
+    protected readonly copyAnnouncement = signal<string>('');
+    private copySeq = 0;
+    private copiedTimer: ReturnType<typeof setTimeout> | null = null;
+    private destroyed = false;
+
+    protected packageFileName(filePath: string): string {
+        const trimmed = filePath.replace(/\\/g, '/').replace(/\/+$/, '');
+        const idx = trimmed.lastIndexOf('/');
+        return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+    }
+
+    protected packageSourceLabel(pkg: RextAvailableView): string {
+        if (pkg.workshopItemId) {
+            return `#${pkg.workshopItemId}`;
+        }
+        const trimmed = pkg.path.replace(/\\/g, '/').replace(/\/+$/, '');
+        const idx = trimmed.lastIndexOf('/');
+        if (idx <= 0) return '';
+        const parent = trimmed.slice(0, idx);
+        const parentIdx = parent.lastIndexOf('/');
+        return parentIdx >= 0 ? parent.slice(parentIdx + 1) : parent;
+    }
+
+    protected async onCopyPath(pkg: RextAvailableView): Promise<void> {
+        const seq = ++this.copySeq;
+        clearTimeout(this.copiedTimer ?? undefined);
+        this.copiedTimer = null;
+        this.copyFailedPath.set(null);
+
+        let copied = false;
+        try {
+            await writeText(pkg.path);
+            copied = true;
+        } catch {
+            // Only fall back if no newer copy request superseded this one.
+            if (seq !== this.copySeq || this.destroyed) return;
+            try {
+                await navigator.clipboard.writeText(pkg.path);
+                copied = true;
+            } catch {
+                copied = false;
+            }
+        }
+
+        if (seq !== this.copySeq || this.destroyed) return;
+
+        if (!copied) {
+            this.copiedPath.set(null);
+            this.copyFailedPath.set(pkg.path);
+            this.copyAnnouncement.set(
+                this.translocoService.translate('rext.available.copyPathFailed', {
+                    name: pkg.name,
+                }),
+            );
+            this.copiedTimer = setTimeout(() => {
+                if (this.destroyed || seq !== this.copySeq) return;
+                this.copyFailedPath.set(null);
+                this.copyAnnouncement.set('');
+                this.copiedTimer = null;
+            }, 2500);
+            return;
+        }
+
+        this.copiedPath.set(pkg.path);
+        this.copyAnnouncement.set(
+            this.translocoService.translate('rext.available.copiedPath'),
+        );
+        this.copiedTimer = setTimeout(() => {
+            if (this.destroyed || seq !== this.copySeq) return;
+            this.copiedPath.set(null);
+            this.copyAnnouncement.set('');
+            this.copiedTimer = null;
+        }, 1500);
     }
 
     protected onRemoveWorkshop(pkg: RextAvailableView): void {

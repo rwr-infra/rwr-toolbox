@@ -8,6 +8,7 @@
     "watch": "ng build --watch --configuration development",
     "format:check": "prettier --check ./src",
     "format:all": "prettier --write ./src",
+    "check:ui": "node scripts/check-ui.mjs",
     "test": "ng test --watch=false",
     "test:watch": "ng test",
     "test:e2e": "playwright test",
