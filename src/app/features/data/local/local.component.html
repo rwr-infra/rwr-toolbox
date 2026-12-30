@@ -326,7 +326,17 @@
                 <button
                     type="button"
                     role="tab"
+                    [id]="'data-tab-' + tab.key"
                     [attr.aria-selected]="activeTab() === tab.key"
+                    [attr.aria-controls]="
+                        (
+                            tab.key === 'weapons'
+                                ? weaponsMounted()
+                                : itemsMounted()
+                        )
+                            ? 'data-tabpanel-' + tab.key
+                            : null
+                    "
                     class="min-h-10 px-3 py-1.5 rounded-field border flex items-center justify-center gap-2 text-sm font-semibold transition-colors cursor-pointer"
                     [class]="
                         activeTab() !== tab.key
@@ -342,7 +352,7 @@
                     [style.color]="
                         activeTab() === tab.key ? 'var(--color-primary)' : null
                     "
-                    (click)="activeTab.set(tab.key)"
+                    (click)="selectTab(tab.key)"
                 >
                     <svg
                         [lucideIcon]="
@@ -355,11 +365,26 @@
             }
         </div>
 
-        <!-- Tab Content -->
-        @if (activeTab() === 'weapons') {
-            <app-weapons />
-        } @else if (activeTab() === 'items') {
-            <app-items />
+        <!-- Tab Content (lazily mounted once and kept alive via [hidden] to avoid tearing down large tables & icon caches) -->
+        @if (weaponsMounted()) {
+            <div
+                id="data-tabpanel-weapons"
+                role="tabpanel"
+                aria-labelledby="data-tab-weapons"
+                [hidden]="activeTab() !== 'weapons'"
+            >
+                <app-weapons />
+            </div>
+        }
+        @if (itemsMounted()) {
+            <div
+                id="data-tabpanel-items"
+                role="tabpanel"
+                aria-labelledby="data-tab-items"
+                [hidden]="activeTab() !== 'items'"
+            >
+                <app-items />
+            </div>
         }
     }
 </div>

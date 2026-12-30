@@ -33,7 +33,7 @@ import { SettingsService } from '../../../core/services/settings.service';
         ItemsComponent,
         RouterLink,
     ],
-    changeDetection: ChangeDetectionStrategy.Eager,
+    changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './local.component.html',
 })
 export class LocalComponent {
@@ -41,6 +41,8 @@ export class LocalComponent {
     private settingsService = inject(SettingsService);
 
     readonly activeTab = signal<'weapons' | 'items'>('weapons');
+    readonly weaponsMounted = signal<boolean>(true);
+    readonly itemsMounted = signal<boolean>(false);
     readonly workshopExpanded = signal<boolean>(false);
     readonly scanProgressSig = this.directoryService.scanProgressSig;
     readonly workshopSourcesSig = this.directoryService.workshopSourcesSig;
@@ -80,6 +82,15 @@ export class LocalComponent {
             workshopSources.length === 0 &&
             !gameDir
         );
+    }
+
+    selectTab(tab: 'weapons' | 'items'): void {
+        if (tab === 'weapons') {
+            this.weaponsMounted.set(true);
+        } else {
+            this.itemsMounted.set(true);
+        }
+        this.activeTab.set(tab);
     }
 
     toggleWorkshopExpanded(): void {

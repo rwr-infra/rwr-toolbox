@@ -122,6 +122,11 @@ export class PackageMultiSelectComponent {
     @HostListener('document:keydown.escape', ['$event'])
     onEscapeKey(event: Event): void {
         if (!this.isOpen()) return;
+        if (this.hostRef.nativeElement.closest('[hidden]')) {
+            this.isOpen.set(false);
+            this.filterQuery.set('');
+            return;
+        }
         event.preventDefault();
         event.stopPropagation();
         this.isOpen.set(false);

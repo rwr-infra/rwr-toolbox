@@ -63,7 +63,7 @@ import {
     ],
     templateUrl: './items.component.html',
     styleUrl: './items.component.scss',
-    changeDetection: ChangeDetectionStrategy.Eager,
+    changeDetection: ChangeDetectionStrategy.OnPush,
     providers: [ItemIconCacheService],
 })
 export class ItemsComponent implements AfterViewInit {
@@ -85,6 +85,7 @@ export class ItemsComponent implements AfterViewInit {
     private rowObserver?: IntersectionObserver;
     private observeScheduled = false;
     private viewInitialized = false;
+    private wasLoading = false;
 
     readonly isTableOnlyMode = computed(() =>
         this.scrollingModeService.isTableOnlyMode(),
@@ -99,6 +100,7 @@ export class ItemsComponent implements AfterViewInit {
 
     // UI state signals
     readonly searchTerm = signal<string>('');
+    readonly highlightQuery = computed(() => this.searchTerm().trim());
     readonly selectedItem = signal<GenericItem | null>(null);
 
     // NEW: Detail view side panel state
@@ -213,6 +215,14 @@ export class ItemsComponent implements AfterViewInit {
                 this.hasAttemptedLoad.set(true);
                 this.loadItems();
             }
+        });
+
+        effect(() => {
+            const isLoading = this.itemService.loadingSig();
+            if (isLoading && !this.wasLoading) {
+                this.itemIcons.clearMissing();
+            }
+            this.wasLoading = isLoading;
         });
 
         effect(() => {
@@ -417,6 +427,7 @@ export class ItemsComponent implements AfterViewInit {
 
     /** Scroll to top after a refresh from the filter bar */
     onRefreshComplete(): void {
+        this.itemIcons.clearMissing();
         this.scrollTableToTop();
     }
 

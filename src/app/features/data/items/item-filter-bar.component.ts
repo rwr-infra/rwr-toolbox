@@ -29,7 +29,7 @@ import { PackageMultiSelectComponent } from '../shared/package-multi-select.comp
     standalone: true,
     imports: [TranslocoPipe, LucideDynamicIcon, PackageMultiSelectComponent],
     templateUrl: './item-filter-bar.component.html',
-    changeDetection: ChangeDetectionStrategy.Eager,
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ItemFilterBarComponent {
     private itemService = inject(ItemService);

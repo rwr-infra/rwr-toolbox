@@ -30,7 +30,7 @@ import type {
     standalone: true,
     imports: [TranslocoPipe, LucideDynamicIcon, PackageMultiSelectComponent],
     templateUrl: './weapon-filter-bar.component.html',
-    changeDetection: ChangeDetectionStrategy.Eager,
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class WeaponFilterBarComponent {
     private weaponService = inject(WeaponService);

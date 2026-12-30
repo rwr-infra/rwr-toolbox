@@ -148,6 +148,24 @@ cargo test          # Rust tests
 - Completed: REXT plugin management — `/mods/rext` page under Local Mods ▸ REXT Plugins (scan, install/enable/disable/uninstall with dependency-aware cascades, load order, previews, backups folder, Workshop multi-directory scan with Steam auto-detect fallback, recursive dependency enable), RExtCore lifecycle (install/enable/disable/uninstall/update), backup retention setting, config backfill, localized error copy
 - Completed: single sticky `<table class="ide-table">` data tables for items/weapons (replaced CDK virtual scroll & dual-table header sync), automatic Workshop `media/packages` discovery with multi-select package filtering, Vitest unit test migration, and Playwright E2E smoke suite
 
+## Performance Budgets & Hot-Path Rules
+
+Measured baseline for `/data` large-table tab switching (6,500 weapons / 10,500 raw items in Edge headless production build; repeat-switch budget):
+
+- **Synchronous click JS**: `<= 16ms` (1 frame at 60Hz; current: `7.1–10.4ms`)
+- **First frame (`rAF1`) on warm tab switch**: `<= 16ms` target for pure CSS reveal (`weapons → items` current: `9.4–10.3ms`); background async icon-queue drains must not re-fetch already-resolved or missing icons
+- **Second frame (`rAF2` incl. paint/layout)**: `<= 200ms` (current: `129.4–148.5ms`)
+- **Zero `DOMParser.parseFromString` / `LucideDynamicIcon.hasA11yAttribute` profiler hits** during idle tab switches
+- **Zero redundant `get_texture_path` / `get_item_texture_path` IPCs** on warm tab re-show
+
+Rules that enforce these budgets on high-density tables and multi-tab views:
+
+- **Lazy keep-alive for heavy tabs**: Mount tab content on first visit and hide with `[hidden]` (`role="tabpanel"`) instead of destroying/recreating DOM, observers, and caches via `@if`
+- **No `[innerHTML]` on empty search**: Guard `[innerHTML]="... | highlight: searchTerm()"` with `@if (searchTerm())` and render plain `{{ ... }}` otherwise to bypass Angular's XSS sanitizer (`DOMParser`)
+- **`OnPush` for data-table trees**: Keep table hosts, filter bars, detail panels, and tab shells on `ChangeDetectionStrategy.OnPush` so Angular skips clean subtrees (note: `[hidden]` keeps components attached, and document-level listeners or template signal updates still schedule checks)
+- **`aria-hidden="true"` on decorative row icons**: Short-circuits `@lucide/angular`'s `computedAriaHidden()` and avoids `getAttributeNames().filter().map()` per row per CD cycle
+- **Memoize derived cache keys & negative-cache missing lookups**: Cache repeated key computations in a `WeakMap` and store empty icon lookup results in a `missingUrls` `Set` (cleared on manual refresh/rescan)
+
 ## UI Verification Protocol
 
 Run in three tiers after UI changes:

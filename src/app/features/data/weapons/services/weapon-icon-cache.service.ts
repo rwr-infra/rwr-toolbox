@@ -19,6 +19,18 @@ export class WeaponIconCacheService {
     readonly loadingIcons = signal<Set<string>>(new Set());
 
     private generation = 0;
+    private refreshEpoch = 0;
+    private readonly keyCache = new WeakMap<Weapon, string>();
+    private readonly missingUrls = new Set<string>();
+
+    /** Clear cached negative lookups and discard in-flight lookups so refresh can retry cleanly. */
+    clearMissing(): void {
+        this.refreshEpoch += 1;
+        this.missingUrls.clear();
+        if (this.loadingIcons().size > 0) {
+            this.loadingIcons.set(new Set());
+        }
+    }
 
     /** Invalidate queued icon batches from previous pages/views. */
     resetGeneration(): void {
@@ -49,7 +61,12 @@ export class WeaponIconCacheService {
     }
 
     private cacheKey(weapon: Weapon): string {
-        return getPackageScopedEntityKey(weapon);
+        let key = this.keyCache.get(weapon);
+        if (key === undefined) {
+            key = getPackageScopedEntityKey(weapon);
+            this.keyCache.set(weapon, key);
+        }
+        return key;
     }
 
     isLoading(weapon: Weapon): boolean {
@@ -62,11 +79,13 @@ export class WeaponIconCacheService {
         if (
             !weapon.hudIcon ||
             this.iconUrls().has(weaponKey) ||
+            this.missingUrls.has(weaponKey) ||
             this.loadingIcons().has(weaponKey)
         ) {
             return;
         }
 
+        const epoch = this.refreshEpoch;
         this.loadingIcons.update((set) => {
             const next = new Set(set);
             next.add(weaponKey);
@@ -75,21 +94,27 @@ export class WeaponIconCacheService {
 
         try {
             const url = await this.weaponService.getIconUrl(weapon);
+            if (epoch !== this.refreshEpoch) return;
             if (url) {
                 this.iconUrls.update((map) => {
                     const newMap = new Map(map);
                     newMap.set(weaponKey, url);
                     return newMap;
                 });
+            } else {
+                this.missingUrls.add(weaponKey);
             }
         } catch {
-            // Icon loading failed - silently skip
+            if (epoch !== this.refreshEpoch) return;
+            this.missingUrls.add(weaponKey);
         } finally {
-            this.loadingIcons.update((set) => {
-                const next = new Set(set);
-                next.delete(weaponKey);
-                return next;
-            });
+            if (epoch === this.refreshEpoch) {
+                this.loadingIcons.update((set) => {
+                    const next = new Set(set);
+                    next.delete(weaponKey);
+                    return next;
+                });
+            }
         }
     }
 
@@ -103,6 +128,7 @@ export class WeaponIconCacheService {
     invalidateIcon(weapon: Weapon): void {
         const weaponKey = this.cacheKey(weapon);
         if (!weaponKey || !this.iconUrls().has(weaponKey)) return;
+        this.missingUrls.delete(weaponKey);
         this.iconUrls.update((map) => {
             const next = new Map(map);
             next.delete(weaponKey);

@@ -35,7 +35,7 @@ interface ItemModifierView {
     standalone: true,
     imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './item-detail-panel.component.html',
-    changeDetection: ChangeDetectionStrategy.Eager,
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ItemDetailPanelComponent {
     private itemIcons = inject(ItemIconCacheService);

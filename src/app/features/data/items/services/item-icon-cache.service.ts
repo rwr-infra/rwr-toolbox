@@ -19,6 +19,18 @@ export class ItemIconCacheService {
     readonly loadingIcons = signal<Set<string>>(new Set());
 
     private generation = 0;
+    private refreshEpoch = 0;
+    private readonly keyCache = new WeakMap<GenericItem, string>();
+    private readonly missingUrls = new Set<string>();
+
+    /** Clear cached negative lookups and discard in-flight lookups so refresh can retry cleanly. */
+    clearMissing(): void {
+        this.refreshEpoch += 1;
+        this.missingUrls.clear();
+        if (this.loadingIcons().size > 0) {
+            this.loadingIcons.set(new Set());
+        }
+    }
 
     /** Invalidate queued icon batches from previous pages/views. */
     resetGeneration(): void {
@@ -49,7 +61,12 @@ export class ItemIconCacheService {
     }
 
     private cacheKey(item: GenericItem): string {
-        return getPackageScopedEntityKey(item);
+        let key = this.keyCache.get(item);
+        if (key === undefined) {
+            key = getPackageScopedEntityKey(item);
+            this.keyCache.set(item, key);
+        }
+        return key;
     }
 
     isLoading(item: GenericItem): boolean {
@@ -64,11 +81,13 @@ export class ItemIconCacheService {
             item.itemType !== 'carry_item' ||
             !item.hudIcon ||
             this.iconUrls().has(itemKey) ||
+            this.missingUrls.has(itemKey) ||
             this.loadingIcons().has(itemKey)
         ) {
             return;
         }
 
+        const epoch = this.refreshEpoch;
         // T014: Set loading state
         this.loadingIcons.update((set) => {
             const newSet = new Set(set);
@@ -78,22 +97,28 @@ export class ItemIconCacheService {
 
         try {
             const url = await this.itemService.getIconUrl(item);
+            if (epoch !== this.refreshEpoch) return;
             if (url) {
                 this.iconUrls.update((map) => {
                     const newMap = new Map(map);
                     newMap.set(itemKey, url);
                     return newMap;
                 });
+            } else {
+                this.missingUrls.add(itemKey);
             }
         } catch {
-            // Icon loading failed - silently skip
+            if (epoch !== this.refreshEpoch) return;
+            this.missingUrls.add(itemKey);
         } finally {
             // T014: Clear loading state
-            this.loadingIcons.update((set) => {
-                const newSet = new Set(set);
-                newSet.delete(itemKey);
-                return newSet;
-            });
+            if (epoch === this.refreshEpoch) {
+                this.loadingIcons.update((set) => {
+                    const newSet = new Set(set);
+                    newSet.delete(itemKey);
+                    return newSet;
+                });
+            }
         }
     }
 
@@ -107,6 +132,7 @@ export class ItemIconCacheService {
     invalidateIcon(item: GenericItem): void {
         const itemKey = this.cacheKey(item);
         if (!itemKey || !this.iconUrls().has(itemKey)) return;
+        this.missingUrls.delete(itemKey);
         this.iconUrls.update((map) => {
             const next = new Map(map);
             next.delete(itemKey);

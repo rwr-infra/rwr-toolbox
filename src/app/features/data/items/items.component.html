@@ -180,6 +180,7 @@
                                             @if (isItemIconLoading(item)) {
                                                 <svg
                                                     lucideIcon="loader-2"
+                                                    aria-hidden="true"
                                                     class="absolute h-3.5 w-3.5 animate-spin text-muted"
                                                 ></svg>
                                             }
@@ -198,6 +199,7 @@
                                             ) {
                                                 <svg
                                                     lucideIcon="image-off"
+                                                    aria-hidden="true"
                                                     class="w-4 h-4 text-muted"
                                                 ></svg>
                                             }
@@ -229,6 +231,7 @@
                                                 >
                                                     <svg
                                                         lucideIcon="square-pen"
+                                                        aria-hidden="true"
                                                         class="h-3.5 w-3.5"
                                                     ></svg>
                                                 </button>
@@ -246,6 +249,7 @@
                                                 >
                                                     <svg
                                                         lucideIcon="copy"
+                                                        aria-hidden="true"
                                                         class="h-3.5 w-3.5"
                                                     ></svg>
                                                 </button>
@@ -255,28 +259,44 @@
                                         <div
                                             class="flex flex-col justify-center min-w-0 leading-tight"
                                         >
-                                            <span
-                                                class="font-medium text-sm truncate"
-                                                [title]="item.name"
-                                                [innerHTML]="
-                                                    item.name
-                                                        | highlight
-                                                            : searchTerm()
-                                                "
-                                            ></span>
+                                            @if (highlightQuery()) {
+                                                <span
+                                                    class="font-medium text-sm truncate"
+                                                    [title]="item.name"
+                                                    [innerHTML]="
+                                                        item.name
+                                                            | highlight
+                                                                : highlightQuery()
+                                                    "
+                                                ></span>
+                                            } @else {
+                                                <span
+                                                    class="font-medium text-sm truncate"
+                                                    [title]="item.name"
+                                                    >{{ item.name || '-' }}</span
+                                                >
+                                            }
                                             @if (
                                                 localizedName(item.name);
                                                 as localized
                                             ) {
-                                                <span
-                                                    class="text-xs text-base-content/70 truncate"
-                                                    [title]="localized"
-                                                    [innerHTML]="
-                                                        localized
-                                                            | highlight
-                                                                : searchTerm()
-                                                    "
-                                                ></span>
+                                                @if (highlightQuery()) {
+                                                    <span
+                                                        class="text-xs text-base-content/70 truncate"
+                                                        [title]="localized"
+                                                        [innerHTML]="
+                                                            localized
+                                                                | highlight
+                                                                    : highlightQuery()
+                                                        "
+                                                    ></span>
+                                                } @else {
+                                                    <span
+                                                        class="text-xs text-base-content/70 truncate"
+                                                        [title]="localized"
+                                                        >{{ localized }}</span
+                                                    >
+                                                }
                                             }
                                         </div>
                                     } @else if (col.field === 'itemType') {
@@ -287,26 +307,43 @@
                                                     | transloco
                                             "
                                         >
-                                            <span
-                                                class="truncate"
-                                                [innerHTML]="
+                                            @if (highlightQuery()) {
+                                                <span
+                                                    class="truncate"
+                                                    [innerHTML]="
+                                                        'items.filters.' +
+                                                            item.itemType
+                                                            | transloco
+                                                            | highlight
+                                                                : highlightQuery()
+                                                    "
+                                                ></span>
+                                            } @else {
+                                                <span class="truncate">{{
                                                     'items.filters.' +
                                                         item.itemType
                                                         | transloco
-                                                        | highlight
-                                                            : searchTerm()
-                                                "
-                                            ></span>
+                                                }}</span>
+                                            }
                                         </span>
                                     } @else if (col.field === 'key') {
-                                        <span
-                                            class="font-mono text-xs text-base-content/70 truncate block"
-                                            [title]="item.key"
-                                            [innerHTML]="
-                                                item.key
-                                                    | highlight: searchTerm()
-                                            "
-                                        ></span>
+                                        @if (highlightQuery()) {
+                                            <span
+                                                class="font-mono text-xs text-base-content/70 truncate block"
+                                                [title]="item.key"
+                                                [innerHTML]="
+                                                    item.key
+                                                        | highlight
+                                                            : highlightQuery()
+                                                "
+                                            ></span>
+                                        } @else {
+                                            <span
+                                                class="font-mono text-xs text-base-content/70 truncate block"
+                                                [title]="item.key"
+                                                >{{ item.key || '-' }}</span
+                                            >
+                                        }
                                     } @else if (
                                         col.field === 'capacity.value'
                                     ) {

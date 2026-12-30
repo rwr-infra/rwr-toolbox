@@ -20,7 +20,7 @@ import { WeaponIconCacheService } from './services/weapon-icon-cache.service';
     standalone: true,
     imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './weapon-detail-panel.component.html',
-    changeDetection: ChangeDetectionStrategy.Eager,
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class WeaponDetailPanelComponent {
     private weaponIcons = inject(WeaponIconCacheService);

@@ -57,7 +57,7 @@ import { WeaponDetailPanelComponent } from './weapon-detail-panel.component';
     ],
     templateUrl: './weapons.component.html',
     styleUrl: './weapons.component.scss',
-    changeDetection: ChangeDetectionStrategy.Eager,
+    changeDetection: ChangeDetectionStrategy.OnPush,
     providers: [WeaponIconCacheService],
 })
 export class WeaponsComponent implements AfterViewInit {
@@ -79,6 +79,7 @@ export class WeaponsComponent implements AfterViewInit {
     private rowObserver?: IntersectionObserver;
     private observeScheduled = false;
     private viewInitialized = false;
+    private wasLoading = false;
 
     readonly isTableOnlyMode = computed(() =>
         this.scrollingModeService.isTableOnlyMode(),
@@ -93,6 +94,7 @@ export class WeaponsComponent implements AfterViewInit {
 
     // UI state signals
     searchTerm = signal<string>('');
+    readonly highlightQuery = computed(() => this.searchTerm().trim());
     readonly selectedWeapon = signal<Weapon | null>(null);
 
     // NEW: Detail view side panel state
@@ -209,6 +211,14 @@ export class WeaponsComponent implements AfterViewInit {
                 this.hasAttemptedLoad.set(true);
                 this.loadWeapons();
             }
+        });
+
+        effect(() => {
+            const isLoading = this.weaponService.loadingSig();
+            if (isLoading && !this.wasLoading) {
+                this.weaponIcons.clearMissing();
+            }
+            this.wasLoading = isLoading;
         });
 
         effect(() => {
@@ -416,6 +426,7 @@ export class WeaponsComponent implements AfterViewInit {
 
     /** Scroll to top after a refresh from the filter bar */
     onRefreshComplete(): void {
+        this.weaponIcons.clearMissing();
         this.scrollTableToTop();
     }
 
