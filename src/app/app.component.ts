@@ -120,6 +120,7 @@ export class AppComponent implements OnInit {
 
     readonly paletteQuery = signal('');
     readonly paletteActiveIndex = signal(0);
+    private lastPalettePointerPos: { x: number; y: number } | null = null;
 
     private static readonly NARROW_BREAKPOINT = 900;
 
@@ -523,6 +524,16 @@ export class AppComponent implements OnInit {
     onPaletteInput(value: string): void {
         this.paletteQuery.set(value);
         this.paletteActiveIndex.set(0);
+        this.scrollPaletteItemIntoView(0, this.paletteItems().length);
+    }
+
+    onPalettePointerMove(index: number, event: PointerEvent): void {
+        const last = this.lastPalettePointerPos;
+        if (last && last.x === event.clientX && last.y === event.clientY) {
+            return;
+        }
+        this.lastPalettePointerPos = { x: event.clientX, y: event.clientY };
+        this.paletteActiveIndex.set(index);
     }
 
     onPaletteKeydown(event: KeyboardEvent): void {
@@ -530,19 +541,40 @@ export class AppComponent implements OnInit {
         if (event.key === 'ArrowDown') {
             event.preventDefault();
             if (list.length) {
-                this.paletteActiveIndex.update((i) => (i + 1) % list.length);
+                const next = (this.paletteActiveIndex() + 1) % list.length;
+                this.paletteActiveIndex.set(next);
+                this.scrollPaletteItemIntoView(next, list.length);
             }
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
             if (list.length) {
-                this.paletteActiveIndex.update(
-                    (i) => (i - 1 + list.length) % list.length,
-                );
+                const next =
+                    (this.paletteActiveIndex() - 1 + list.length) % list.length;
+                this.paletteActiveIndex.set(next);
+                this.scrollPaletteItemIntoView(next, list.length);
             }
         } else if (event.key === 'Enter') {
             event.preventDefault();
             const item = list[this.paletteActiveIndex()];
             if (item) this.executePaletteItem(item);
+        }
+    }
+
+    private scrollPaletteItemIntoView(index: number, total: number): void {
+        if (total === 0) return;
+        const listEl = document.getElementById('app-palette-list');
+        if (!listEl) return;
+        if (index === 0) {
+            listEl.scrollTop = 0;
+            return;
+        }
+        if (index === total - 1) {
+            listEl.scrollTop = listEl.scrollHeight;
+            return;
+        }
+        const itemEl = listEl.children.item(index);
+        if (itemEl instanceof HTMLElement) {
+            itemEl.scrollIntoView({ block: 'nearest' });
         }
     }
 
@@ -554,6 +586,7 @@ export class AppComponent implements OnInit {
     openCommandPalette(): void {
         this.paletteQuery.set('');
         this.paletteActiveIndex.set(0);
+        this.lastPalettePointerPos = null;
         this.shellState.toggleCommandPalette(true);
         setTimeout(() => {
             document.getElementById('app-palette-input')?.focus();

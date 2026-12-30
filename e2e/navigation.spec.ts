@@ -258,4 +258,108 @@ test.describe('Core navigation smoke', () => {
         await expect(page.locator('app-settings-mod-archive')).toBeVisible();
         runtime.assertClean();
     });
+
+    test('keeps the highlighted command palette item inside the scroll viewport on arrow navigation', async ({
+        page,
+    }) => {
+        const runtime = collectRuntimeErrors(page);
+        await seedLocale(page, 'en');
+        await page.setViewportSize({ width: 800, height: 600 });
+        await page.goto('/dashboard');
+        await expect(page.locator('app-dashboard')).toBeVisible();
+
+        await page.keyboard.press('Control+k');
+        const input = page.locator('#app-palette-input');
+        const list = page.locator('#app-palette-list');
+        await expect(input).toBeFocused();
+        await expect(list).toBeVisible();
+
+        const itemCount = await list.locator('button').count();
+        expect(itemCount).toBeGreaterThan(1);
+        expect(
+            await list.evaluate((el) => el.scrollHeight > el.clientHeight),
+        ).toBe(true);
+
+        const assertActiveVisible = async (expectedIndex: number) => {
+            let lastScrollTop = 0;
+            await expect
+                .poll(async () => {
+                    const state = await list.evaluate((el) => {
+                        const buttons = Array.from(
+                            el.querySelectorAll('button'),
+                        );
+                        const activeIndex = buttons.findIndex((b) =>
+                            b.classList.contains('palette-item-active'),
+                        );
+                        if (activeIndex < 0) return null;
+                        const lr = el.getBoundingClientRect();
+                        const ar =
+                            buttons[activeIndex].getBoundingClientRect();
+                        return {
+                            activeIndex,
+                            topOk: ar.top >= lr.top - 1,
+                            bottomOk: ar.bottom <= lr.bottom + 1,
+                            scrollTop: el.scrollTop,
+                        };
+                    });
+                    if (!state) return null;
+                    lastScrollTop = state.scrollTop;
+                    return {
+                        activeIndex: state.activeIndex,
+                        topOk: state.topOk,
+                        bottomOk: state.bottomOk,
+                    };
+                })
+                .toEqual({
+                    activeIndex: expectedIndex,
+                    topOk: true,
+                    bottomOk: true,
+                });
+            return lastScrollTop;
+        };
+
+        // Hover the first item, then wrap upward with a stationary pointer;
+        // programmatic scrolling must not hijack keyboard selection.
+        await list.locator('button').first().hover();
+        await assertActiveVisible(0);
+        await input.press('ArrowUp');
+        expect(await assertActiveVisible(itemCount - 1)).toBeGreaterThan(0);
+
+        // Wrap back to the first item via ArrowDown.
+        await input.press('ArrowDown');
+        expect(await assertActiveVisible(0)).toBe(0);
+
+        // Walk down to the last item verifying every index stays visible.
+        for (let i = 1; i < itemCount; i++) {
+            await input.press('ArrowDown');
+            await assertActiveVisible(i);
+        }
+        expect(await assertActiveVisible(itemCount - 1)).toBeGreaterThan(0);
+
+        // Step up through the entire list verifying every index stays visible.
+        for (let i = itemCount - 2; i >= 0; i--) {
+            await input.press('ArrowUp');
+            await assertActiveVisible(i);
+        }
+        expect(await assertActiveVisible(0)).toBe(0);
+
+        // Scroll to the bottom, then filter to a known subset and assert reset.
+        await input.press('ArrowUp');
+        expect(await assertActiveVisible(itemCount - 1)).toBeGreaterThan(0);
+        await input.fill('settings');
+        await expect
+            .poll(() => list.locator('button').count())
+            .toBeGreaterThan(0);
+        expect(await list.locator('button').count()).toBeLessThan(itemCount);
+        expect(await assertActiveVisible(0)).toBe(0);
+
+        // Empty query result -> clear restores full list at top with index 0.
+        await input.fill('zzz-no-palette-match');
+        await expect(list.locator('button')).toHaveCount(0);
+        await input.fill('');
+        await expect(list.locator('button')).toHaveCount(itemCount);
+        expect(await assertActiveVisible(0)).toBe(0);
+
+        runtime.assertClean();
+    });
 });

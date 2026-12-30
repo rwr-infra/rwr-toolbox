@@ -836,7 +836,10 @@
                         >Esc</kbd
                     >
                 </div>
-                <div class="max-h-[360px] overflow-y-auto p-1.5">
+                <div
+                    id="app-palette-list"
+                    class="max-h-[360px] overflow-y-auto p-1.5"
+                >
                     @for (
                         item of paletteItems();
                         track item.key;
@@ -850,7 +853,7 @@
                                     ? 'palette-item-active'
                                     : 'border-transparent hover-surface'
                             "
-                            (mouseenter)="paletteActiveIndex.set(i)"
+                            (pointermove)="onPalettePointerMove(i, $event)"
                             (click)="executePaletteItem(item)"
                         >
                             <span class="flex items-center gap-2 min-w-0">
