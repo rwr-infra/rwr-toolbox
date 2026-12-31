@@ -29,6 +29,28 @@ pub struct Weapon {
     pub barrel_offset: Option<f64>,
     pub projectiles_per_shot: Option<f64>,
     pub reload_time: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accuracy_factor: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sustained_fire_grow_step: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sustained_fire_diminish_rate: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_shoot_standing: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_shoot_crouching: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commonness_value: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result_class: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub damage: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blast_radius: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blast_push: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed_modifier: Option<f64>,
     pub encumbrance: Option<f64>,
     pub price: Option<f64>,
     pub suppressed: bool,
@@ -85,142 +107,93 @@ pub struct ValidationResult {
     pub message: Option<String>,
 }
 
-/// Raw weapon XML structure (for parsing)
-/// All attributes use @ prefix to map XML attributes correctly
-#[derive(Debug, Deserialize, Default)]
+/// Raw weapon XML structure built by the single-pass streaming reader.
+#[derive(Debug, Default)]
 pub(super) struct RawWeapon {
-    #[serde(rename = "@key", default)]
     pub(super) key: Option<String>,
-    #[serde(rename = "@file", default)]
     pub(super) template_file: Option<String>,
-    #[serde(rename = "tag", default)]
     pub(super) tags: Vec<RawTag>,
-    #[serde(rename = "specification", default)]
     pub(super) specification: RawSpecification,
-    #[serde(rename = "hud_icon", default)]
     pub(super) hud_icon: Option<RawHudIcon>,
-    #[serde(rename = "inventory", default)]
     pub(super) inventory: Option<RawInventory>,
-    #[serde(rename = "projectile", default)]
     pub(super) projectile: Option<RawProjectile>,
-    #[serde(rename = "commonness", default)]
     pub(super) commonness: Option<RawCommonness>,
-    #[serde(rename = "modifier", default)]
-    #[allow(dead_code)]
     pub(super) modifiers: Vec<RawModifier>,
-    #[serde(skip)]
     pub(super) next_in_chain: Vec<String>,
-    #[serde(rename = "stance", default)]
     pub(super) stances: Vec<RawStance>,
 }
 
-#[derive(Debug, Deserialize, Default, Clone)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct RawCommonness {
-    #[serde(rename = "@value", default)]
-    #[allow(dead_code)]
     pub(super) value: Option<f64>,
-    #[serde(rename = "@in_stock", default)]
     pub(super) in_stock: Option<String>,
-    #[serde(rename = "@can_respawn_with", default)]
     pub(super) can_respawn_with: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Default, Clone)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct RawTag {
-    #[serde(rename = "@name", default)]
     pub(super) name: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Default, Clone)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct RawHudIcon {
-    #[serde(rename = "@filename", default)]
     pub(super) filename: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Default)]
 pub(super) struct RawSpecification {
-    #[serde(rename = "@retrigger_time", default)]
     pub(super) retrigger_time: Option<f64>,
-    #[serde(rename = "@accuracy_factor", default)]
     pub(super) accuracy_factor: Option<f64>,
-    #[serde(rename = "@sustained_fire_grow_step", default)]
     pub(super) sustained_fire_grow_step: Option<f64>,
-    #[serde(rename = "@sustained_fire_diminish_rate", default)]
     pub(super) sustained_fire_diminish_rate: Option<f64>,
-    #[serde(rename = "@magazine_size", default)]
     pub(super) magazine_size: Option<f64>,
-    #[serde(rename = "@can_shoot_standing", default)]
     pub(super) can_shoot_standing: Option<String>,
-    #[serde(rename = "@suppressed", default)]
+    pub(super) can_shoot_crouching: Option<String>,
     pub(super) suppressed: Option<String>,
-    #[serde(rename = "@name", default)]
     pub(super) name: Option<String>,
-    #[serde(rename = "@class", default)]
     pub(super) class: Option<String>,
-    #[serde(rename = "@projectile_speed", default)]
     pub(super) projectile_speed: Option<f64>,
-    #[serde(rename = "@burst_shots", default)]
     pub(super) burst_shots: Option<f64>,
-    #[serde(rename = "@spread_range", default)]
     pub(super) spread_range: Option<f64>,
-    #[serde(rename = "@sight_range_modifier", default)]
     pub(super) sight_range_modifier: Option<f64>,
-    #[serde(rename = "@barrel_offset", default)]
     pub(super) barrel_offset: Option<f64>,
-    #[serde(rename = "@projectiles_per_shot", default)]
     pub(super) projectiles_per_shot: Option<f64>,
-    #[serde(rename = "@reload_time", default)]
     pub(super) reload_time: Option<f64>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Default)]
 pub(super) struct RawInventory {
-    #[serde(rename = "@encumbrance", default)]
     pub(super) encumbrance: Option<f64>,
-    #[serde(rename = "@price", default)]
     pub(super) price: Option<f64>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Default)]
 pub(super) struct RawProjectile {
-    #[serde(rename = "@file", default)]
-    #[allow(dead_code)]
     pub(super) file: Option<String>,
-    #[serde(rename = "result", default)]
     pub(super) result: Option<RawProjectileResult>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Default)]
 pub(super) struct RawProjectileResult {
-    #[serde(rename = "@class", default)]
-    #[allow(dead_code)]
     pub(super) class: Option<String>,
-    #[serde(rename = "@kill_probability", default)]
     pub(super) kill_probability: Option<f64>,
-    #[serde(rename = "@kill_decay_start_time", default)]
-    #[allow(dead_code)]
+    pub(super) damage: Option<f64>,
+    pub(super) radius: Option<f64>,
+    pub(super) push: Option<f64>,
     pub(super) kill_decay_start_time: Option<f64>,
-    #[serde(rename = "@kill_decay_end_time", default)]
-    #[allow(dead_code)]
     pub(super) kill_decay_end_time: Option<f64>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct RawModifier {
-    #[serde(rename = "@class", default)]
-    #[allow(dead_code)]
     pub(super) class: Option<String>,
-    #[serde(rename = "@value", default)]
-    #[allow(dead_code)]
     pub(super) value: Option<f64>,
 }
 
 /// Individual stance element with state_key and accuracy attributes
 /// Format: <stance state_key="running" accuracy="0.3" />
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Clone)]
 pub(super) struct RawStance {
-    #[serde(rename = "@state_key")]
     pub(super) state_key: String,
-    #[serde(rename = "@accuracy")]
     pub(super) accuracy: f64,
 }

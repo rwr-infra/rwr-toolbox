@@ -279,6 +279,132 @@
                             >
                         </div>
                     }
+                    @if (weapon()!.resultClass) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.resultClass' | transloco
+                            }}</span>
+                            <span class="font-mono font-semibold">{{
+                                weapon()!.resultClass
+                            }}</span>
+                        </div>
+                    }
+                    @if (weapon()!.damage != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.damage' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.damage }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.blastRadius != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.blastRadius' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.blastRadius }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.blastPush != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.blastPush' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.blastPush }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.accuracyFactor != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.accuracyFactor' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.accuracyFactor }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.sustainedFireGrowStep != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.sustainedFireGrowStep'
+                                    | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.sustainedFireGrowStep }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.sustainedFireDiminishRate != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.sustainedFireDiminishRate'
+                                    | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.sustainedFireDiminishRate }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.speedModifier != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.speedModifier' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.speedModifier }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.commonnessValue != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.commonnessValue' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.commonnessValue }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.canShootStanding != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.canShootStanding' | transloco
+                            }}</span>
+                            <span class="font-mono font-semibold">{{
+                                (weapon()!.canShootStanding
+                                    ? 'common.yes'
+                                    : 'common.no'
+                                ) | transloco
+                            }}</span>
+                        </div>
+                    }
+                    @if (weapon()!.canShootCrouching != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.canShootCrouching' | transloco
+                            }}</span>
+                            <span class="font-mono font-semibold">{{
+                                (weapon()!.canShootCrouching
+                                    ? 'common.yes'
+                                    : 'common.no'
+                                ) | transloco
+                            }}</span>
+                        </div>
+                    }
                     @if (weapon()!.encumbrance) {
                         <div class="kv-row">
                             <span class="text-base-content/70">{{
