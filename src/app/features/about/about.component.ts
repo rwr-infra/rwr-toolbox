@@ -149,7 +149,7 @@ export class AboutComponent implements OnInit, OnDestroy {
             [];
         let current: (typeof sections)[number] | null = null;
 
-        for (const line of markdown.split('\n')) {
+        for (const line of markdown.split(/\r?\n/)) {
             const match = line.match(versionRegex);
             if (match) {
                 const version = match[1];

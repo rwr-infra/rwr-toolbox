@@ -44,26 +44,38 @@
     <div class="panel-body space-y-3">
         @if (core(); as core) {
             <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="flex min-w-0 flex-wrap items-center gap-2">
-                    <p
-                        class="min-w-0 max-w-full truncate text-sm font-semibold text-base-content"
-                        [title]="core.name || ''"
-                    >
-                        {{ core.name || t('rext.core.unnamed') }}
-                    </p>
-                    @if (core.version) {
-                        <span class="tag-mono tabular-nums"
-                            >v{{ core.version }}</span
+                <div class="min-w-0 flex-1 space-y-1 sm:min-w-[16rem]">
+                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                        <p
+                            class="min-w-0 max-w-full truncate text-sm font-semibold text-base-content"
+                            [title]="core.name || ''"
                         >
-                    }
-                    @if (core.rextcoreCompatVersion) {
-                        <span class="tag-mono tag-info tabular-nums">
-                            {{
-                                t('rext.core.compat', {
-                                    version: core.rextcoreCompatVersion,
-                                })
-                            }}
-                        </span>
+                            {{ core.name || t('rext.core.unnamed') }}
+                        </p>
+                        @if (core.version) {
+                            <span class="tag-mono tabular-nums"
+                                >v{{ core.version }}</span
+                            >
+                        }
+                        @if (core.rextcoreCompatVersion) {
+                            <span class="tag-mono tag-info tabular-nums">
+                                {{
+                                    t('rext.core.compat', {
+                                        version: core.rextcoreCompatVersion,
+                                    })
+                                }}
+                            </span>
+                        }
+                    </div>
+                    @if (
+                        core.description | rextDescription: activeLang();
+                        as desc
+                    ) {
+                        <p
+                            class="wrap-anywhere text-sm leading-relaxed text-base-content/70"
+                        >
+                            {{ desc }}
+                        </p>
                     }
                 </div>
 
@@ -175,7 +187,7 @@
                 <div class="flex min-w-0 items-start gap-2.5">
                     <svg
                         lucideIcon="info"
-                        class="mt-0.5 h-4 w-4 shrink-0 text-base-content/50"
+                        class="mt-0.5 h-4 w-4 shrink-0 text-muted"
                     ></svg>
                     <div class="min-w-0">
                         <p class="text-sm font-semibold text-base-content">

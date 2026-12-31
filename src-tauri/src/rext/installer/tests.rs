@@ -2773,7 +2773,7 @@ fn rext_sample_shipped_tree_core_lifecycle() {
     let mut core_package_path = None;
     for index in 0..archive.len() {
         let mut file = archive.by_index(index).expect("zip entry");
-        let name = file.name().to_string();
+        let name = file.name().expect("utf-8 zip entry name").into_owned();
         let shipped = name == "installed/rwr_game.exe"
             || name.starts_with("installed/RExtPlugins/")
             || name == "RExtCore-2.0.0.rextpkg"

@@ -1,9 +1,91 @@
+import { Pipe, PipeTransform } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 import {
+    RextDescription,
     RextError,
     RextPluginView,
     RextScanView,
 } from '../../shared/models/rext.models';
+
+/**
+ * Pick the best localized description text for `activeLang`.
+ * Supports plain strings and locale maps (`zh-CN`, `en`, ...). Prefers exact
+ * match, preferred regional variants, any other variant of the same base
+ * language (e.g. `zh-TW` for `zh`, `en-AU` for `en`), then cross-language
+ * fallback. Returns `null` when missing or blank.
+ */
+export function resolveRextDescription(
+    description: RextDescription | null | undefined,
+    activeLang: string,
+): string | null {
+    if (!description) return null;
+    if (typeof description === 'string') {
+        return description.trim() || null;
+    }
+
+    const entries = new Map<string, string>();
+    for (const [locale, value] of Object.entries(description)) {
+        if (typeof value !== 'string') continue;
+        const trimmed = value.trim();
+        if (!trimmed) continue;
+        entries.set(locale.toLowerCase(), trimmed);
+    }
+    if (entries.size === 0) return null;
+
+    const lang = activeLang.trim().toLowerCase();
+    const baseLang = lang.split(/[-_]/)[0] || '';
+    const preferred = lang.startsWith('zh')
+        ? [lang, 'zh-cn', 'zh-hans', 'zh']
+        : lang.startsWith('en')
+          ? [lang, 'en', 'en-us', 'en-gb']
+          : [lang, baseLang];
+
+    for (const key of preferred) {
+        if (!key) continue;
+        const match = entries.get(key);
+        if (match) return match;
+    }
+
+    // Prefer any other regional variant of the active base language before
+    // falling back to a different language (e.g. `zh-TW` over `en`).
+    if (baseLang) {
+        const prefixHyphen = `${baseLang}-`;
+        const prefixUnderscore = `${baseLang}_`;
+        for (const [key, value] of entries) {
+            if (
+                key.startsWith(prefixHyphen) ||
+                key.startsWith(prefixUnderscore)
+            ) {
+                return value;
+            }
+        }
+    }
+
+    const secondary = lang.startsWith('zh')
+        ? ['en', 'en-us', 'en-gb']
+        : ['zh-cn', 'zh-hans', 'zh'];
+    for (const key of secondary) {
+        const match = entries.get(key);
+        if (match) return match;
+    }
+
+    return entries.values().next().value ?? null;
+}
+
+/** Pure pipe memoizing localized description lookup across CD passes. */
+@Pipe({
+    name: 'rextDescription',
+    standalone: true,
+    pure: true,
+})
+export class RextDescriptionPipe implements PipeTransform {
+    transform(
+        description: RextDescription | null | undefined,
+        activeLang: string,
+    ): string | null {
+        return resolveRextDescription(description, activeLang);
+    }
+}
 
 /** Whether a dotted translation key resolves to a string in `translations`. */
 export function translationExists(

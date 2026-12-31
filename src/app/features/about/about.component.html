@@ -177,7 +177,7 @@
                             }}
                         </span>
                     } @else {
-                        <span class="text-xs text-base-content/50">
+                        <span class="text-xs text-muted">
                             {{ t('about_page.updateIdle') }}
                         </span>
                     }
@@ -208,7 +208,7 @@
                         @if (changelogError(); as err) {
                             <p
                                 action
-                                class="max-w-[45ch] break-all font-mono text-xs text-base-content/50"
+                                class="max-w-[45ch] break-all font-mono text-xs text-muted"
                             >
                                 {{ err }}
                             </p>
@@ -234,7 +234,7 @@
                                         v{{ entry.version }}
                                     </span>
                                     <span
-                                        class="font-mono text-xs tabular-nums text-base-content/50"
+                                        class="font-mono text-xs tabular-nums text-muted"
                                     >
                                         {{ entry.date }}
                                     </span>
@@ -251,7 +251,7 @@
         </div>
     </section>
 
-    <p class="pt-1 text-center text-xs text-base-content/50">
+    <p class="pt-1 text-center text-xs text-muted">
         {{ t('about_page.footer') }}
     </p>
 </div>

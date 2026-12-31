@@ -2463,6 +2463,12 @@ fn scan_view_serializes_available_package_modified_ms() {
             needs_update: false,
             path: "C:/p.rextpkg".to_string(),
             entry_dll: "Alpha.dll".to_string(),
+            description: Some(crate::rext::manifest::ManifestDescription::Localized(
+                std::collections::BTreeMap::from([
+                    ("en".to_string(), "Alpha plugin".to_string()),
+                    ("zh-CN".to_string(), "阿尔法插件".to_string()),
+                ]),
+            )),
             dependencies: vec!["CoreDep".to_string()],
             modified_ms: 1_700_000_000_000,
             workshop_item_id: Some("123456".to_string()),
@@ -2474,6 +2480,7 @@ fn scan_view_serializes_available_package_modified_ms() {
     assert!(json.contains("\"dependencies\":[\"CoreDep\"]"), "{json}");
     assert!(json.contains("\"modifiedMs\":1700000000000"), "{json}");
     assert!(json.contains("\"workshopItemId\":\"123456\""), "{json}");
+    assert!(json.contains("\"zh-CN\":\"阿尔法插件\""), "{json}");
 }
 
 #[test]

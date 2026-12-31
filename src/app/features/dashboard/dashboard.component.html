@@ -7,7 +7,7 @@
         <div actions class="flex flex-wrap items-center gap-2">
             <button
                 type="button"
-                class="btn btn-primary btn-sm gap-1.5"
+                class="btn btn-sm gap-1.5"
                 (click)="refresh()"
             >
                 <svg lucideIcon="refresh-cw" class="h-3.5 w-3.5"></svg>
@@ -43,7 +43,7 @@
                         @if (gamePathValidation(); as validation) {
                             @if (validation.errorCode) {
                                 <p
-                                    class="mt-1 font-mono text-xs text-base-content/50"
+                                    class="mt-1 font-mono text-xs text-muted"
                                 >
                                     {{ validation.message | transloco }}
                                 </p>
@@ -55,6 +55,43 @@
             <a class="btn btn-primary btn-sm shrink-0" routerLink="/settings">
                 <svg lucideIcon="settings" class="h-3.5 w-3.5"></svg>
                 {{ t('dashboard.gameDirMissingCta') }}
+            </a>
+        </div>
+    }
+
+    @if (rextUpdateCount() > 0) {
+        <div role="status" class="alert-box alert-info flex-wrap items-center">
+            <div class="flex min-w-0 flex-1 items-start gap-2.5">
+                <svg
+                    lucideIcon="arrow-up"
+                    class="mt-0.5 h-4 w-4 shrink-0 text-info"
+                ></svg>
+                <div class="min-w-0">
+                    <h3 class="text-sm font-semibold">
+                        {{
+                            t('dashboard.rextUpdates.title', {
+                                count: rextUpdateCount(),
+                            })
+                        }}
+                    </h3>
+                    <p
+                        class="mt-0.5 truncate text-xs text-base-content/70 font-mono"
+                        [title]="rextUpdatePreview()"
+                    >
+                        {{ rextUpdatePreview() }}
+                        @if (rextUpdateOverflow() > 0) {
+                            {{
+                                t('dashboard.rextUpdates.more', {
+                                    count: rextUpdateOverflow(),
+                                })
+                            }}
+                        }
+                    </p>
+                </div>
+            </div>
+            <a class="btn btn-sm shrink-0" routerLink="/mods/rext">
+                <svg lucideIcon="puzzle" class="h-3.5 w-3.5"></svg>
+                {{ t('dashboard.rextUpdates.cta') }}
             </a>
         </div>
     }
@@ -209,7 +246,32 @@
                                     </span>
                                 </td>
                                 <td class="text-base-content/70">
-                                    {{ server.map || '-' }}
+                                    <div
+                                        class="inline-flex max-w-[200px] items-center gap-1 align-middle"
+                                    >
+                                        <span
+                                            class="truncate"
+                                            [title]="server.map || ''"
+                                        >
+                                            {{ server.map || '-' }}
+                                        </span>
+                                        @if (server.mapId) {
+                                            <button
+                                                type="button"
+                                                class="btn btn-ghost btn-xs btn-square shrink-0 text-muted hover:text-primary"
+                                                [title]="t('mapPreview.button')"
+                                                [attr.aria-label]="
+                                                    t('mapPreview.button')
+                                                "
+                                                (click)="onPreviewMap(server)"
+                                            >
+                                                <svg
+                                                    lucideIcon="eye"
+                                                    class="h-3.5 w-3.5"
+                                                ></svg>
+                                            </button>
+                                        }
+                                    </div>
                                 </td>
                                 <td>
                                     @if (server.mode) {
@@ -218,14 +280,23 @@
                                         }}</span>
                                     } @else {
                                         <span
-                                            class="text-xs text-base-content/50"
+                                            class="text-xs text-muted"
                                             >-</span
                                         >
                                     }
                                 </td>
                                 <td>
+                                    @let capacityTitle =
+                                        getCapacityTitle(server);
                                     <span
-                                        class="font-mono text-xs tabular-nums"
+                                        class="tag-mono tabular-nums {{
+                                            getCapacityBadgeClass(server)
+                                        }}"
+                                        [title]="
+                                            capacityTitle.key
+                                                | transloco
+                                                    : capacityTitle.params
+                                        "
                                     >
                                         {{ server.currentPlayers }}/{{
                                             server.maxPlayers
@@ -367,34 +438,38 @@
             </div>
             <div class="panel-body space-y-2">
                 <div class="grid grid-cols-2 gap-2">
-                    <button
-                        type="button"
-                        class="btn h-10 justify-start gap-2"
-                        (click)="onPingFavorites()"
-                        [disabled]="
-                            favoriteServers().length === 0 || pingingFavorites()
-                        "
-                    >
-                        @if (pingingFavorites()) {
-                            <span
-                                class="loading loading-spinner loading-xs shrink-0"
-                            ></span>
-                        } @else {
-                            <svg
-                                lucideIcon="activity"
-                                class="h-4 w-4 shrink-0"
-                            ></svg>
-                        }
-                        <span class="truncate">{{
-                            t('dashboard.pingFavorites')
-                        }}</span>
-                    </button>
+                    <a class="btn h-10 justify-start gap-2" routerLink="/saves">
+                        <svg
+                            lucideIcon="hard-drive"
+                            class="h-4 w-4 shrink-0"
+                        ></svg>
+                        <span class="truncate">{{ t('saves.title') }}</span>
+                    </a>
                     <a
-                        class="btn h-10 justify-start gap-2"
+                        class="btn h-10 justify-between gap-2"
                         routerLink="/mods/rext"
                     >
-                        <svg lucideIcon="puzzle" class="h-4 w-4 shrink-0"></svg>
-                        <span class="truncate">{{ t('menu.mods_rext') }}</span>
+                        <span class="flex min-w-0 items-center gap-2">
+                            <svg
+                                lucideIcon="puzzle"
+                                class="h-4 w-4 shrink-0"
+                            ></svg>
+                            <span class="truncate">{{
+                                t('menu.mods_rext')
+                            }}</span>
+                        </span>
+                        @if (rextUpdateCount() > 0) {
+                            <span
+                                class="tag-mono tag-info shrink-0 tabular-nums"
+                                [title]="
+                                    t('dashboard.rextUpdates.title', {
+                                        count: rextUpdateCount(),
+                                    })
+                                "
+                            >
+                                {{ rextUpdateCount() }}
+                            </span>
+                        }
                     </a>
                     <button
                         type="button"
@@ -440,4 +515,8 @@
             </div>
         </section>
     </div>
+
+    @if (mapPreviewTarget(); as target) {
+        <app-map-preview-modal [target]="target" (close)="closeMapPreview()" />
+    }
 </div>

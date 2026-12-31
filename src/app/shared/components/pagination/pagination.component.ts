@@ -53,7 +53,7 @@ const ELLIPSIS = -1;
                         @for (page of pageNumbers(); track $index) {
                             @if (page === ellipsis) {
                                 <span
-                                    class="btn join-item btn-sm pointer-events-none font-mono text-base-content/50"
+                                    class="btn join-item btn-sm pointer-events-none font-mono text-muted"
                                     aria-hidden="true"
                                 >
                                     …

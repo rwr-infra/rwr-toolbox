@@ -1,6 +1,7 @@
 //! Item template resolution and attribute merging.
 
 use super::models::*;
+use crate::utils::{read_file_bounded_utf8, MAX_XML_SCAN_BYTES};
 use quick_xml::de::from_str;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -31,6 +32,7 @@ fn resolve_item_template_path(base_dir: &Path, template_file: &str) -> PathBuf {
 
 pub(super) fn resolve_carry_item_template(
     base_dir: &Path,
+    packages_root: &Path,
     template_file: &str,
     selector: &CarryTemplateSelector,
     visited: &mut HashSet<PathBuf>,
@@ -51,12 +53,13 @@ pub(super) fn resolve_carry_item_template(
         ));
     }
 
-    let content = std::fs::read_to_string(&template_path).map_err(|e| {
-        format!(
-            "Failed to read carry_item template '{}': {e}",
-            template_path.display()
-        )
-    })?;
+    let content = read_file_bounded_utf8(&template_path, packages_root, MAX_XML_SCAN_BYTES)
+        .map_err(|e| {
+            format!(
+                "Failed to read carry_item template '{}': {e}",
+                template_path.display()
+            )
+        })?;
     let root: RawCarryItemsRoot =
         from_str(&content).map_err(|e| format!("carry_item template XML parse error: {e}"))?;
     let mut template_items = root.items;
@@ -119,8 +122,13 @@ pub(super) fn resolve_carry_item_template(
             key: current.key.clone().or_else(|| selector.key.clone()),
             index: selector.index,
         };
-        let parent =
-            resolve_carry_item_template(template_parent, &parent_file, &next_selector, visited)?;
+        let parent = resolve_carry_item_template(
+            template_parent,
+            packages_root,
+            &parent_file,
+            &next_selector,
+            visited,
+        )?;
         current = merge_carry_item_attributes(parent, current);
     }
 
@@ -130,6 +138,7 @@ pub(super) fn resolve_carry_item_template(
 
 pub(super) fn resolve_visual_item_template(
     base_dir: &Path,
+    packages_root: &Path,
     template_file: &str,
     visited: &mut HashSet<PathBuf>,
 ) -> Result<RawVisualItem, String> {
@@ -149,12 +158,13 @@ pub(super) fn resolve_visual_item_template(
         ));
     }
 
-    let content = std::fs::read_to_string(&template_path).map_err(|e| {
-        format!(
-            "Failed to read visual_item template '{}': {e}",
-            template_path.display()
-        )
-    })?;
+    let content = read_file_bounded_utf8(&template_path, packages_root, MAX_XML_SCAN_BYTES)
+        .map_err(|e| {
+            format!(
+                "Failed to read visual_item template '{}': {e}",
+                template_path.display()
+            )
+        })?;
     let mut current: RawVisualItem =
         from_str(&content).map_err(|e| format!("visual_item template XML parse error: {e}"))?;
 
@@ -165,7 +175,8 @@ pub(super) fn resolve_visual_item_template(
                 template_path.display()
             )
         })?;
-        let parent = resolve_visual_item_template(template_parent, &parent_file, visited)?;
+        let parent =
+            resolve_visual_item_template(template_parent, packages_root, &parent_file, visited)?;
         current = merge_visual_item_attributes(parent, current);
     }
 

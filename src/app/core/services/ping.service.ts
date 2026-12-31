@@ -121,66 +121,83 @@ export class PingService {
     }
 
     /**
-     * Batch ping multiple servers
-     * @param servers Array of servers to ping
-     * @returns Observable of ping results array
+     * Batch ping multiple servers, emitting each result immediately as it completes
+     * (bounded concurrency prevents spawning dozens of ping processes at once).
      */
-    pingServers(servers: ServerToPing[]): Observable<PingResult[]> {
+    pingServersStream(servers: ServerToPing[]): Observable<PingResult> {
         if (servers.length === 0) {
-            return of([]);
+            return of();
         }
         return defer(() => {
             this.beginPing();
             const source$ = this.isTauriRuntime()
-                ? this.pingServersTauri(servers)
-                : this.pingServersMock(servers);
+                ? this.pingServersStreamTauri(servers)
+                : this.pingServersStreamMock(servers);
             return source$.pipe(finalize(() => this.endPing()));
         });
     }
 
     /**
-     * Batch ping using Tauri with bounded concurrency to avoid spawning
-     * dozens of ping processes at once.
+     * Streaming batch ping using Tauri with bounded concurrency.
      */
-    private pingServersTauri(
+    private pingServersStreamTauri(
         servers: ServerToPing[],
-    ): Observable<PingResult[]> {
-        const run = async (): Promise<PingResult[]> => {
-            const results: PingResult[] = new Array(servers.length);
-            let nextIndex = 0;
-            const workerCount = Math.min(
-                PingService.MAX_CONCURRENT_PINGS,
-                servers.length,
-            );
-            const workers = Array.from({ length: workerCount }, async () => {
-                while (nextIndex < servers.length) {
-                    const currentIndex = nextIndex;
-                    nextIndex += 1;
-                    const server = servers[currentIndex];
-                    if (!server) {
-                        continue;
-                    }
-                    results[currentIndex] = await firstValueFrom(
-                        this.pingServerTauri(server.address, server.port),
-                    );
-                }
-            });
-            await Promise.all(workers);
-            return results;
-        };
+    ): Observable<PingResult> {
+        return new Observable<PingResult>((subscriber) => {
+            let cancelled = false;
 
-        return from(run());
+            const run = async (): Promise<void> => {
+                let nextIndex = 0;
+                const workerCount = Math.min(
+                    PingService.MAX_CONCURRENT_PINGS,
+                    servers.length,
+                );
+                const workers = Array.from(
+                    { length: workerCount },
+                    async () => {
+                        while (!cancelled && nextIndex < servers.length) {
+                            const server = servers[nextIndex];
+                            nextIndex += 1;
+                            if (!server) {
+                                continue;
+                            }
+                            const result = await firstValueFrom(
+                                this.pingServerTauri(
+                                    server.address,
+                                    server.port,
+                                ),
+                            );
+                            if (!cancelled) {
+                                subscriber.next(result);
+                            }
+                        }
+                    },
+                );
+                await Promise.all(workers);
+                if (!cancelled) {
+                    subscriber.complete();
+                }
+            };
+
+            void run();
+
+            return () => {
+                cancelled = true;
+            };
+        });
     }
 
     /**
-     * Batch mock ping for web mode
+     * Streaming batch mock ping for web mode
      */
-    private pingServersMock(servers: ServerToPing[]): Observable<PingResult[]> {
-        const results = servers.map((server) => ({
-            address: `${server.address}:${server.port}`,
-            ping: Math.floor(Math.random() * 200) + 20,
-        }));
-
-        return of(results);
+    private pingServersStreamMock(
+        servers: ServerToPing[],
+    ): Observable<PingResult> {
+        return from(
+            servers.map((server) => ({
+                address: `${server.address}:${server.port}`,
+                ping: Math.floor(Math.random() * 200) + 20,
+            })),
+        );
     }
 }

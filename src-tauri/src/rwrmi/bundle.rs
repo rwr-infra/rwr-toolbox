@@ -1,13 +1,13 @@
 use anyhow::Result as AnyhowResult;
 use std::fs;
 use std::fs::File;
-use std::io::{BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::path::Path;
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 
 use super::constants::{CHANGELOG_FILE, CONFIG_FILE, MOD_FOLDER, README_FILE};
-use super::extract::{safe_entry_path, selection_key};
+use super::extract::{safe_entry_path, selection_key, validate_unique_destinations};
 use super::models::{FileEntry, ModInstallerConfig, OutputConfig};
 
 /// Write mod to zip file
@@ -43,14 +43,11 @@ pub(super) fn write_zip(folder_path: &str, output_file_name: &str) -> AnyhowResu
 
     // mod content
     let mod_file_path = format!("{}/{}", base_folder, MOD_FOLDER);
-    let walkdir = WalkDir::new(mod_file_path);
-    let it = walkdir.into_iter();
-
-    let it = it.filter_map(|e| e.ok());
-
+    let walkdir = WalkDir::new(mod_file_path).max_open(10);
     let mut buffer = Vec::new();
 
-    for entry in it {
+    for item in walkdir.into_iter() {
+        let entry = item?;
         let path = entry.path();
         let path_str = path.to_str().unwrap();
         let clipped_path = path_str.replace(base_folder, "");
@@ -80,9 +77,10 @@ pub(super) fn write_zip(folder_path: &str, output_file_name: &str) -> AnyhowResu
 /// Read zip file and extract mod info
 pub(super) fn read_zip(path: &str) -> AnyhowResult<String> {
     let file = File::open(path)?;
-    let reader = BufReader::new(file);
-
-    let mut archive = zip::ZipArchive::new(reader)?;
+    let mut archive = zip::ZipArchive::new(file)?;
+    // Validate before the UI proceeds to backup/install so duplicate entries
+    // never overwrite an existing backup.zip.
+    validate_unique_destinations(&mut archive)?;
     let mut installer_config_str = String::new();
     let mut file_log_info: Vec<String> = Vec::new();
     let mut file_path_list: Vec<String> = Vec::new();
@@ -93,7 +91,7 @@ pub(super) fn read_zip(path: &str) -> AnyhowResult<String> {
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let name = file.name().to_owned();
+        let name = file.name()?.into_owned();
         let outpath = match safe_entry_path(&name, file.enclosed_name()) {
             Some(path) => path,
             None => {
@@ -102,7 +100,7 @@ pub(super) fn read_zip(path: &str) -> AnyhowResult<String> {
             }
         };
 
-        if (*file.name()).ends_with('/') {
+        if name.ends_with('/') {
             // Skip directories
             continue;
         }

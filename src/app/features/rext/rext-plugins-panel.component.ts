@@ -3,16 +3,23 @@ import {
     inject,
     input,
     output,
+    signal,
     ChangeDetectionStrategy,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
 import {
     EmptyStateComponent,
     SectionTitleComponent,
 } from '../../shared/components';
-import { RextError, RextPluginView } from '../../shared/models/rext.models';
 import {
+    RextError,
+    RextPluginFileKind,
+    RextPluginView,
+} from '../../shared/models/rext.models';
+import {
+    RextDescriptionPipe,
     pluginBadgeKey as resolvePluginBadgeKey,
     pluginStatusIcon as resolvePluginStatusIcon,
     resolveErrorHeadline,
@@ -21,6 +28,11 @@ import {
 export interface RextPluginMove {
     plugin: RextPluginView;
     direction: -1 | 1;
+}
+
+export interface RextPluginFilesRequest {
+    plugin: RextPluginView;
+    kind: RextPluginFileKind;
 }
 
 /**
@@ -35,14 +47,24 @@ export interface RextPluginMove {
         LucideDynamicIcon,
         SectionTitleComponent,
         EmptyStateComponent,
+        RextDescriptionPipe,
     ],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext-plugins-panel.component.html',
 })
 export class RextPluginsPanelComponent {
     private translocoService = inject(TranslocoService);
+    protected readonly activeLang = signal(
+        this.translocoService.getActiveLang(),
+    );
 
     readonly plugins = input.required<RextPluginView[]>();
+
+    constructor() {
+        this.translocoService.langChanges$
+            .pipe(takeUntilDestroyed())
+            .subscribe((lang) => this.activeLang.set(lang));
+    }
     readonly enabledCount = input.required<number>();
     readonly loading = input.required<boolean>();
     /** Whether the hard gate locks every sub-plugin operation. */
@@ -52,6 +74,7 @@ export class RextPluginsPanelComponent {
     readonly enable = output<RextPluginView>();
     readonly disable = output<RextPluginView>();
     readonly uninstall = output<RextPluginView>();
+    readonly viewFiles = output<RextPluginFilesRequest>();
 
     /** Whether the plugin is listed in `plugins.yaml` (enabled intent). */
     protected isListed(plugin: RextPluginView): boolean {
@@ -84,5 +107,12 @@ export class RextPluginsPanelComponent {
 
     protected onUninstall(plugin: RextPluginView): void {
         this.uninstall.emit(plugin);
+    }
+
+    protected onViewFiles(
+        plugin: RextPluginView,
+        kind: RextPluginFileKind,
+    ): void {
+        this.viewFiles.emit({ plugin, kind });
     }
 }

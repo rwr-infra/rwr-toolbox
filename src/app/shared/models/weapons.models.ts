@@ -45,6 +45,32 @@ export interface Weapon {
     projectileSpeed?: number;
     /** Barrel length offset */
     barrelOffset?: number;
+    /** Number of projectiles spawned per shot */
+    projectilesPerShot?: number | null;
+    /** Reload time in seconds */
+    reloadTime?: number | null;
+    /** Accuracy multiplier from <specification accuracy_factor="..."/> */
+    accuracyFactor?: number | null;
+    /** Recoil growth per shot from <specification sustained_fire_grow_step="..."/> */
+    sustainedFireGrowStep?: number | null;
+    /** Recoil recovery rate from <specification sustained_fire_diminish_rate="..."/> */
+    sustainedFireDiminishRate?: number | null;
+    /** Whether weapon can fire while standing */
+    canShootStanding?: boolean | null;
+    /** Whether weapon can fire while crouching */
+    canShootCrouching?: boolean | null;
+    /** Drop/spawn commonness weight from <commonness value="..."/> */
+    commonnessValue?: number | null;
+    /** Projectile result class (e.g. "hit", "blast") */
+    resultClass?: string | null;
+    /** Direct/blast damage from <projectile><result damage="..."/> */
+    damage?: number | null;
+    /** Blast radius from <projectile><result radius="..."/> */
+    blastRadius?: number | null;
+    /** Blast knockback push from <projectile><result push="..."/> */
+    blastPush?: number | null;
+    /** Movement speed modifier from <modifier class="speed" value="..."/> */
+    speedModifier?: number | null;
     /** Weight/encumbrance value */
     encumbrance?: number;
     /** In-game cost */
@@ -127,18 +153,20 @@ export interface AdvancedFilters {
 
     /** Exact match filters */
     tag?: string; // assault, sniper, smg, etc.
+    packages?: string[]; // multi-select `${sourceDirectory}::${packageName}` keys
     suppressed?: boolean; // true/false
     canRespawnWith?: boolean; // true/false
 }
 
 /**
- * Weapon column keys (6 default columns for 800x600 + filePath + sourceDirectory + image)
+ * Weapon column keys (6 default columns for 800x600 + filePath + packageName + sourceDirectory + image)
  */
 export type WeaponColumnKey =
     | 'image'
     | 'key'
     | 'name'
     | 'tag'
+    | 'packageName'
     | 'class'
     | 'magazineSize'
     | 'killProbability'

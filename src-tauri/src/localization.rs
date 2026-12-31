@@ -44,20 +44,20 @@ fn parse_localization_file(path: &Path, map: &mut HashMap<String, String>) {
     loop {
         match reader.read_event_into(&mut buf) {
             // `<text .../>` (self-closing) and `<text ...>` both carry the attrs.
-            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.name().as_ref() == b"text" => {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.name().as_ref() == "text" => {
                 let mut key: Option<String> = None;
                 let mut text: Option<String> = None;
                 for attr in e.attributes().flatten() {
                     match attr.key.as_ref() {
-                        b"key" => {
+                        "key" => {
                             key = attr
-                                .decode_and_unescape_value(reader.decoder())
+                                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                                 .ok()
                                 .map(|c| c.into_owned());
                         }
-                        b"text" => {
+                        "text" => {
                             text = attr
-                                .decode_and_unescape_value(reader.decoder())
+                                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                                 .ok()
                                 .map(|c| c.into_owned());
                         }

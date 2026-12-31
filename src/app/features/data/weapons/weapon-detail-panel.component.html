@@ -6,8 +6,8 @@
 <!-- Detail Side Panel -->
 @if (isOpen() && weapon()) {
     <aside
-        @slideIn
-        class="fixed top-0 right-0 w-full max-w-[600px] sm:w-[560px] h-screen bg-base-100 border-l border-strong z-[100] flex flex-col"
+        animate.leave="slide-out-panel"
+        class="slide-in-panel fixed top-0 right-0 w-full max-w-[600px] sm:w-[560px] h-screen bg-base-100 border-l border-strong z-[100] flex flex-col"
         [style.box-shadow]="'var(--shadow-popover)'"
     >
         <!-- Header -->
@@ -64,7 +64,7 @@
                         @if (iconLoading()) {
                             <svg
                                 lucideIcon="loader-2"
-                                class="absolute h-5 w-5 animate-spin text-base-content/50"
+                                class="absolute h-5 w-5 animate-spin text-muted"
                             ></svg>
                         }
                         @if (iconUrl()) {
@@ -110,7 +110,7 @@
                                         weapon()!.tag
                                     }}</span>
                                 } @else {
-                                    <span class="text-base-content/50">-</span>
+                                    <span class="text-muted">-</span>
                                 }
                             </div>
                         </div>
@@ -181,7 +181,9 @@
                             'weapons.columns.magazineSize' | transloco
                         }}</span>
                         <span class="font-mono font-semibold tabular-nums">{{
-                            weapon()!.magazineSize
+                            weapon()!.magazineSize < 0
+                                ? '∞'
+                                : weapon()!.magazineSize
                         }}</span>
                     </div>
                     <div class="kv-row">
@@ -200,7 +202,7 @@
                             weapon()!.retriggerTime
                         }}</span>
                     </div>
-                    @if (weapon()!.projectileSpeed) {
+                    @if (weapon()!.projectileSpeed != null) {
                         <div class="kv-row">
                             <span class="text-base-content/70">{{
                                 'weapons.details.projectileSpeed' | transloco
@@ -209,6 +211,198 @@
                                 class="font-mono font-semibold tabular-nums"
                                 >{{ weapon()!.projectileSpeed }}</span
                             >
+                        </div>
+                    }
+                    @if (weapon()!.projectilesPerShot != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.projectilesPerShot' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.projectilesPerShot }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.reloadTime != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.reloadTime' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.reloadTime }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.burstShots != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.burstShots' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.burstShots }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.spreadRange != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.spreadRange' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.spreadRange }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.sightRangeModifier != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.sightRangeModifier' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.sightRangeModifier }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.barrelOffset != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.barrelOffset' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.barrelOffset }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.resultClass) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.resultClass' | transloco
+                            }}</span>
+                            <span class="font-mono font-semibold">{{
+                                weapon()!.resultClass
+                            }}</span>
+                        </div>
+                    }
+                    @if (weapon()!.damage != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.damage' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.damage }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.blastRadius != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.blastRadius' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.blastRadius }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.blastPush != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.blastPush' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.blastPush }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.accuracyFactor != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.accuracyFactor' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.accuracyFactor }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.sustainedFireGrowStep != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.sustainedFireGrowStep'
+                                    | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.sustainedFireGrowStep }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.sustainedFireDiminishRate != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.sustainedFireDiminishRate'
+                                    | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.sustainedFireDiminishRate }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.speedModifier != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.speedModifier' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.speedModifier }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.commonnessValue != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.commonnessValue' | transloco
+                            }}</span>
+                            <span
+                                class="font-mono font-semibold tabular-nums"
+                                >{{ weapon()!.commonnessValue }}</span
+                            >
+                        </div>
+                    }
+                    @if (weapon()!.canShootStanding != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.canShootStanding' | transloco
+                            }}</span>
+                            <span class="font-mono font-semibold">{{
+                                (weapon()!.canShootStanding
+                                    ? 'common.yes'
+                                    : 'common.no'
+                                ) | transloco
+                            }}</span>
+                        </div>
+                    }
+                    @if (weapon()!.canShootCrouching != null) {
+                        <div class="kv-row">
+                            <span class="text-base-content/70">{{
+                                'weapons.details.canShootCrouching' | transloco
+                            }}</span>
+                            <span class="font-mono font-semibold">{{
+                                (weapon()!.canShootCrouching
+                                    ? 'common.yes'
+                                    : 'common.no'
+                                ) | transloco
+                            }}</span>
                         </div>
                     }
                     @if (weapon()!.encumbrance) {
@@ -253,7 +447,7 @@
                         } @else {
                             <svg
                                 lucideIcon="x-circle"
-                                class="h-4 w-4 text-base-content/50"
+                                class="h-4 w-4 text-muted"
                             ></svg>
                         }
                     </div>
@@ -274,7 +468,7 @@
                         } @else {
                             <svg
                                 lucideIcon="x-circle"
-                                class="h-4 w-4 text-base-content/50"
+                                class="h-4 w-4 text-muted"
                             ></svg>
                         }
                     </div>
@@ -293,7 +487,7 @@
                         } @else {
                             <svg
                                 lucideIcon="x-circle"
-                                class="h-4 w-4 text-base-content/50"
+                                class="h-4 w-4 text-muted"
                             ></svg>
                         }
                     </div>

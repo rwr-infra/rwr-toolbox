@@ -1,6 +1,6 @@
 [package]
 name = "rwr-toolbox"
-version = "0.7.0"
+version = "0.8.0"
 description = "A Tauri App"
 authors = ["Kreedzt"]
 edition = "2021"
@@ -25,23 +25,29 @@ tauri-plugin-store = "2.5.1"
 tauri-plugin-dialog = "2.9.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", features = ["rustls-tls", "json", "gzip", "brotli", "deflate"] }
-zip = "7.0"
-walkdir = "2.5"
-anyhow = "1.0"
-dirs = "5.0"
-quick-xml = { version = "0.37", features = ["serialize"] }
-glob = "0.3"
-base64 = "0.22"
+reqwest = { version = "0.13", features = ["rustls", "json", "gzip", "brotli", "deflate"] }
+zip = "9.10"
+walkdir = "3.1"
+anyhow = "1.0.105"
+dirs = "7.0"
+quick-xml = { version = "0.43", features = ["serialize"] }
+glob = "0.3.4"
+base64 = "0.23"
 tauri-plugin-clipboard-manager = "2.5.0"
-rayon = "1.11.0"
-semver = "1"
-md5 = "0.7"
-yaml-rust2 = "0.10"
-sha2 = "0.10"
+rayon = "1.12"
+semver = "1.0.28"
+md5 = "0.8"
+yaml-rust2 = "0.13"
+sha2 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
-windows-registry = "0.6.1"
+windows-registry = "0.101"
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = "3.27"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"

@@ -214,10 +214,12 @@
                             [class.justify-center]="railMode()"
                             [title]="
                                 railMode()
-                                    ? t(item.label || '') +
-                                      ' (' +
-                                      item.shortcut +
-                                      ')'
+                                    ? item.shortcut
+                                        ? t(item.label || '') +
+                                          ' (' +
+                                          item.shortcut +
+                                          ')'
+                                        : t(item.label || '')
                                     : t(item.description || '')
                             "
                         >
@@ -246,7 +248,7 @@
                                 }
                                 @if (item.shortcut) {
                                     <span
-                                        class="font-mono text-xs text-base-content/50 shrink-0"
+                                        class="font-mono text-xs text-muted shrink-0"
                                         >{{ item.shortcut }}</span
                                     >
                                 }
@@ -299,7 +301,7 @@
                 }
             </button>
             @if (!railMode()) {
-                <div class="text-xs text-base-content/50 text-center">
+                <div class="text-xs text-muted text-center">
                     {{ t('app.copyright', { year: currentYear }) }}
                 </div>
             }
@@ -327,13 +329,13 @@
             <nav
                 class="flex items-center gap-1.5 text-sm text-base-content/70 min-w-0 shrink"
             >
-                <span class="text-base-content/50 whitespace-nowrap">{{
+                <span class="text-muted whitespace-nowrap">{{
                     t('app.breadcrumb.root')
                 }}</span>
                 @if (breadcrumbLeaf(); as leaf) {
                     <svg
                         lucideIcon="chevron-right"
-                        class="h-3.5 w-3.5 text-base-content/50 shrink-0"
+                        class="h-3.5 w-3.5 text-muted shrink-0"
                     ></svg>
                     <span class="text-base-content font-semibold truncate">{{
                         t(leaf)
@@ -344,7 +346,7 @@
             <!-- Ctrl/Cmd+K palette trigger (sunken input surface) -->
             <button
                 type="button"
-                class="min-h-[34px] h-[34px] px-2.5 bg-input-surface border border-subtle hover-surface rounded-field text-base-content/50 hover:text-base-content/70 flex items-center justify-between gap-2 flex-1 max-w-[380px] min-w-[120px] mx-auto cursor-pointer"
+                class="min-h-[34px] h-[34px] px-2.5 bg-input-surface border border-subtle hover-surface rounded-field text-muted hover:text-base-content/70 flex items-center justify-between gap-2 flex-1 max-w-[380px] min-w-[120px] mx-auto cursor-pointer"
                 [title]="t('app.palette.title')"
                 (click)="openCommandPalette()"
             >
@@ -412,6 +414,7 @@
 
         <!-- Content Area -->
         <div
+            data-main-scroll
             class="flex-1 overflow-auto p-4 max-[900px]:p-3 bg-base-200 min-h-0"
         >
             <div class="max-w-[1480px] mx-auto min-w-0">
@@ -437,12 +440,12 @@
                     <span class="hidden sm:inline">{{ apiStatusLabel() }}</span>
                     <span class="sm:hidden">API</span>
                 </span>
-                <span class="text-base-content/50">|</span>
+                <span class="text-muted">|</span>
                 <span class="truncate min-w-0">{{ lastUpdatedLabel() }}</span>
             </div>
             <div class="ml-auto flex items-center gap-3 justify-end shrink-0">
                 <span
-                    class="text-base-content/50 font-mono tabular-nums text-right"
+                    class="text-muted font-mono tabular-nums text-right"
                     >{{ versionLabel() }}</span
                 >
                 <app-update-prompt></app-update-prompt>
@@ -455,6 +458,7 @@
         <div
             class="fixed inset-0 z-40 flex justify-end scrim-backdrop-drawer"
             role="dialog"
+            data-shell-overlay
             (click)="onDrawerBackdropClick($event)"
         >
             <aside
@@ -633,7 +637,7 @@
 
     <!-- Keyboard Shortcuts Modal (Ctrl+/) -->
     @if (showShortcutsModal()) {
-        <dialog class="modal modal-open">
+        <dialog class="modal modal-open" data-shell-overlay>
             <div
                 class="modal-box max-w-[600px] p-0 overflow-hidden bg-base-100 border border-strong shadow-2xl"
             >
@@ -804,6 +808,7 @@
         <div
             class="fixed inset-0 z-50 flex flex-col items-center scrim-backdrop pt-16 px-4"
             role="dialog"
+            data-shell-overlay
             (click)="onPaletteBackdropClick($event)"
         >
             <div
@@ -814,13 +819,13 @@
                 >
                     <svg
                         lucideIcon="search"
-                        class="h-4 w-4 text-base-content/50 shrink-0"
+                        class="h-4 w-4 text-muted shrink-0"
                     ></svg>
                     <input
                         #paletteInput
                         id="app-palette-input"
                         type="text"
-                        class="flex-1 bg-transparent outline-none text-sm min-h-7 placeholder:text-base-content/50 min-w-0"
+                        class="flex-1 bg-transparent outline-none text-sm min-h-7 placeholder:text-muted min-w-0"
                         [placeholder]="t('app.palette.placeholder')"
                         [value]="paletteQuery()"
                         (input)="onPaletteInput(paletteInput.value)"
@@ -831,7 +836,10 @@
                         >Esc</kbd
                     >
                 </div>
-                <div class="max-h-[360px] overflow-y-auto p-1.5">
+                <div
+                    id="app-palette-list"
+                    class="max-h-[360px] overflow-y-auto p-1.5"
+                >
                     @for (
                         item of paletteItems();
                         track item.key;
@@ -845,7 +853,7 @@
                                     ? 'palette-item-active'
                                     : 'border-transparent hover-surface'
                             "
-                            (mouseenter)="paletteActiveIndex.set(i)"
+                            (pointermove)="onPalettePointerMove(i, $event)"
                             (click)="executePaletteItem(item)"
                         >
                             <span class="flex items-center gap-2 min-w-0">
@@ -858,13 +866,13 @@
                                 }}</span>
                             </span>
                             <span
-                                class="text-xs text-base-content/50 font-mono tabular-nums shrink-0"
+                                class="text-xs text-muted font-mono tabular-nums shrink-0"
                                 >{{ item.sub }}</span
                             >
                         </button>
                     } @empty {
                         <div
-                            class="py-6 text-center text-xs text-base-content/50"
+                            class="py-6 text-center text-xs text-muted"
                         >
                             {{ t('app.palette.no_results') }}
                         </div>

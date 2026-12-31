@@ -76,6 +76,20 @@ export const routes: Routes = [
         pathMatch: 'full',
     },
 
+    // Local single-player saves viewer
+    {
+        path: 'saves',
+        loadComponent: () =>
+            import('./features/saves/saves.component').then(
+                (m) => m.SavesComponent,
+            ),
+        data: {
+            title: 'Saves',
+            icon: 'hard-drive',
+            description: 'Inspect local single-player savegames',
+        },
+    },
+
     // Mods Section (Parent Layout)
     {
         path: 'mods',

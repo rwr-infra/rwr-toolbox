@@ -7,6 +7,7 @@
     [visibleColumns]="visibleColumns()"
     (searchChange)="onSearch($event)"
     (tagFilterChange)="onTagFilterChange()"
+    (packageFilterChange)="onPackageFilterChange()"
     (clearFilters)="onClearFilters()"
     (pageSizeChange)="onPageSizeChange($event)"
     (refreshComplete)="onRefreshComplete()"
@@ -32,8 +33,8 @@
 }
 
 <!-- Weapons Table -->
-<div class="panel overflow-hidden">
-    <div class="panel-head">
+<div class="panel" [class.overflow-hidden]="isTableOnlyMode()">
+    <div class="panel-head rounded-t-box bg-base-100">
         <div class="panel-title">
             <span>{{ 'weapons.title' | transloco }}</span>
             <span class="tag-mono">{{
@@ -55,14 +56,27 @@
         }
     </div>
 
-    <!-- Header is rendered outside the virtual-scroll viewport to avoid sticky + transform issues -->
-    <div class="sticky top-0 z-20 bg-elevated border-b border-subtle">
-        <div class="table-header-clip overflow-hidden">
+    @if (weaponCount() === 0 && !loading()) {
+        <div class="py-12 flex items-center justify-center bg-base-100">
+            <app-empty-state
+                icon="inbox"
+                messageKey="weapons.noWeapons"
+                size="lg"
+            />
+        </div>
+    } @else {
+        <div
+            #tableScrollContainer
+            class="custom-scrollbar"
+            [class]="
+                isTableOnlyMode()
+                    ? 'max-h-[max(220px,calc(100vh-420px))] overflow-auto'
+                    : 'max-h-[max(260px,calc(100vh-190px))] overflow-auto'
+            "
+        >
             <table
-                class="ide-table table-fixed table-header-table"
-                [style.width.px]="renderedTableWidthPx()"
+                class="ide-table table-fixed w-full"
                 [style.minWidth.px]="tableWidthPx()"
-                [style.transform]="headerTransform()"
             >
                 <colgroup>
                     @for (col of visibleColumnsForDisplay(); track col.key) {
@@ -78,7 +92,7 @@
                             <th
                                 [class.text-right]="col.alignment === 'right'"
                                 [class.text-center]="col.alignment === 'center'"
-                                class="cursor-pointer hover-surface transition-colors select-none"
+                                class="sticky top-0 z-20 cursor-pointer hover-surface transition-colors select-none"
                                 [title]="
                                     (getColumnSortDirection(col.key) === 'asc'
                                         ? 'weapons.sort.ascending'
@@ -125,213 +139,234 @@
                         }
                     </tr>
                 </thead>
-            </table>
-        </div>
-    </div>
-
-    <div class="relative">
-        <cdk-virtual-scroll-viewport
-            #weaponsViewport
-            class="h-[max(220px,calc(100vh-420px))] w-full custom-scrollbar"
-            [class.invisible]="weaponCount() === 0"
-            (scroll)="onViewportScroll()"
-            [itemSize]="rowHeight"
-            [minBufferPx]="rowHeight * 8"
-            [maxBufferPx]="rowHeight * 30"
-        >
-            <table
-                class="ide-table table-fixed"
-                [style.width.px]="renderedTableWidthPx()"
-                [style.minWidth.px]="tableWidthPx()"
-            >
-                <colgroup>
-                    @for (col of visibleColumnsForDisplay(); track col.key) {
-                        <col [style.width.px]="getColumnWidthPx(col.key)" />
-                    }
-                </colgroup>
                 <tbody>
-                    <tr
-                        *cdkVirtualFor="
-                            let weapon of paginatedWeapons();
-                            trackBy: trackByWeaponId
-                        "
-                        class="cursor-pointer"
-                        [class.is-selected]="
-                            selectedWeapon()?.key === weapon.key
-                        "
-                        [class.active-surface]="
-                            selectedWeapon()?.key === weapon.key
-                        "
-                        (click)="selectWeapon(weapon)"
-                    >
-                        @for (
-                            col of visibleColumnsForDisplay();
-                            track col.key
-                        ) {
-                            <td
-                                [class.text-right]="col.alignment === 'right'"
-                                [class.text-left]="col.alignment === 'left'"
-                                [class.text-center]="col.alignment === 'center'"
-                            >
-                                @if (col.key === 'image') {
-                                    <div
-                                        class="w-8 h-8 mx-auto bg-input-surface border border-subtle rounded-field flex items-center justify-center p-0.5 relative"
-                                        [class.skeleton]="
-                                            loadingIcons().has(weapon.key || '')
-                                        "
-                                    >
-                                        @if (
-                                            loadingIcons().has(weapon.key || '')
-                                        ) {
-                                            <svg
-                                                lucideIcon="loader-2"
-                                                class="absolute h-3.5 w-3.5 animate-spin text-base-content/50"
-                                            ></svg>
-                                        }
-                                        @if (getWeaponIconUrl(weapon)) {
-                                            <img
-                                                [src]="getWeaponIconUrl(weapon)"
-                                                [alt]="weapon.name"
-                                                class="max-w-full max-h-full object-contain"
-                                                loading="lazy"
-                                                (error)="onWeaponImageError()"
-                                            />
-                                        } @else if (
-                                            !loadingIcons().has(
-                                                weapon.key || ''
-                                            )
-                                        ) {
-                                            <svg
-                                                lucideIcon="image-off"
-                                                class="w-4 h-4 text-base-content/50"
-                                            ></svg>
-                                        }
-                                    </div>
-                                } @else if (col.field === 'filePath') {
-                                    <div
-                                        class="flex items-center gap-1 min-w-0"
-                                    >
-                                        <span
-                                            class="flex-1 min-w-0 text-xs font-mono truncate text-base-content/70"
-                                            [title]="weapon.filePath"
-                                        >
-                                            {{ weapon.filePath }}
-                                        </span>
+                    @for (
+                        weapon of paginatedWeapons();
+                        track weapon.id;
+                        let idx = $index
+                    ) {
+                        <tr
+                            #tableRow
+                            [attr.data-row-index]="idx"
+                            class="cursor-pointer"
+                            [class.is-selected]="
+                                selectedWeapon()?.id === weapon.id
+                            "
+                            [class.active-surface]="
+                                selectedWeapon()?.id === weapon.id
+                            "
+                            (click)="selectWeapon(weapon)"
+                        >
+                            @for (
+                                col of visibleColumnsForDisplay();
+                                track col.key
+                            ) {
+                                <td
+                                    [class.text-right]="
+                                        col.alignment === 'right'
+                                    "
+                                    [class.text-left]="col.alignment === 'left'"
+                                    [class.text-center]="
+                                        col.alignment === 'center'
+                                    "
+                                >
+                                    @if (col.key === 'image') {
                                         <div
-                                            class="flex shrink-0 items-center gap-0.5"
-                                        >
-                                            <button
-                                                type="button"
-                                                class="btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-base-content"
-                                                [title]="
-                                                    'weapons.actions.openInEditor'
-                                                        | transloco
-                                                "
-                                                (click)="
-                                                    $event.stopPropagation();
-                                                    onOpenInEditor(weapon)
-                                                "
-                                            >
-                                                <svg
-                                                    lucideIcon="square-pen"
-                                                    class="h-3.5 w-3.5"
-                                                ></svg>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                class="btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-base-content"
-                                                [title]="
-                                                    'weapons.actions.copyPath'
-                                                        | transloco
-                                                "
-                                                (click)="
-                                                    $event.stopPropagation();
-                                                    onCopyPath(weapon)
-                                                "
-                                            >
-                                                <svg
-                                                    lucideIcon="copy"
-                                                    class="h-3.5 w-3.5"
-                                                ></svg>
-                                            </button>
-                                        </div>
-                                    </div>
-                                } @else if (col.field === 'name') {
-                                    <div
-                                        class="flex flex-col justify-center min-w-0 leading-tight"
-                                    >
-                                        <span
-                                            class="font-medium text-sm truncate"
-                                            [title]="weapon.name"
-                                            [innerHTML]="
-                                                weapon.name
-                                                    | highlight: searchTerm()
+                                            class="w-8 h-8 mx-auto bg-input-surface border border-subtle rounded-field flex items-center justify-center p-0.5 relative"
+                                            [class.skeleton]="
+                                                isWeaponIconLoading(weapon)
                                             "
-                                        ></span>
-                                        @if (
-                                            localizedName(weapon.name);
-                                            as localized
-                                        ) {
+                                        >
+                                            @if (isWeaponIconLoading(weapon)) {
+                                                <svg
+                                                    lucideIcon="loader-2"
+                                                    aria-hidden="true"
+                                                    class="absolute h-3.5 w-3.5 animate-spin text-muted"
+                                                ></svg>
+                                            }
+                                            @if (getWeaponIconUrl(weapon)) {
+                                                <img
+                                                    [src]="
+                                                        getWeaponIconUrl(weapon)
+                                                    "
+                                                    [alt]="weapon.name"
+                                                    class="max-w-full max-h-full object-contain"
+                                                    loading="lazy"
+                                                    (error)="
+                                                        onWeaponImageError(
+                                                            weapon
+                                                        )
+                                                    "
+                                                />
+                                            } @else if (
+                                                !isWeaponIconLoading(weapon)
+                                            ) {
+                                                <svg
+                                                    lucideIcon="image-off"
+                                                    aria-hidden="true"
+                                                    class="w-4 h-4 text-muted"
+                                                ></svg>
+                                            }
+                                        </div>
+                                    } @else if (col.field === 'filePath') {
+                                        <div
+                                            class="flex items-center gap-1 min-w-0"
+                                        >
                                             <span
-                                                class="text-xs text-base-content/70 truncate"
-                                                [title]="localized"
+                                                class="flex-1 min-w-0 text-xs font-mono truncate text-base-content/70"
+                                                [title]="weapon.filePath"
+                                            >
+                                                {{ weapon.filePath }}
+                                            </span>
+                                            <div
+                                                class="flex shrink-0 items-center gap-0.5"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    class="btn btn-ghost btn-xs btn-square text-muted hover:text-base-content"
+                                                    [title]="
+                                                        'weapons.actions.openInEditor'
+                                                            | transloco
+                                                    "
+                                                    (click)="
+                                                        $event.stopPropagation();
+                                                        onOpenInEditor(weapon)
+                                                    "
+                                                >
+                                                    <svg
+                                                        lucideIcon="square-pen"
+                                                        aria-hidden="true"
+                                                        class="h-3.5 w-3.5"
+                                                    ></svg>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    class="btn btn-ghost btn-xs btn-square text-muted hover:text-base-content"
+                                                    [title]="
+                                                        'weapons.actions.copyPath'
+                                                            | transloco
+                                                    "
+                                                    (click)="
+                                                        $event.stopPropagation();
+                                                        onCopyPath(weapon)
+                                                    "
+                                                >
+                                                    <svg
+                                                        lucideIcon="copy"
+                                                        aria-hidden="true"
+                                                        class="h-3.5 w-3.5"
+                                                    ></svg>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    } @else if (col.field === 'name') {
+                                        <div
+                                            class="flex flex-col justify-center min-w-0 leading-tight"
+                                        >
+                                            @if (highlightQuery()) {
+                                                <span
+                                                    class="font-medium text-sm truncate"
+                                                    [title]="weapon.name"
+                                                    [innerHTML]="
+                                                        weapon.name
+                                                            | highlight
+                                                                : highlightQuery()
+                                                    "
+                                                ></span>
+                                            } @else {
+                                                <span
+                                                    class="font-medium text-sm truncate"
+                                                    [title]="weapon.name"
+                                                    >{{ weapon.name || '-' }}</span
+                                                >
+                                            }
+                                            @if (
+                                                localizedName(weapon.name);
+                                                as localized
+                                            ) {
+                                                @if (highlightQuery()) {
+                                                    <span
+                                                        class="text-xs text-base-content/70 truncate"
+                                                        [title]="localized"
+                                                        [innerHTML]="
+                                                            localized
+                                                                | highlight
+                                                                    : highlightQuery()
+                                                        "
+                                                    ></span>
+                                                } @else {
+                                                    <span
+                                                        class="text-xs text-base-content/70 truncate"
+                                                        [title]="localized"
+                                                        >{{ localized }}</span
+                                                    >
+                                                }
+                                            }
+                                        </div>
+                                    } @else if (col.field === 'tag') {
+                                        <span
+                                            class="tag-mono max-w-full overflow-hidden"
+                                            [title]="weapon.tag"
+                                        >
+                                            @if (highlightQuery()) {
+                                                <span
+                                                    class="truncate"
+                                                    [innerHTML]="
+                                                        weapon.tag
+                                                            | highlight
+                                                                : highlightQuery()
+                                                    "
+                                                ></span>
+                                            } @else {
+                                                <span class="truncate">{{
+                                                    weapon.tag || '-'
+                                                }}</span>
+                                            }
+                                        </span>
+                                    } @else if (col.field === 'key') {
+                                        @if (highlightQuery()) {
+                                            <span
+                                                class="font-mono text-xs text-base-content/70 truncate block"
+                                                [title]="weapon.key"
                                                 [innerHTML]="
-                                                    localized
+                                                    weapon.key
                                                         | highlight
-                                                            : searchTerm()
+                                                            : highlightQuery()
                                                 "
                                             ></span>
+                                        } @else {
+                                            <span
+                                                class="font-mono text-xs text-base-content/70 truncate block"
+                                                [title]="weapon.key"
+                                                >{{ weapon.key || '-' }}</span
+                                            >
                                         }
-                                    </div>
-                                } @else if (col.field === 'tag') {
-                                    <span
-                                        class="tag-mono max-w-full overflow-hidden"
-                                        [title]="weapon.tag"
-                                    >
+                                    } @else if (col.field === 'magazineSize') {
                                         <span
-                                            class="truncate"
-                                            [innerHTML]="
-                                                weapon.tag
-                                                    | highlight: searchTerm()
-                                            "
-                                        ></span>
-                                    </span>
-                                } @else if (col.field === 'key') {
-                                    <span
-                                        class="font-mono text-xs text-base-content/70 truncate block"
-                                        [title]="weapon.key"
-                                        [innerHTML]="
-                                            weapon.key | highlight: searchTerm()
-                                        "
-                                    ></span>
-                                } @else {
-                                    <span
-                                        class="font-mono text-xs tabular-nums block truncate"
-                                        >{{ weapon[col.field] }}</span
-                                    >
-                                }
-                            </td>
-                        }
-                    </tr>
+                                            class="font-mono text-xs tabular-nums block truncate"
+                                            >{{
+                                                weapon.magazineSize < 0
+                                                    ? '∞'
+                                                    : weapon.magazineSize
+                                            }}</span
+                                        >
+                                    } @else {
+                                        <span
+                                            class="font-mono text-xs tabular-nums block truncate"
+                                            >{{ weapon[col.field] }}</span
+                                        >
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
                 </tbody>
             </table>
-        </cdk-virtual-scroll-viewport>
-
-        @if (weaponCount() === 0 && !loading()) {
-            <div
-                class="absolute inset-0 flex items-center justify-center bg-base-100"
-            >
-                <app-empty-state
-                    icon="inbox"
-                    messageKey="weapons.noWeapons"
-                    size="lg"
-                />
-            </div>
-        }
-    </div>
+        </div>
+    }
 
     @if (weaponCount() > 0) {
-        <div class="px-3 py-2 bg-elevated border-t border-subtle">
+        <div class="px-3 py-2 bg-elevated border-t border-subtle rounded-b-box">
             <app-pagination
                 [currentPage]="pagination().currentPage"
                 [totalPages]="totalPages()"
@@ -348,7 +383,7 @@
                                       total: totalItems(),
                                   }
                     }}
-                    <span class="mx-2 text-base-content/50">|</span>
+                    <span class="mx-2 text-muted">|</span>
                     {{
                         'weapons.weaponCount'
                             | transloco: { count: weaponCount() }

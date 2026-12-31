@@ -46,6 +46,14 @@ export const WEAPON_COLUMNS: WeaponColumn[] = [
         alwaysVisible: false,
     },
     {
+        key: 'packageName',
+        field: 'packageName',
+        label: 'Package',
+        i18nKey: 'weapons.columns.packageName',
+        alignment: 'left',
+        alwaysVisible: false,
+    },
+    {
         key: 'class',
         field: 'class',
         label: 'Class',
@@ -115,6 +123,7 @@ export const WEAPON_COLUMN_WIDTHS: Record<string, number> = {
     key: 128,
     name: 200,
     tag: 124,
+    packageName: 150,
     class: 88,
     magazineSize: 100,
     killProbability: 100,

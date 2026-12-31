@@ -11,7 +11,7 @@ mod templates;
 #[allow(unused_imports)]
 pub use models::{Item, ItemCapacity, ItemCommonness, ItemModifier, ItemScanResult, ScanError};
 
-use crate::utils::resolve_packages_dirs;
+use crate::utils::{is_carry_item_path, is_visual_item_path, resolve_packages_dirs};
 use crate::ScanEvent;
 use parse::{parse_carry_item, parse_visual_item};
 use rayon::prelude::*;
@@ -63,12 +63,16 @@ pub async fn scan_items(
         if !root.exists() {
             continue;
         }
-        for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
+        for entry in WalkDir::new(root)
+            .follow_links(false)
+            .into_iter()
+            .filter_map(|e| e.ok())
+        {
+            if !entry.file_type().is_file() || entry.file_type().is_symlink() {
+                continue;
+            }
             let path = entry.path();
-            if path
-                .extension()
-                .is_some_and(|ext| ext == "carry_item" || ext == "visual_item")
-            {
+            if is_carry_item_path(path) || is_visual_item_path(path) {
                 files.push((root.clone(), path.to_path_buf()));
             }
         }
@@ -184,12 +188,16 @@ pub async fn scan_items_collect(
         if !root.exists() {
             continue;
         }
-        for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
+        for entry in WalkDir::new(root)
+            .follow_links(false)
+            .into_iter()
+            .filter_map(|e| e.ok())
+        {
+            if !entry.file_type().is_file() || entry.file_type().is_symlink() {
+                continue;
+            }
             let path = entry.path();
-            if path
-                .extension()
-                .is_some_and(|ext| ext == "carry_item" || ext == "visual_item")
-            {
+            if is_carry_item_path(path) || is_visual_item_path(path) {
                 files.push((root.clone(), path.to_path_buf()));
             }
         }

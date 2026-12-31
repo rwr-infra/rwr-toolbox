@@ -44,7 +44,11 @@ fn declared_preview_size(package_path: &Path) -> Option<u64> {
 
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index).ok()?;
-        if !entry.is_dir() && entry.name().eq_ignore_ascii_case(&preview) {
+        if !entry.is_dir()
+            && entry
+                .name()
+                .is_ok_and(|name| name.eq_ignore_ascii_case(&preview))
+        {
             return Some(entry.size());
         }
     }

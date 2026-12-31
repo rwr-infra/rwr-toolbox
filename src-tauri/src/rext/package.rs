@@ -237,7 +237,7 @@ pub fn validate_package_reader<R: Read + Seek>(
         let file = archive.by_index_raw(index).map_err(zip_error)?;
         if file.size() > MAX_ENTRY_UNCOMPRESSED_SIZE {
             return Err(PackageError::EntrySizeLimit {
-                name: file.name().to_string(),
+                name: String::from_utf8_lossy(file.name_raw()).into_owned(),
                 size: file.size(),
                 limit: MAX_ENTRY_UNCOMPRESSED_SIZE,
             });
@@ -255,7 +255,7 @@ pub fn validate_package_reader<R: Read + Seek>(
                 name: String::from_utf8_lossy(raw_name).into_owned(),
             });
         }
-        let name = file.name().to_string();
+        let name = file.name().map_err(zip_error)?.into_owned();
         let is_dir = file.is_dir();
         let normalized = trim_dir_suffix(&name).to_string();
         validate_relative_path(&normalized).map_err(|reason| PackageError::InvalidEntryPath {
@@ -1112,7 +1112,7 @@ mod tests {
         let mut package_names = Vec::new();
         for index in 0..archive.len() {
             let file = archive.by_index_raw(index).expect("zip entry");
-            let name = file.name().to_string();
+            let name = file.name().expect("utf-8 zip entry name").into_owned();
             drop(file);
             if name.ends_with(".rextpkg") {
                 package_names.push(name);

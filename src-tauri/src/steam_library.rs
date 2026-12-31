@@ -663,8 +663,11 @@ fn zip_is_rwr_package(path: &Path) -> bool {
             .map(|entry| {
                 entry
                     .name()
-                    .trim_start_matches("./")
-                    .eq_ignore_ascii_case("config.json")
+                    .map(|name| {
+                        name.trim_start_matches("./")
+                            .eq_ignore_ascii_case("config.json")
+                    })
+                    .unwrap_or(false)
             })
             .unwrap_or(false)
     })

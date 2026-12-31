@@ -86,9 +86,13 @@ export class AppComponent implements OnInit {
             window.innerWidth <= AppComponent.NARROW_BREAKPOINT,
         );
         this.syncShellRouteFlags(this.router.url);
+        this.syncDocumentLang(this.activeLang());
         this.transloco.langChanges$
             .pipe(takeUntilDestroyed(this.destroyRef))
-            .subscribe((lang) => this.activeLang.set(lang));
+            .subscribe((lang) => {
+                this.activeLang.set(lang);
+                this.syncDocumentLang(lang);
+            });
         this.router.events
             .pipe(
                 filter((e) => e instanceof NavigationEnd),
@@ -116,6 +120,7 @@ export class AppComponent implements OnInit {
 
     readonly paletteQuery = signal('');
     readonly paletteActiveIndex = signal(0);
+    private lastPalettePointerPos: { x: number; y: number } | null = null;
 
     private static readonly NARROW_BREAKPOINT = 900;
 
@@ -190,7 +195,7 @@ export class AppComponent implements OnInit {
 
     readonly versionLabel = computed(() => {
         const version = this.updateStatus().currentVersion;
-        return version ? `v${version}` : 'v0.7.0';
+        return version ? `v${version}` : 'v0.8.0';
     });
 
     readonly favoriteServerCount = computed(
@@ -215,6 +220,10 @@ export class AppComponent implements OnInit {
 
     private syncShellRouteFlags(url: string): void {
         this.shellState.setIsServersRoute(url.startsWith('/servers'));
+    }
+
+    private syncDocumentLang(lang: string): void {
+        document.documentElement.lang = lang.startsWith('zh') ? 'zh-CN' : 'en';
     }
 
     @HostListener('window:resize')
@@ -346,6 +355,7 @@ export class AppComponent implements OnInit {
             return 'menu.mods';
         }
         if (path.startsWith('/data')) return 'menu.data';
+        if (path.startsWith('/saves')) return 'menu.saves';
         if (path.startsWith('/dashboard')) return 'menu.dashboard';
         if (path.startsWith('/servers')) return 'menu.servers';
         if (path.startsWith('/players')) return 'menu.players';
@@ -514,6 +524,16 @@ export class AppComponent implements OnInit {
     onPaletteInput(value: string): void {
         this.paletteQuery.set(value);
         this.paletteActiveIndex.set(0);
+        this.scrollPaletteItemIntoView(0, this.paletteItems().length);
+    }
+
+    onPalettePointerMove(index: number, event: PointerEvent): void {
+        const last = this.lastPalettePointerPos;
+        if (last && last.x === event.clientX && last.y === event.clientY) {
+            return;
+        }
+        this.lastPalettePointerPos = { x: event.clientX, y: event.clientY };
+        this.paletteActiveIndex.set(index);
     }
 
     onPaletteKeydown(event: KeyboardEvent): void {
@@ -521,19 +541,40 @@ export class AppComponent implements OnInit {
         if (event.key === 'ArrowDown') {
             event.preventDefault();
             if (list.length) {
-                this.paletteActiveIndex.update((i) => (i + 1) % list.length);
+                const next = (this.paletteActiveIndex() + 1) % list.length;
+                this.paletteActiveIndex.set(next);
+                this.scrollPaletteItemIntoView(next, list.length);
             }
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
             if (list.length) {
-                this.paletteActiveIndex.update(
-                    (i) => (i - 1 + list.length) % list.length,
-                );
+                const next =
+                    (this.paletteActiveIndex() - 1 + list.length) % list.length;
+                this.paletteActiveIndex.set(next);
+                this.scrollPaletteItemIntoView(next, list.length);
             }
         } else if (event.key === 'Enter') {
             event.preventDefault();
             const item = list[this.paletteActiveIndex()];
             if (item) this.executePaletteItem(item);
+        }
+    }
+
+    private scrollPaletteItemIntoView(index: number, total: number): void {
+        if (total === 0) return;
+        const listEl = document.getElementById('app-palette-list');
+        if (!listEl) return;
+        if (index === 0) {
+            listEl.scrollTop = 0;
+            return;
+        }
+        if (index === total - 1) {
+            listEl.scrollTop = listEl.scrollHeight;
+            return;
+        }
+        const itemEl = listEl.children.item(index);
+        if (itemEl instanceof HTMLElement) {
+            itemEl.scrollIntoView({ block: 'nearest' });
         }
     }
 
@@ -545,6 +586,7 @@ export class AppComponent implements OnInit {
     openCommandPalette(): void {
         this.paletteQuery.set('');
         this.paletteActiveIndex.set(0);
+        this.lastPalettePointerPos = null;
         this.shellState.toggleCommandPalette(true);
         setTimeout(() => {
             document.getElementById('app-palette-input')?.focus();
@@ -640,6 +682,7 @@ export class AppComponent implements OnInit {
         // Esc: close shortcuts modal -> palette -> drawer, one layer at a
         // time; also collapses the <=900px temp rail expansion.
         if (event.key === 'Escape') {
+            if (event.defaultPrevented) return;
             this.onEscape();
         }
     }

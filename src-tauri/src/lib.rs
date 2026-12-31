@@ -4,9 +4,11 @@ mod game_log;
 mod hotkeys;
 mod items;
 mod localization;
+mod maps;
 mod ping;
 pub mod rext;
 mod rwrmi;
+mod saves;
 mod steam_detect;
 mod steam_launch;
 pub mod steam_library;
@@ -14,13 +16,14 @@ mod steam_registry;
 mod utils;
 mod version_check;
 mod weapons;
+mod workshop_media;
 
 pub use events::ScanEvent;
 
+use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tauri::Manager;
-use tauri_plugin_http::reqwest::{Client, Url};
 
 /// System theme detection result
 #[derive(Debug, Serialize, Deserialize)]
@@ -329,32 +332,14 @@ async fn proxy_fetch(url: &str, timeout_ms: Option<u64>) -> Result<String, Strin
     }
 }
 
-/// Get project changelog from bundled CHANGELOG.md
+/// Embedded copy of the repository `CHANGELOG.md` so About never breaks in
+/// packaged builds, portable executables, or when dev cwd differs from root.
+const EMBEDDED_CHANGELOG: &str = include_str!("../../CHANGELOG.md");
+
+/// Get project changelog from embedded CHANGELOG.md
 #[tauri::command]
-async fn get_changelog(app: tauri::AppHandle) -> Result<String, String> {
-    use std::fs;
-    use tauri::Manager;
-
-    // Try resolving via Tauri's Resource base directory (works for both dev & production)
-    let resolved = app
-        .path()
-        .resolve("CHANGELOG.md", tauri::path::BaseDirectory::Resource);
-
-    let path = match resolved {
-        Ok(p) if p.exists() => p,
-        _ => {
-            // Fallback: current working dir (dev mode when cwd is project root)
-            std::env::current_dir()
-                .map_err(|e| format!("Failed to get current dir: {}", e))?
-                .join("CHANGELOG.md")
-        }
-    };
-
-    if !path.exists() {
-        return Err("CHANGELOG.md not found".to_string());
-    }
-
-    fs::read_to_string(path).map_err(|e| format!("Failed to read CHANGELOG.md: {}", e))
+async fn get_changelog() -> Result<String, String> {
+    Ok(EMBEDDED_CHANGELOG.to_string())
 }
 
 /// Check if a directory path exists on disk
@@ -392,6 +377,7 @@ pub fn run() {
             rwrmi::archive_mod,
             rwrmi::list_mod_archives,
             rwrmi::delete_mod_archive,
+            rwrmi::rwrmi_open_archive_dir,
             hotkeys::read_hotkeys,
             hotkeys::parse_hotkeys,
             hotkeys::generate_hotkeys,
@@ -402,6 +388,10 @@ pub fn run() {
             hotkeys::import_profile,
             hotkeys::open_hotkeys_in_editor,
             game_log::reveal_rwr_game_log,
+            saves::read_local_saves,
+            saves::reveal_save_folder,
+            maps::get_map_preview,
+            maps::reveal_map_folder,
             weapons::validate_game_path,
             weapons::scan_weapons,
             weapons::scan_weapons_collect,
@@ -427,6 +417,9 @@ pub fn run() {
             rext::commands::rext_package_preview,
             rext::commands::rext_open_backups,
             rext::commands::rext_prune_backups,
+            rext::commands::rext_list_plugin_files,
+            rext::commands::rext_read_plugin_file,
+            rext::commands::rext_open_plugin_dir,
             rext::commands::rext_enable_core,
             rext::commands::rext_disable_core,
             rext::commands::rext_uninstall_core,
@@ -437,7 +430,8 @@ pub fn run() {
             version_check::get_update_status,
             version_check::trigger_version_check,
             version_check::dismiss_update,
-            version_check::open_releases_url
+            version_check::open_releases_url,
+            workshop_media::discover_workshop_media
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

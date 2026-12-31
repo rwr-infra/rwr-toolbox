@@ -30,7 +30,14 @@ import { RextAvailablePanelComponent } from './rext-available-panel.component';
 import { RextCorePanelComponent } from './rext-core-panel.component';
 import { promptCascadeDisable, promptOrderConflict } from './rext-dialogs';
 import { RextErrorAlertComponent } from './rext-error-alert.component';
-import { RextPluginsPanelComponent } from './rext-plugins-panel.component';
+import {
+    RextFilesModalComponent,
+    type RextFilesModalTarget,
+} from './rext-files-modal.component';
+import {
+    RextPluginsPanelComponent,
+    type RextPluginFilesRequest,
+} from './rext-plugins-panel.component';
 import {
     RextUninstallModalComponent,
     type RextUninstallOptions,
@@ -86,6 +93,7 @@ interface RextCoreGate {
         RextPluginsPanelComponent,
         RextAvailablePanelComponent,
         RextUninstallModalComponent,
+        RextFilesModalComponent,
     ],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext.component.html',
@@ -117,6 +125,12 @@ export class RextComponent implements OnInit {
 
     /** Uninstall confirmation modal target (`isCore` selects the core flow). */
     readonly uninstallTarget = signal<RextUninstallTarget | null>(null);
+
+    /** Plugin config/log viewer modal target. */
+    readonly filesModalTarget = signal<RextFilesModalTarget | null>(null);
+
+    /** Bumped after a selected batch install finishes cleanly to clear checkboxes. */
+    readonly selectionClearVersion = signal(0);
 
     /** Active one-click install-all progress (`current/total · name`). */
     readonly installAllProgress = signal<{
@@ -153,6 +167,30 @@ export class RextComponent implements OnInit {
     );
 
     readonly warnings = computed(() => this.scan()?.warnings ?? []);
+
+    readonly updatablePackages = this.rextService.updatablePackagesSig;
+    readonly hasCoreUpdate = computed(() =>
+        this.updatablePackages().some((pkg) => pkg.kind === 'core'),
+    );
+    readonly actionableUpdates = computed(() => {
+        const updates = this.updatablePackages();
+        const hasCore = this.hasCoreUpdate();
+        if (!hasCore && this.coreGate() !== null) {
+            return [];
+        }
+        // When a core upgrade is included, plugins are evaluated against the
+        // incoming core during execution (matching `planRextInstallAll`).
+        if (hasCore) {
+            return updates;
+        }
+        return updates.filter((pkg) => pkg.kind === 'core' || pkg.compatible);
+    });
+    readonly visibleUpdates = computed(() =>
+        this.updatablePackages().slice(0, 3),
+    );
+    readonly hiddenUpdateCount = computed(() =>
+        Math.max(0, this.updatablePackages().length - 3),
+    );
 
     /**
      * Hard gate over sub-plugin operations: plugins only load while RExtCore
@@ -232,12 +270,31 @@ export class RextComponent implements OnInit {
      * already dropped the loading flag; otherwise the follow-up scan would be
      * marked as finished by the mutation teardown.
      */
-    private refreshAfterMutation(): void {
+    private refreshAfterMutation(preserveError: RextError | null = null): void {
         // A committed mutation may have written a transaction backup: enforce
         // the retention limit once per operation (TASK #2). The prune is
         // best-effort and never blocks the refresh below.
         this.rextService.pruneBackups(this.backupLimit());
-        queueMicrotask(() => this.refresh());
+        queueMicrotask(() => {
+            this.rextService
+                .scan({
+                    preserveOnError: preserveError !== null,
+                    preserveError,
+                })
+                .subscribe(() => {
+                    if (preserveError) {
+                        const scanError = this.error();
+                        if (scanError) {
+                            this.rextService.setError({
+                                ...preserveError,
+                                message: `${preserveError.message} (${scanError.message})`,
+                            });
+                        } else {
+                            this.rextService.setError(preserveError);
+                        }
+                    }
+                });
+        });
     }
 
     /**
@@ -364,28 +421,159 @@ export class RextComponent implements OnInit {
             return;
         }
 
+        await this.runInstallPlan(plan.steps);
+    }
+
+    /**
+     * Install a user-selected subset of available packages.
+     * - Never auto-adds an unchecked active core update.
+     * - Includes transitive compatible dependencies that exist in `view.available`.
+     * - Preserves selections and backend errors if planning or any step fails.
+     */
+    async onInstallSelected(selected: RextAvailableView[]): Promise<void> {
+        const view = this.scan();
+        if (!view || this.busy() || selected.length === 0) {
+            return;
+        }
+
+        const installedByKey = new Map(
+            view.plugins.map((p) => [p.name.toLowerCase(), p]),
+        );
+        const availablePluginsByKey = new Map<string, RextAvailableView>();
+        for (const pkg of view.available) {
+            if (pkg.kind !== 'plugin' || !pkg.compatible) continue;
+            const installed = installedByKey.get(pkg.name.toLowerCase());
+            // Skip older/no-op Workshop manifests whose dependencies no longer apply.
+            if (
+                installed &&
+                !pkg.needsUpdate &&
+                (installed.status === 'enabled' ||
+                    installed.status === 'broken')
+            ) {
+                continue;
+            }
+            availablePluginsByKey.set(pkg.name.toLowerCase(), pkg);
+        }
+
+        const scopedPaths = new Set<string>(selected.map((pkg) => pkg.path));
+        const queue = [...selected];
+        while (queue.length > 0) {
+            const current = queue.shift()!;
+            const installedCurrent = installedByKey.get(
+                current.name.toLowerCase(),
+            );
+            // Enable-only installed plugins validate against the installed state,
+            // not an older Workshop manifest carrying obsolete dependencies.
+            if (
+                current.kind === 'plugin' &&
+                installedCurrent &&
+                !current.needsUpdate
+            ) {
+                continue;
+            }
+            for (const dep of current.dependencies ?? []) {
+                const depKey = dep.toLowerCase();
+                const installedDep = installedByKey.get(depKey);
+                // Do not auto-upgrade any unchecked installed dependency
+                // (even if disabled, a Workshop major bump may violate the
+                // selected plugin's declared version range).
+                if (installedDep && installedDep.status !== 'broken') {
+                    continue;
+                }
+                const depPkg = availablePluginsByKey.get(depKey);
+                if (depPkg && !scopedPaths.has(depPkg.path)) {
+                    scopedPaths.add(depPkg.path);
+                    queue.push(depPkg);
+                }
+            }
+        }
+
+        const scopedAvailable = view.available.filter((pkg) =>
+            scopedPaths.has(pkg.path),
+        );
+        // Hide an already-active core's unchecked update from `planRextInstallAll`.
+        const coreSelected = selected.some((pkg) => pkg.kind === 'core');
+        const plan = planRextInstallAll({
+            ...view,
+            available: coreSelected
+                ? scopedAvailable
+                : scopedAvailable.filter((pkg) => pkg.kind !== 'core'),
+        });
+        if (plan.error) {
+            this.rextService.setError(this.formatInstallAllError(plan.error));
+            return;
+        }
+        if (plan.steps.length === 0) {
+            return;
+        }
+
+        const ok = await this.runInstallPlan(plan.steps);
+        if (ok) {
+            this.selectionClearVersion.update((v) => v + 1);
+        }
+    }
+
+    private async runInstallPlan(
+        steps: RextInstallAllStep[],
+        preserveEnabledState = false,
+    ): Promise<boolean> {
         this.rextService.clearError();
-        const total = plan.steps.length;
+        const total = steps.length;
+        let committedAny = false;
+        let failure: RextError | null = null;
         try {
             for (let index = 0; index < total; index += 1) {
-                const step = plan.steps[index]!;
+                const step = steps[index]!;
                 this.installAllProgress.set({
                     current: index + 1,
                     total,
                     name: step.name,
                 });
-                const result = await this.executeInstallAllStep(step);
+                const result = await this.executeInstallAllStep(
+                    step,
+                    preserveEnabledState,
+                );
                 if (!result) {
-                    return;
+                    failure = this.error();
+                    return false;
+                }
+                committedAny = true;
+                // `rext_install` succeeds at IPC level when install commits but enable fails.
+                if (
+                    step.kind === 'install-plugin' &&
+                    typeof result === 'object' &&
+                    'enableError' in result &&
+                    result.enableError
+                ) {
+                    failure = result.enableError as RextError;
+                    this.rextService.setError(failure);
+                    return false;
                 }
             }
+            return true;
         } finally {
             this.installAllProgress.set(null);
-            this.refreshAfterMutation();
+            if (committedAny || !failure) {
+                this.refreshAfterMutation(failure);
+            }
         }
     }
 
-    private executeInstallAllStep(step: RextInstallAllStep): Promise<unknown> {
+    openPluginFiles(request: RextPluginFilesRequest): void {
+        this.filesModalTarget.set({
+            pluginName: request.plugin.name,
+            kind: request.kind,
+        });
+    }
+
+    closePluginFiles(): void {
+        this.filesModalTarget.set(null);
+    }
+
+    private executeInstallAllStep(
+        step: RextInstallAllStep,
+        preserveEnabledState = false,
+    ): Promise<unknown> {
         switch (step.kind) {
             case 'install-core':
                 return firstValueFrom(this.rextService.installCore(step.path));
@@ -395,7 +583,7 @@ export class RextComponent implements OnInit {
                 return firstValueFrom(this.rextService.enableCore());
             case 'install-plugin':
                 return firstValueFrom(
-                    this.rextService.install(step.path, true),
+                    this.rextService.install(step.path, !preserveEnabledState),
                 );
             case 'enable-plugin':
                 return firstValueFrom(this.rextService.enable(step.name));
@@ -543,6 +731,44 @@ export class RextComponent implements OnInit {
             // Deferred so the mutation's `finalize` has dropped the loading
             // flag before the dialog takes its own hold.
             queueMicrotask(() => void this.confirmOrderConflict(next, pairs));
+        });
+    }
+
+    /**
+     * Update all actionable local packages without changing enabled/disabled
+     * state and without clearing unrelated checkboxes in the available panel.
+     */
+    async onUpdateAll(): Promise<void> {
+        const view = this.scan();
+        const targets = this.actionableUpdates();
+        if (!view || this.busy() || targets.length === 0) {
+            return;
+        }
+        const plan = planRextInstallAll({
+            ...view,
+            available: targets,
+        });
+        if (plan.error) {
+            this.rextService.setError(this.formatInstallAllError(plan.error));
+            return;
+        }
+        const updateSteps = plan.steps.filter(
+            (step) =>
+                step.kind === 'update-core' || step.kind === 'install-plugin',
+        );
+        if (updateSteps.length === 0) {
+            return;
+        }
+        await this.runInstallPlan(updateSteps, true);
+    }
+
+    onJumpToAvailable(): void {
+        const prefersReduced =
+            typeof window !== 'undefined' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        document.getElementById('rext-available-panel')?.scrollIntoView({
+            behavior: prefersReduced ? 'auto' : 'smooth',
+            block: 'start',
         });
     }
 

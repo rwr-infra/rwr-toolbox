@@ -292,5 +292,18 @@ pub fn delete_mod_archive(path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Tauri command: open the configured RWRMI mod archive directory in the file manager.
+#[tauri::command]
+pub fn rwrmi_open_archive_dir(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let native = crate::utils::native_separators(Path::new(&path));
+    if !native.is_dir() {
+        return Err("rwrmi.archive_dir_missing".to_string());
+    }
+    app.opener()
+        .open_path(native.to_string_lossy().to_string(), None::<String>)
+        .map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod tests;

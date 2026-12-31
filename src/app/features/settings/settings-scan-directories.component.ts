@@ -14,10 +14,7 @@ import { LucideDynamicIcon } from '@lucide/angular';
 import { open } from '@tauri-apps/plugin-dialog';
 import { DirectoryService } from './services/directory.service';
 import { SettingsService } from '../../core/services/settings.service';
-import {
-    EmptyStateComponent,
-    SectionTitleComponent,
-} from '../../shared/components';
+import { EmptyStateComponent } from '../../shared/components';
 
 /**
  * Scan directory list inside the Directory Management card.
@@ -30,7 +27,6 @@ import {
         TranslocoPipe,
         LucideDynamicIcon,
         EmptyStateComponent,
-        SectionTitleComponent,
     ],
     providers: [DatePipe],
     changeDetection: ChangeDetectionStrategy.Eager,

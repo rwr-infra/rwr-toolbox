@@ -162,3 +162,33 @@ export type ScanState =
     | 'scanning' // Currently scanning directories
     | 'completed' // All directories scanned
     | 'partial'; // Some directories failed, others succeeded
+
+/**
+ * One unpacked game package found inside `<workshop_item>/media/packages/<name>`.
+ */
+export interface WorkshopMediaPackage {
+    /** Directory name under `media/packages/` (matches Weapon/Item.packageName). */
+    name: string;
+    /** Whether `package_config.xml` exists at the package root. */
+    hasConfig: boolean;
+    weaponCount: number;
+    itemCount: number;
+    mapCount: number;
+    fileCount: number;
+    sizeBytes: number;
+}
+
+/**
+ * One auto-detected Steam Workshop item containing unpacked `media/packages/*`.
+ */
+export interface WorkshopMediaSource {
+    itemId: string;
+    path: string;
+    sizeBytes: number;
+    modifiedMs: number;
+    weaponCount: number;
+    itemCount: number;
+    mapCount: number;
+    fileCount: number;
+    packages: WorkshopMediaPackage[];
+}

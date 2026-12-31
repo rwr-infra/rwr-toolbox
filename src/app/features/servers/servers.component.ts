@@ -31,15 +31,18 @@ import {
 import { PingService } from '../../core/services/ping.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { SERVER_COLUMNS } from './server-columns';
+import { getCapacityBadgeClass, getCapacityTitle } from './server-capacity';
 import { getServerType } from './server-type';
 import { ScrollingModeService } from '../shared/services/scrolling-mode.service';
 import { buildSteamLaunchArgsText } from '../settings/services/steam-launch.constants';
 import {
     EmptyStateComponent,
+    MapPreviewModalComponent,
     PageHeaderComponent,
     PaginationComponent,
     PingCellComponent,
 } from '../../shared/components';
+import type { MapPreviewTarget } from '../../shared/services/map-preview.service';
 import { HighlightPipe } from '../../shared/pipes/highlight.pipe';
 
 /**
@@ -53,6 +56,7 @@ import { HighlightPipe } from '../../shared/pipes/highlight.pipe';
         TranslocoDirective,
         TranslocoPipe,
         EmptyStateComponent,
+        MapPreviewModalComponent,
         PageHeaderComponent,
         PaginationComponent,
         PingCellComponent,
@@ -86,10 +90,13 @@ export class ServersComponent implements OnInit, OnDestroy {
     joinErrorKey = signal<string | null>(null);
     selectedServerId = signal<string | null>(null);
     pingingServerIds = signal<Set<string>>(new Set());
+    private batchPingingIds = signal<Set<string>>(new Set());
+    readonly mapPreviewTarget = signal<MapPreviewTarget | null>(null);
 
     /** In-flight server list request; replaced on refresh, stopped on destroy. */
     private fetchSubscription: Subscription | null = null;
     private autoPingSubscription: Subscription | null = null;
+    private batchPingGen = 0;
     private rowPingSubscriptions = new Map<string, Subscription>();
 
     // Column configuration
@@ -190,7 +197,7 @@ export class ServersComponent implements OnInit, OnDestroy {
                     ),
                 });
                 if (this.settingsService.settings().enablePing) {
-                    this.onPingServers();
+                    this.onPingServers(false);
                 }
             },
             error: (err) => {
@@ -226,6 +233,19 @@ export class ServersComponent implements OnInit, OnDestroy {
 
     isSelected(serverId: string): boolean {
         return this.selectedServerId() === serverId;
+    }
+
+    onPreviewMap(server: Server, event?: Event): void {
+        event?.stopPropagation();
+        if (!server.mapId) return;
+        this.mapPreviewTarget.set({
+            mapName: server.map || server.mapId,
+            mapId: server.mapId,
+        });
+    }
+
+    closeMapPreview(): void {
+        this.mapPreviewTarget.set(null);
     }
 
     /**
@@ -299,20 +319,33 @@ export class ServersComponent implements OnInit, OnDestroy {
     onPageChange(page: number) {
         this.pagination.update((p) => ({ ...p, currentPage: page }));
         if (this.settingsService.settings().enablePing) {
-            this.onPingServers();
+            this.onPingServers(false);
         }
     }
 
     /**
-     * Ping all visible servers
+     * Ping visible servers. Auto-ping passes `force = false` so rows already
+     * measured in this session are skipped on route re-entry or page revisit;
+     * the manual "Ping All" button passes `force = true`.
      */
-    onPingServers() {
+    onPingServers(force = true) {
+        // Cancel any previous page batch even when the new page needs 0 pings.
+        this.autoPingSubscription?.unsubscribe();
+        this.autoPingSubscription = null;
+
         const seen = new Set<string>();
         const serversToPing = this.paginatedServers()
             .filter((s) => Boolean(s.address && s.port))
             .filter((s) => {
                 if (seen.has(s.id)) return false;
                 seen.add(s.id);
+                if (
+                    !force &&
+                    (this.serverService.hasPingResult(s.id) ||
+                        this.isServerPinging(s.id))
+                ) {
+                    return false;
+                }
                 return true;
             })
             .map((s) => ({
@@ -323,16 +356,30 @@ export class ServersComponent implements OnInit, OnDestroy {
             return;
         }
 
-        this.autoPingSubscription?.unsubscribe();
+        const batchIds = serversToPing.map((s) => `${s.address}:${s.port}`);
+        const requestGens = this.serverService.beginPingRequests(batchIds);
+        const myBatchGen = ++this.batchPingGen;
+        this.batchPingingIds.set(new Set(batchIds));
         this.autoPingSubscription = this.pingService
-            .pingServers(serversToPing)
-            .subscribe((results) => {
-                results.forEach((result) => {
-                    this.serverService.updateServerPing(
-                        result.address,
-                        result.ping,
-                    );
-                });
+            .pingServersStream(serversToPing)
+            .pipe(
+                finalize(() => {
+                    if (this.batchPingGen === myBatchGen) {
+                        this.batchPingingIds.set(new Set());
+                        this.autoPingSubscription = null;
+                    }
+                }),
+            )
+            .subscribe((result) => {
+                if (this.batchPingGen === myBatchGen) {
+                    this.batchPingingIds.update((prev) => {
+                        if (!prev.has(result.address)) return prev;
+                        const next = new Set(prev);
+                        next.delete(result.address);
+                        return next;
+                    });
+                }
+                this.serverService.updateServerPings([result], requestGens);
             });
     }
 
@@ -340,7 +387,10 @@ export class ServersComponent implements OnInit, OnDestroy {
      * Check whether a single server ping request is currently running
      */
     isServerPinging(serverId: string): boolean {
-        return this.pingingServerIds().has(serverId);
+        return (
+            this.pingingServerIds().has(serverId) ||
+            this.batchPingingIds().has(serverId)
+        );
     }
 
     /**
@@ -362,6 +412,7 @@ export class ServersComponent implements OnInit, OnDestroy {
             return next;
         });
 
+        const requestGens = this.serverService.beginPingRequests([server.id]);
         const sub = this.pingService
             .pingServer(server.address, server.port)
             .pipe(
@@ -375,10 +426,7 @@ export class ServersComponent implements OnInit, OnDestroy {
                 }),
             )
             .subscribe((result) => {
-                this.serverService.updateServerPing(
-                    result.address,
-                    result.ping,
-                );
+                this.serverService.updateServerPings([result], requestGens);
             });
         this.rowPingSubscriptions.set(server.id, sub);
     }
@@ -523,44 +571,11 @@ export class ServersComponent implements OnInit, OnDestroy {
         }
     }
 
-    /**
-     * Capacity tag-mono modifier classes (colored by occupancy).
-     */
-    getCapacityBadgeClass(server: Server): string {
-        const { currentPlayers, maxPlayers } = server;
-        const occupancy = maxPlayers > 0 ? currentPlayers / maxPlayers : 0;
-
-        if (currentPlayers === 0) return '';
-        if (occupancy >= 1.0 || currentPlayers >= maxPlayers) return 'tag-err';
-        if (occupancy >= 0.8) return 'tag-warn';
-        // >=60% gets info (blue): the theme maps secondary to the same amber
-        // as warning, so it could not be told apart from the >=80% tier.
-        if (occupancy >= 0.6) return 'tag-info';
-        return 'tag-ok';
-    }
+    readonly getCapacityBadgeClass = getCapacityBadgeClass;
+    readonly getCapacityTitle = getCapacityTitle;
 
     resolveServerType(server: Server): ServerType {
         return getServerType(server);
-    }
-
-    /**
-     * i18n key + params for the capacity badge tooltip, translated in the
-     * template (transloco pipe).
-     */
-    getCapacityTitle(server: Server): {
-        key: string;
-        params: Record<string, number | string>;
-    } {
-        const { currentPlayers, maxPlayers } = server;
-        const occupancy = maxPlayers > 0 ? currentPlayers / maxPlayers : 0;
-        if (currentPlayers === 0)
-            return { key: 'servers.capacity_empty', params: {} };
-        if (occupancy >= 1.0 || currentPlayers >= maxPlayers)
-            return { key: 'servers.capacity_full', params: {} };
-        return {
-            key: 'servers.capacity_percent',
-            params: { percent: Math.round(occupancy * 100) },
-        };
     }
 
     /**

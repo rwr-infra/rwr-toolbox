@@ -40,33 +40,80 @@
                     available().length
                 }}</span>
             </app-section-title>
-            @if (installAllCount() > 0 || installAllActive()) {
-                <button
-                    type="button"
-                    class="btn btn-primary btn-sm whitespace-nowrap"
-                    [disabled]="loading()"
-                    [attr.aria-busy]="installAllActive()"
-                    [title]="t('rext.available.installAllHint')"
-                    (click)="installAll.emit()"
-                >
-                    @if (installAllActive()) {
-                        <span
-                            class="loading loading-spinner loading-xs shrink-0"
-                        ></span>
-                    } @else {
+            <div class="flex flex-wrap items-center gap-2">
+                @if (selectablePackages().length > 0) {
+                    <label
+                        class="flex cursor-pointer items-center gap-1.5 text-xs text-base-content/70 select-none"
+                    >
+                        <input
+                            type="checkbox"
+                            class="checkbox checkbox-primary checkbox-xs"
+                            [checked]="allSelected()"
+                            [disabled]="loading()"
+                            (change)="toggleSelectAll()"
+                        />
+                        <span>{{ t('rext.available.selectAll') }}</span>
+                    </label>
+                }
+                @if (selectedPackages().length > 0) {
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-sm whitespace-nowrap"
+                        [disabled]="loading()"
+                        (click)="onInstallSelected()"
+                    >
                         <svg
-                            lucideIcon="layers"
+                            lucideIcon="download"
                             class="h-3.5 w-3.5 shrink-0"
                         ></svg>
-                    }
-                    <span>{{
-                        t('rext.available.installAll', {
-                            count: installAllCount(),
-                        })
-                    }}</span>
-                </button>
-            }
+                        <span>{{
+                            t('rext.available.installSelected', {
+                                count: selectedPackages().length,
+                            })
+                        }}</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-sm whitespace-nowrap"
+                        [disabled]="loading()"
+                        (click)="clearSelection()"
+                    >
+                        {{ t('rext.available.clearSelection') }}
+                    </button>
+                }
+                @if (installAllCount() > 0 || installAllActive()) {
+                    <button
+                        type="button"
+                        class="btn btn-sm whitespace-nowrap"
+                        [class.btn-primary]="selectedPackages().length === 0"
+                        [disabled]="loading()"
+                        [attr.aria-busy]="installAllActive()"
+                        [title]="t('rext.available.installAllHint')"
+                        (click)="installAll.emit()"
+                    >
+                        @if (installAllActive()) {
+                            <span
+                                class="loading loading-spinner loading-xs shrink-0"
+                            ></span>
+                        } @else {
+                            <svg
+                                lucideIcon="layers"
+                                class="h-3.5 w-3.5 shrink-0"
+                            ></svg>
+                        }
+                        <span>{{
+                            t('rext.available.installAll', {
+                                count: installAllCount(),
+                            })
+                        }}</span>
+                    </button>
+                }
+            </div>
         </div>
+
+        <p class="sr-only" role="status" aria-live="polite">
+            {{ copyAnnouncement() }}
+        </p>
 
         @if (
             workshopDirs().length === 0 &&
@@ -104,13 +151,22 @@
                         class="flex flex-wrap items-start justify-between gap-3 border-b border-subtle px-3.5 py-2.5 transition-colors last:border-b-0 hover-surface"
                     >
                         <div class="flex min-w-0 flex-1 items-start gap-3">
+                            <input
+                                type="checkbox"
+                                class="checkbox checkbox-primary checkbox-xs mt-1.5 shrink-0"
+                                [checked]="isSelected(pkg)"
+                                [disabled]="loading() || !isSelectable(pkg)"
+                                [attr.aria-label]="pkg.name"
+                                (change)="toggleSelect(pkg)"
+                            />
                             <app-rext-preview
                                 [path]="pkg.path"
+                                [label]="pkg.name"
                             ></app-rext-preview>
                             <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <p
-                                        class="min-w-0 truncate text-sm font-medium text-base-content"
+                                        class="min-w-0 truncate text-sm font-semibold text-base-content"
                                         [title]="pkg.name"
                                     >
                                         {{ pkg.name }}
@@ -148,11 +204,85 @@
                                         </span>
                                     }
                                 </div>
-                                <p
-                                    class="mt-1 break-all font-mono text-xs text-base-content/50"
+                                @if (
+                                    pkg.description
+                                        | rextDescription: activeLang();
+                                    as desc
+                                ) {
+                                    <p
+                                        class="mt-1 wrap-anywhere text-sm leading-relaxed text-base-content/70"
+                                    >
+                                        {{ desc }}
+                                    </p>
+                                }
+                                <div
+                                    class="mt-1 flex min-w-0 items-center gap-1.5"
                                 >
-                                    {{ pkg.path }}
-                                </p>
+                                    @if (
+                                        packageSourceLabel(pkg);
+                                        as sourceLabel
+                                    ) {
+                                        <span
+                                            class="min-w-0 max-w-[10rem] truncate font-mono text-xs text-muted"
+                                            [title]="sourceLabel"
+                                        >
+                                            {{ sourceLabel }}
+                                        </span>
+                                        <span
+                                            class="shrink-0 text-xs text-muted"
+                                            aria-hidden="true"
+                                            >·</span
+                                        >
+                                    }
+                                    <span
+                                        class="min-w-0 truncate font-mono text-xs text-muted"
+                                        [title]="pkg.path"
+                                    >
+                                        {{ packageFileName(pkg.path) }}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        class="btn btn-ghost btn-xs btn-square shrink-0 text-muted hover:text-base-content"
+                                        [title]="
+                                            t('rext.available.copyPathTitle', {
+                                                path: pkg.path,
+                                            })
+                                        "
+                                        [attr.aria-label]="
+                                            t('rext.available.copyPath', {
+                                                name: pkg.name,
+                                            })
+                                        "
+                                        (click)="onCopyPath(pkg)"
+                                    >
+                                        <svg
+                                            [lucideIcon]="
+                                                copiedPath() === pkg.path
+                                                    ? 'check'
+                                                    : copyFailedPath() ===
+                                                        pkg.path
+                                                      ? 'alert-circle'
+                                                      : 'copy'
+                                            "
+                                            class="h-3.5 w-3.5"
+                                            [class.text-success]="
+                                                copiedPath() === pkg.path
+                                            "
+                                            [class.text-error]="
+                                                copyFailedPath() === pkg.path
+                                            "
+                                        ></svg>
+                                    </button>
+                                </div>
+                                @if (copyFailedPath() === pkg.path) {
+                                    <p class="mt-0.5 text-xs text-error">
+                                        {{
+                                            t('rext.available.copyPathFailed', {
+                                                name: pkg.name,
+                                            })
+                                        }}
+                                    </p>
+                                }
                             </div>
                         </div>
 
@@ -162,9 +292,13 @@
                             <!-- Installing/updating the core is the action that
                                  lifts the hard gate, so only sub-plugin
                                  packages stay locked while it is active. -->
+                            @let action = packageAction(pkg);
                             <button
                                 type="button"
-                                class="btn btn-primary btn-sm whitespace-nowrap"
+                                class="btn btn-sm whitespace-nowrap"
+                                [class.btn-primary]="
+                                    action === 'install' || action === 'update'
+                                "
                                 (click)="onInstall(pkg, false)"
                                 [disabled]="
                                     loading() ||
@@ -173,14 +307,14 @@
                                 "
                             >
                                 <svg
-                                    lucideIcon="download"
+                                    [lucideIcon]="
+                                        action === 'reinstall'
+                                            ? 'refresh-cw'
+                                            : 'download'
+                                    "
                                     class="h-3.5 w-3.5 shrink-0"
                                 ></svg>
-                                {{
-                                    pkg.kind === 'core' && hasCore()
-                                        ? t('rext.core.update')
-                                        : t('rext.install')
-                                }}
+                                {{ t(actionLabelKey(pkg)) }}
                             </button>
                             @if (pkg.kind !== 'core') {
                                 <button
@@ -195,7 +329,7 @@
                                         lucideIcon="play"
                                         class="h-3.5 w-3.5 shrink-0"
                                     ></svg>
-                                    {{ t('rext.installAndEnable') }}
+                                    {{ t(actionAndEnableLabelKey(pkg)) }}
                                 </button>
                             }
                             @if (pkg.workshopItemId) {

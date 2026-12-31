@@ -64,6 +64,7 @@ pub use self::core::{disable_rext_core, enable_rext_core, uninstall_rext_core};
 pub use self::core_install::install_rext_core;
 pub use self::core_update::update_rext_core;
 pub use self::error::{ConflictSource, InstallerError};
+pub(crate) use self::fs_util::ensure_directory_if_present;
 pub use self::report::{
     CoreInstallReport, CoreToggleReport, CoreUninstallReport, CoreUpdateReport, DisableReport,
     EnableReport, GameFileInstall, GameFileOutcome, InstallAndEnableReport, InstallReport,

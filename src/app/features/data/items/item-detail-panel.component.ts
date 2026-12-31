@@ -6,13 +6,6 @@ import {
     output,
     ChangeDetectionStrategy,
 } from '@angular/core';
-import {
-    animate,
-    state,
-    style,
-    transition,
-    trigger,
-} from '@angular/animations';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
 import {
@@ -42,24 +35,7 @@ interface ItemModifierView {
     standalone: true,
     imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './item-detail-panel.component.html',
-    changeDetection: ChangeDetectionStrategy.Eager,
-    animations: [
-        trigger('slideIn', [
-            transition(':enter', [
-                style({ transform: 'translateX(100%)' }),
-                animate(
-                    '300ms ease-out',
-                    style({ transform: 'translateX(0)' }),
-                ),
-            ]),
-            transition(':leave', [
-                animate(
-                    '250ms ease-in',
-                    style({ transform: 'translateX(100%)' }),
-                ),
-            ]),
-        ]),
-    ],
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ItemDetailPanelComponent {
     private itemIcons = inject(ItemIconCacheService);
@@ -118,7 +94,7 @@ export class ItemDetailPanelComponent {
 
     readonly iconLoading = computed(() => {
         const item = this.item();
-        return item ? this.itemIcons.loadingIcons().has(item.key || '') : false;
+        return item ? this.itemIcons.isLoading(item) : false;
     });
 
     /** Get slot value for display (null-safe for VisualItem) */

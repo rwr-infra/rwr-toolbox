@@ -1,0 +1,210 @@
+<div
+    class="fixed inset-0 z-50 flex items-center justify-center p-4 scrim-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="map-preview-modal-title"
+    (click)="onBackdropClick($event)"
+    *transloco="let t"
+>
+    <div
+        #dialogRoot
+        tabindex="-1"
+        class="flex w-full max-w-4xl flex-col overflow-hidden rounded-box border border-strong bg-base-100 shadow-xl outline-none"
+        [class.h-[85vh]]="!!preview()"
+        [class.max-h-[90vh]]="!preview()"
+    >
+        <!-- Header -->
+        <div
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-subtle bg-elevated px-4 py-2.5 shrink-0"
+        >
+            <div class="flex min-w-0 items-center gap-2.5">
+                <svg
+                    lucideIcon="map"
+                    class="h-4 w-4 shrink-0 text-primary"
+                ></svg>
+                <div class="min-w-0">
+                    <h3
+                        id="map-preview-modal-title"
+                        class="truncate text-sm font-semibold text-base-content"
+                        [title]="target().mapName || target().mapId"
+                    >
+                        {{ target().mapName || target().mapId }}
+                    </h3>
+                    <p
+                        class="truncate font-mono text-xs text-muted"
+                        [title]="target().mapId"
+                    >
+                        {{ target().mapId }}
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-1">
+                @if (preview()) {
+                    <div
+                        class="flex items-center gap-0.5 rounded-field border border-subtle bg-base-100 p-0.5 mr-1"
+                    >
+                        <button
+                            type="button"
+                            class="btn btn-ghost btn-xs btn-square"
+                            [disabled]="zoom() <= 1"
+                            [title]="t('mapPreview.zoomOut')"
+                            [attr.aria-label]="t('mapPreview.zoomOut')"
+                            (click)="zoomOut()"
+                        >
+                            <svg
+                                lucideIcon="zoom-out"
+                                class="h-3.5 w-3.5"
+                            ></svg>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-ghost btn-xs px-1.5 font-mono text-xs tabular-nums"
+                            [title]="t('mapPreview.resetZoom')"
+                            (click)="resetView()"
+                        >
+                            {{ zoomPercent() }}%
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-ghost btn-xs btn-square"
+                            [disabled]="zoom() >= 4"
+                            [title]="t('mapPreview.zoomIn')"
+                            [attr.aria-label]="t('mapPreview.zoomIn')"
+                            (click)="zoomIn()"
+                        >
+                            <svg lucideIcon="zoom-in" class="h-3.5 w-3.5"></svg>
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-ghost btn-xs btn-square"
+                            [title]="t('mapPreview.resetZoom')"
+                            [attr.aria-label]="t('mapPreview.resetZoom')"
+                            (click)="resetView()"
+                        >
+                            <svg lucideIcon="maximize-2" class="h-3 w-3"></svg>
+                        </button>
+                    </div>
+                    <button
+                        type="button"
+                        class="btn btn-sm gap-1.5"
+                        [title]="t('mapPreview.openFolder')"
+                        (click)="onOpenFolder()"
+                    >
+                        <svg lucideIcon="folder-open" class="h-3.5 w-3.5"></svg>
+                        <span class="hidden sm:inline">{{
+                            t('mapPreview.openFolder')
+                        }}</span>
+                    </button>
+                }
+                <button
+                    type="button"
+                    class="btn btn-ghost btn-sm btn-square"
+                    [attr.aria-label]="t('mapPreview.close')"
+                    [title]="t('mapPreview.close')"
+                    (click)="close.emit()"
+                >
+                    <svg lucideIcon="x" class="h-4 w-4"></svg>
+                </button>
+            </div>
+        </div>
+
+        @if (folderErrorKey(); as ferrKey) {
+            <div
+                class="alert-box alert-err mx-3 mt-2 shrink-0 items-center text-xs"
+                role="alert"
+            >
+                <svg
+                    lucideIcon="alert-circle"
+                    class="h-4 w-4 shrink-0 text-error"
+                ></svg>
+                <span>{{ t(ferrKey) }}</span>
+            </div>
+        }
+
+        <!-- Interactive Map Canvas -->
+        <div
+            class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-base-200 p-3 select-none"
+            [class.cursor-grab]="preview() && zoom() > 1 && !dragging()"
+            [class.cursor-grabbing]="dragging()"
+            (wheel)="onWheel($event)"
+            (pointerdown)="onPointerDown($event)"
+            (pointermove)="onPointerMove($event)"
+            (pointerup)="onPointerUp($event)"
+            (pointercancel)="onPointerUp($event)"
+            (dblclick)="resetView()"
+        >
+            @if (loading()) {
+                <div class="flex flex-col items-center gap-2 py-12">
+                    <span class="loading loading-spinner loading-md"></span>
+                    <span class="text-xs text-base-content/70">{{
+                        t('mapPreview.loading')
+                    }}</span>
+                </div>
+            } @else if (!hasGameDir()) {
+                <div class="p-6">
+                    <app-empty-state
+                        icon="folder-open"
+                        size="md"
+                        messageKey="mapPreview.noGameDir.title"
+                        descriptionKey="mapPreview.noGameDir.desc"
+                    >
+                        <button
+                            action
+                            type="button"
+                            class="btn btn-primary btn-sm"
+                            (click)="onGoToSettings()"
+                        >
+                            {{ t('mapPreview.goToSettings') }}
+                        </button>
+                    </app-empty-state>
+                </div>
+            } @else if (errorKey(); as errKey) {
+                <div class="p-6">
+                    <app-empty-state
+                        icon="alert-circle"
+                        size="md"
+                        [messageKey]="errKey"
+                    />
+                </div>
+            } @else if (preview(); as view) {
+                <img
+                    [src]="view.dataUrl"
+                    [alt]="target().mapName || target().mapId"
+                    draggable="false"
+                    (error)="onImageError()"
+                    class="max-h-full max-w-full object-contain rounded-field border border-subtle bg-base-100 transition-transform duration-75 ease-out"
+                    [class.transition-none]="dragging()"
+                    [style.transform]="imageTransform()"
+                />
+            } @else {
+                <div class="p-6">
+                    <app-empty-state
+                        icon="image-off"
+                        size="md"
+                        messageKey="mapPreview.notFound.title"
+                        descriptionKey="mapPreview.notFound.desc"
+                    />
+                </div>
+            }
+        </div>
+
+        <!-- Compact Status Footer -->
+        <div
+            class="flex flex-wrap items-center justify-between gap-2 border-t border-subtle bg-elevated px-3.5 py-1.5 text-xs text-base-content/70 shrink-0"
+        >
+            <div class="flex min-w-0 items-center gap-2">
+                @if (preview(); as view) {
+                    <span class="tag-mono">{{ view.packageName }}</span>
+                    <span class="font-mono truncate">{{ view.fileName }}</span>
+                    <span class="font-mono tabular-nums text-muted">
+                        {{ formatBytes(view.sizeBytes) }}
+                    </span>
+                }
+            </div>
+            <span class="hidden sm:inline text-muted">
+                {{ t('mapPreview.hint') }}
+            </span>
+        </div>
+    </div>
+</div>

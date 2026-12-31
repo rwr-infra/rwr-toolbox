@@ -6,12 +6,34 @@
     />
 
     <app-settings-general class="block"></app-settings-general>
+    <app-settings-directories class="block"></app-settings-directories>
     <app-settings-steam-launch class="block"></app-settings-steam-launch>
+    <app-settings-workshop class="block"></app-settings-workshop>
+
     <div class="grid grid-cols-1 gap-3 min-[1121px]:grid-cols-2">
         <app-settings-mod-archive
             class="block h-full"
         ></app-settings-mod-archive>
-        <app-settings-game-log class="block h-full"></app-settings-game-log>
+        <app-settings-rext class="block h-full"></app-settings-rext>
     </div>
-    <app-settings-directories class="block"></app-settings-directories>
+
+    <section class="panel">
+        <div class="panel-head flex-wrap gap-2">
+            <div class="flex min-w-0 items-center gap-2">
+                <h2 class="panel-title text-base-content">
+                    <svg
+                        lucideIcon="database"
+                        class="h-3.5 w-3.5 shrink-0 text-base-content/70"
+                    ></svg>
+                    {{ t('settings.dataScan.title') }}
+                </h2>
+                <span class="tag-mono shrink-0">
+                    {{ t('settings.dataScan.scopeTag') }}
+                </span>
+            </div>
+        </div>
+        <div class="panel-body flex flex-col gap-3">
+            <app-settings-scan-directories class="block" />
+        </div>
+    </section>
 </div>

@@ -5,6 +5,90 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-31
+
+### Added
+
+- **Local single-player saves viewer (`/saves`)**: inspect local single-player savegames with real playtime (`profileStats.timePlayedSecs`), locale-aware datetimes, folder reveal, and a right slide-in detail drawer aligned with `/data`.
+- **Offline map preview**: click the eye button on `/servers`, `/saves`, or `/dashboard` to open a local offline map preview modal with zoom, pan, and reset (symlink-contained and size-capped at `16 MiB`).
+- **Steam Workshop `media/packages` auto-discovery & summary**: automatically detects unpacked Workshop game packages (respecting `disabledWorkshopItems` and `workshopScanEnabled`), excludes `.rextpkg`-only items, and displays a collapsible per-item resource summary (packages, weapons, items, maps, files, size) on `/data`.
+- **Data table multi-select package filter & `packageName` column**: filter Weapons and Items across base game and multiple Workshop packages with a searchable multi-select dropdown scoped by `${sourceDirectory}::${packageName}` (handles duplicate package names across mods).
+- **REXT batch install, config/log viewer & update guidance**:
+  - Multi-select batch install in Available Packages with dependency-aware handling and localized errors.
+  - Per-plugin config/log viewer modal (`rext_open_plugin_dir`, bounded reads, symlink guards, empty-file copy disabled).
+  - Optional `manifest.yaml` `description` support (plain text or locale map, 4 KiB cap, quoted null-like strings preserved) rendered across Core, Installed Plugins, and Available Packages via a memoized `rextDescription` pipe with regional variant fallback.
+  - Zoomable, focus-trapped REXT preview lightbox (`50%–400%`, wheel zoom, double-click `100% ↔ 200%`, `Escape` yields to shell overlays).
+  - Dashboard REXT update notice/badge and `/mods/rext` top update banner with **Update all** / **Update compatible packages** preserving disabled states.
+  - Package row actions now distinguish **Install**, **Update**, **Reinstall** (same version, refresh icon), and **Downgrade**, plus keyboard-operable copy-path buttons with source label + filename layout.
+- **Settings page IA redesign**: reorganized into domain-grouped sections (General, Game Path + compact game log, Steam Launch, Workshop, balanced RWRMI Mod Archive / REXT cards, and Data Scan Directories) with explicit RWRMI archive scope hints and non-blocking warnings.
+- **Expanded weapon combat stats (`rwrops` parity)**: added 11 optional combat fields across Rust, TypeScript, and the Weapon Detail Panel (`resultClass`, `damage`, `blastRadius`, `blastPush`, `accuracyFactor`, `sustainedFireGrowStep`, `sustainedFireDiminishRate`, `speedModifier`, `commonnessValue`, `canShootStanding`, `canShootCrouching`).
+- **UI & quality gates**: added zero-dependency `scripts/check-ui.mjs` (`pnpm check:ui`) enforcing style rules, exported icon registrations, i18n key/placeholder parity, sRGB gamut, and 96 WCAG contrast pairs.
+
+### Changed
+
+- **Streaming server pings**: `PingService.pingServersStream()` emits each server latency immediately as soon as its worker finishes across `/servers` and `/dashboard`, with session-level ping caching (skipping already-cached rows on re-entry while keeping timeouts retryable) and separated manual/batch loading states.
+- **WCAG AA / 1.4.11 theme & typography polish**: added AA-safe `--text-muted` / `@theme inline --color-muted` (migrated all `text-base-content/50` usages), `--border-control` input boundaries, decoupled `primary`/`success` and `secondary`/`warning` hues, lifted dark `--color-error`, and `--*-fg` tokens for tint badges/chips; unified REXT panel L1/L2/L3 typography and converged competing `btn-primary` actions.
+- **REXT core policy badge**: renamed `"No auto-update"` / `"无自动更新"` to **`"Manual updates only"`** / **`"仅手动更新"`** for clarity.
+- **Dashboard polish**: added server capacity occupancy badges, replaced the duplicate Ping Favorites quick action with `/saves`, and updated README intro banners (`assets/intro_en.png`, `assets/intro_cn.png`).
+- **Windows CJK font fallback & `html[lang]` sync**: synced `document.documentElement.lang` (`zh-CN` / `en`) and improved `--font-sans` / `--font-mono` fallback stacks without bundling heavy TTF fonts.
+- **Bundle & release size optimization**: replaced `@angular/animations` with CSS transitions, converted Lucide icon registry to pure `LucideIconData`, and added Rust `[profile.release]` (`lto`, `codegen-units = 1`, `strip`, `opt-level = "s"`).
+
+### Fixed
+
+- **Missing weapons (`qlu_11.weapon` & 300+ Workshop weapons)**: replaced strict `quick_xml::de` parsing with a tolerant single-pass `quick_xml::Reader` parser and zero-alloc `sanitize_rwr_xml()` preprocessor (strips UTF-8 BOM, normalizes `<!---`/`--->` and inner `--` comments while preserving empty `<!---->`, escapes bare `&` in quoted attributes with bounded O(1) entity checks, handles duplicate attributes, non-contiguous sibling tags, and top-level `<weapons><weapon>` wrappers while enforcing strict direct-child scoping and end-name validation). Local corpus verification improved to `7,479 / 7,483` (`99.95%`), restoring `qlu_11`, `smaw`, `tti`, `ares_shrike`, `suomi`, and `model_500`.
+- **`/data` blank space & large-table tab-switch latency**: replaced CDK virtual scroll dual-table sync with a single sticky `<table class="ide-table">`, fixed cross-package key collisions and Web Worker batch `requestId`/trailing-flush bugs, and optimized warm tab switching for 6,500 weapons / 10,500 raw items via lazy keep-alive `[hidden]` tabs with ARIA linkage, `OnPush`, empty/whitespace search `[innerHTML]` bypass, `aria-hidden="true"` row icons, and `WeakMap` + `refreshEpoch`-guarded negative icon caching.
+- **`Ctrl+K` command palette keyboard scrolling**: scrolled the highlighted item into view inside `#app-palette-list` (preserving top/bottom wrap padding and resetting scroll on query changes) and switched hover tracking to `pointermove` ignoring stationary pointers.
+- **Search icons & packaged changelog**: fixed `/servers` and `/players` left search icon z-index visibility, and embedded `CHANGELOG.md` at compile time (`include_str!`) so the About page displays release history in packaged builds.
+- **Overlay `Escape` coordination & RWRMI hardening**: honored `event.defaultPrevented` and `[data-shell-overlay]` priority across modals/drawers, and validated unique extraction destinations (`rwrmi.duplicate_destination`) before overwriting backups.
+
+### Internal
+
+- Migrated unit tests from Karma/Jasmine to Angular 22 Vitest (`pnpm test`, `src/testing/test-providers.ts`) and added Playwright E2E smoke suite (`pnpm test:e2e`) covering top-level routes, `/hotkeys`, all `/mods/*` routes, configured `/mods/rext`, Settings IA, and `Ctrl+K` scroll regression.
+- Upgraded non-Tauri-bound Rust crates (`reqwest 0.13.5`, `zip 9.10.1`, `walkdir 3.1.1`, `quick-xml 0.43.0`, etc.) to address CVEs; left Tauri-bound crates untouched.
+- Updated `AGENTS.md` with the 3-tier UI verification protocol, performance budgets/hot-path rules, upfront verification alignment, and script-repeated-work guidelines.
+
+### 中文
+
+**新增**
+
+- **本地单人存档检视器（`/saves`）**：支持查看本地单人存档的真实游玩时长（`profileStats.timePlayedSecs`）、按语言格式化的时间戳、打开存档目录，以及与 `/data` 一致的右侧滑入详情抽屉。
+- **离线地图预览**：在 `/servers`、`/saves`、`/dashboard` 点击眼睛图标即可打开本地离线地图预览弹窗，支持缩放、拖拽与重置（含符号链接包含校验与 `16 MiB` 大小上限）。
+- **Steam 创意工坊 `media/packages` 自动发现与汇总**：自动识别包含解包游戏资源的创意工坊条目（遵守 `disabledWorkshopItems` 与 `workshopScanEnabled`），跳过纯 `.rextpkg` 包，并在 `/data` 顶部展示可折叠的条目汇总（包数、武器、物品、地图、文件数、体积）。
+- **数据表多选包过滤与 `packageName` 列**：支持通过可搜索的多选下拉框按 `${sourceDirectory}::${packageName}` 跨本体与多个创意工坊包筛选武器与物品（区分不同工坊的同名包）。
+- **REXT 批量安装、配置/日志查看与更新引导**：
+  - 「可安装插件包」支持多选批量安装、依赖感知与本地化错误提示。
+  - 新增单插件配置/日志查看弹窗（`rext_open_plugin_dir`、有界读取、符号链接防护、空文件禁用复制）。
+  - 可选解析 `manifest.yaml` 中的 `description`（支持纯文本或多语言映射，`4 KiB` 上限，保留带引号的类 null 字符串），通过记忆化 `rextDescription` 管道按区域变体优先回退展示于全部 3 个面板。
+  - REXT 预览图灯箱（`50%–400%` 缩放、滚轮、双击 `100% ↔ 200%`、焦点陷阱、`Escape` 让位全局浮层）。
+  - 仪表盘 REXT 更新提示/角标与 `/mods/rext` 顶部更新横幅，支持「一键更新 / 更新兼容包」且保留核心与插件的禁用状态。
+  - 行内操作按版本关系区分 **安装 / 更新 / 重装 / 降级**；路径行改为「来源短标 + 文件名」并附带键盘可达的复制完整路径按钮。
+- **设置页信息架构重构**：按领域重组为通用、游戏路径与日志、Steam 启动、创意工坊、对称布局的 RWRMI 模组归档 / REXT 卡片与数据扫描目录，明确 RWRMI 归档适用范围并补充非阻塞警告。
+- **武器战斗字段扩展（对齐 `rwrops`）**：在 Rust、TypeScript 与武器详情面板新增 11 项可选字段（弹头类型、爆炸伤害、爆炸半径、爆炸击退、精度倍率、后坐力增长/恢复、移速修正、出现权重、可站姿/蹲姿射击）。
+- **UI 自动化门禁**：新增零依赖 `scripts/check-ui.mjs`（`pnpm check:ui`），统一校验样式规范、导出图标注册表、双语 i18n 键/占位符一致性、sRGB 色域与 96 组 WCAG 对比度。
+
+**变更**
+
+- **流式服务器 Ping**：`PingService.pingServersStream()` 在 `/servers` 与 `/dashboard` 实现「来一个结果出一个延迟」，叠加会话级 ping 缓存（重进跳过已缓存行、超时保持可重试）与手动/批量 loading 状态分离。
+- **WCAG AA / 1.4.11 主题与排版优化**：新增 `--text-muted` / `@theme inline --color-muted`（全仓迁移 `text-base-content/50`）、`--border-control` 控件边界、解耦 `primary`/`success` 与 `secondary`/`warning` 色相、提亮暗色 `--color-error` 并新增 `--*-fg` 浅底文字令牌；统一 REXT 三面板 L1/L2/L3 层级，收敛竞争的 `btn-primary` 按钮。
+- **REXT 核心徽章文案**：将 `"无自动更新"` / `"No auto-update"` 改为 **`"仅手动更新"`** / **`"Manual updates only"`**。
+- **仪表盘打磨**：新增服务器容量占用徽标、将重复的「Ping 收藏」快捷按钮替换为 `/saves`，并重绘 README 介绍头图（`assets/intro_en.png`、`assets/intro_cn.png`）。
+- **Windows 中文字体回退与 `html[lang]` 同步**：同步 `document.documentElement.lang`（`zh-CN` / `en`）并优化 `--font-sans` / `--font-mono` 系统字体回退链（零额外字体体积）。
+- **包体积与发布构建优化**：移除 `@angular/animations` 改用 CSS 过渡，Lucide 图标表改为纯 `LucideIconData`，并添加 Rust `[profile.release]` 优化配置。
+
+**修复**
+
+- **缺失武器修复（`qlu_11.weapon` 及 300+ 工坊武器）**：将严格的 `quick_xml::de` 替换为单遍容错 `quick_xml::Reader` 与零分配快路径 `sanitize_rwr_xml()`（剥离 UTF-8 BOM、规范化 `<!---`/`--->` 与注释内 `--` 且保留空注释 `<!---->`、O(1) 有界实体检查并转义属性内裸 `&`、容忍重复属性、支持非连续重复标签与顶层 `<weapons><weapon>` 包装，同时保持直接子节点作用域与闭合校验）。本机全量语料实测成功 **`7,479 / 7,483`（`99.95%`）**，`qlu_11`、`smaw`、`tti`、`ares_shrike`、`suomi`、`model_500` 全部恢复。
+- **`/data` 留白与大数据量 Tab 切换卡顿**：改为单表 sticky `<table class="ide-table">`，修复跨包键碰撞与 Web Worker 批量扫描 `requestId` / 尾随 flush 缺陷；针对 6,500 武器 / 10,500 原始物品落地懒加载保活 `[hidden]` Tab（含 ARIA 关联）、`OnPush`、空/纯空白搜索绕过 `[innerHTML]`、装饰图标 `aria-hidden="true"`、`WeakMap` 键缓存与 `refreshEpoch` 保护的图标负缓存。
+- **`Ctrl+K` 命令面板方向键滚动**：在 `#app-palette-list` 内自动将高亮项滚动进视口（循环边界保留上下留白、输入筛选重置到顶部），并将悬停选择改为忽略静止指针的 `pointermove`。
+- **搜索图标与打包后更新日志**：修复 `/servers` 与 `/players` 左侧搜索图标层级遮挡，并通过编译期 `include_str!` 内嵌 `CHANGELOG.md`，解决打包后关于页面无内容问题。
+- **浮层 `Escape` 协同与 RWRMI 加固**：统一遵守 `event.defaultPrevented` 与 `[data-shell-overlay]` 优先级；解压前校验目标路径唯一性（`rwrmi.duplicate_destination`）。
+
+**内部**
+
+- 单元测试由 Karma/Jasmine 迁移至 Angular 22 Vitest（`pnpm test`），新增 Playwright E2E 冒烟套件（`pnpm test:e2e`），覆盖全部顶层路由、`/hotkeys`、全部 `/mods/*` 子路由、配置态 `/mods/rext`、设置页布局与 `Ctrl+K` 滚动回归。
+- 升级非 Tauri 绑定的 Rust 依赖以修复 CVE（保持 Tauri 绑定版本不变）。
+- 更新 `AGENTS.md`，补充三层 UI 验证规范、性能预算与热路径规则、需求前对齐验证流程及重复工作脚本化准则。
+
 ## [0.7.0] - 2026-12-26
 
 ### Added

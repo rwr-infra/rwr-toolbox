@@ -6,7 +6,6 @@ import {
     output,
     ChangeDetectionStrategy,
 } from '@angular/core';
-import { animate, style, transition, trigger } from '@angular/animations';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { Weapon } from '../../../shared/models/weapons.models';
@@ -21,24 +20,7 @@ import { WeaponIconCacheService } from './services/weapon-icon-cache.service';
     standalone: true,
     imports: [TranslocoPipe, LucideDynamicIcon],
     templateUrl: './weapon-detail-panel.component.html',
-    changeDetection: ChangeDetectionStrategy.Eager,
-    animations: [
-        trigger('slideIn', [
-            transition(':enter', [
-                style({ transform: 'translateX(100%)' }),
-                animate(
-                    '300ms ease-out',
-                    style({ transform: 'translateX(0)' }),
-                ),
-            ]),
-            transition(':leave', [
-                animate(
-                    '250ms ease-in',
-                    style({ transform: 'translateX(100%)' }),
-                ),
-            ]),
-        ]),
-    ],
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class WeaponDetailPanelComponent {
     private weaponIcons = inject(WeaponIconCacheService);
@@ -91,7 +73,7 @@ export class WeaponDetailPanelComponent {
     readonly iconLoading = computed(() => {
         const weapon = this.weapon();
         return weapon
-            ? this.weaponIcons.loadingIcons().has(weapon.key || '')
+            ? this.weaponIcons.isLoading(weapon)
             : false;
     });
 

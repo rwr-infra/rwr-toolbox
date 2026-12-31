@@ -13,7 +13,7 @@
                 >
                     <svg
                         lucideIcon="search"
-                        class="h-3.5 w-3.5 text-base-content/50"
+                        class="h-3.5 w-3.5 text-muted"
                     ></svg>
                 </div>
                 <input
@@ -40,6 +40,13 @@
                     }
                 </select>
             </div>
+            @if (availablePackages().length > 1) {
+                <app-package-multi-select
+                    [options]="availablePackages()"
+                    [selectedKeys]="selectedPackages()"
+                    (selectedKeysChange)="onPackagesFilter($event)"
+                />
+            }
         </div>
 
         <!-- Inline Tools Group -->
@@ -167,252 +174,259 @@
     </div>
 
     <!-- Collapsible Advanced Search Content Area -->
-    <div [@expandCollapse]="showAdvancedSearch() ? 'expanded' : 'collapsed'">
-        <div
-            class="p-3.5 bg-elevated overflow-visible"
-            [style.border-radius]="'0 0 var(--radius-box) var(--radius-box)'"
-        >
-            <!-- Range Filters -->
+    <div
+        class="collapsible-grid"
+        [attr.data-open]="showAdvancedSearch() ? 'true' : null"
+    >
+        <div class="collapsible-inner">
             <div
-                class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 mb-3"
+                class="p-3.5 bg-elevated overflow-visible"
+                [style.border-radius]="'0 0 var(--radius-box) var(--radius-box)'"
             >
-                <!-- Damage Range -->
-                <div class="flex flex-col gap-1">
-                    <label
-                        class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
-                    >
-                        {{ 'weapons.filters.damage' | transloco }}
-                    </label>
-                    <div class="join w-full">
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.min' | transloco"
-                            [value]="filters().damage?.min ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'damage',
-                                    'min',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.max' | transloco"
-                            [value]="filters().damage?.max ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'damage',
-                                    'max',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                    </div>
-                </div>
-
-                <!-- Fire Rate Range -->
-                <div class="flex flex-col gap-1">
-                    <label
-                        class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
-                    >
-                        {{ 'weapons.filters.fireRate' | transloco }}
-                    </label>
-                    <div class="join w-full">
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.min' | transloco"
-                            [value]="filters().fireRate?.min ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'fireRate',
-                                    'min',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.max' | transloco"
-                            [value]="filters().fireRate?.max ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'fireRate',
-                                    'max',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                    </div>
-                </div>
-
-                <!-- Magazine Size Range -->
-                <div class="flex flex-col gap-1">
-                    <label
-                        class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
-                    >
-                        {{ 'weapons.filters.magazineSize' | transloco }}
-                    </label>
-                    <div class="join w-full">
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.min' | transloco"
-                            [value]="filters().magazineSize?.min ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'magazineSize',
-                                    'min',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.max' | transloco"
-                            [value]="filters().magazineSize?.max ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'magazineSize',
-                                    'max',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                    </div>
-                </div>
-
-                <!-- Encumbrance Range -->
-                <div class="flex flex-col gap-1">
-                    <label
-                        class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
-                    >
-                        {{ 'weapons.filters.encumbrance' | transloco }}
-                    </label>
-                    <div class="join w-full">
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.min' | transloco"
-                            [value]="filters().encumbrance?.min ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'encumbrance',
-                                    'min',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.max' | transloco"
-                            [value]="filters().encumbrance?.max ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'encumbrance',
-                                    'max',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                    </div>
-                </div>
-
-                <!-- Price Range -->
-                <div class="flex flex-col gap-1">
-                    <label
-                        class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
-                    >
-                        {{ 'weapons.filters.price' | transloco }}
-                    </label>
-                    <div class="join w-full">
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.min' | transloco"
-                            [value]="filters().price?.min ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'price',
-                                    'min',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                        <input
-                            type="number"
-                            class="input input-xs bg-input-surface join-item w-full tabular-nums"
-                            [placeholder]="'common.max' | transloco"
-                            [value]="filters().price?.max ?? ''"
-                            (input)="
-                                onRangeFilter(
-                                    'price',
-                                    'max',
-                                    $any($event.target).value
-                                )
-                            "
-                        />
-                    </div>
-                </div>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <!-- Exact Match Filters -->
-                <div class="flex flex-wrap gap-4">
-                    <label class="flex items-center cursor-pointer gap-2">
-                        <input
-                            type="checkbox"
-                            class="checkbox checkbox-xs checkbox-primary"
-                            [checked]="filters().suppressed === true"
-                            (change)="
-                                onExactFilter(
-                                    'suppressed',
-                                    $any($event.target).checked
-                                        ? true
-                                        : undefined
-                                )
-                            "
-                        />
-                        <span class="text-xs">{{
-                            'weapons.filters.suppressed' | transloco
-                        }}</span>
-                    </label>
-
-                    <label class="flex items-center cursor-pointer gap-2">
-                        <input
-                            type="checkbox"
-                            class="checkbox checkbox-xs checkbox-primary"
-                            [checked]="filters().canRespawnWith === true"
-                            (change)="
-                                onExactFilter(
-                                    'canRespawnWith',
-                                    $any($event.target).checked
-                                        ? true
-                                        : undefined
-                                )
-                            "
-                        />
-                        <span class="text-xs">{{
-                            'weapons.filters.canRespawnWith' | transloco
-                        }}</span>
-                    </label>
-                </div>
-
-                <!-- Clear Filters Button -->
-                <button
-                    type="button"
-                    class="btn btn-ghost btn-xs text-error gap-1"
-                    (click)="onClearFilters()"
+                <!-- Range Filters -->
+                <div
+                    class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 mb-3"
                 >
-                    <svg lucideIcon="trash-2" class="h-3.5 w-3.5"></svg>
-                    {{ 'weapons.clearFilters' | transloco }}
-                </button>
+                    <!-- Damage Range -->
+                    <div class="flex flex-col gap-1">
+                        <label
+                            class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
+                        >
+                            {{ 'weapons.filters.damage' | transloco }}
+                        </label>
+                        <div class="join w-full">
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.min' | transloco"
+                                [value]="filters().damage?.min ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'damage',
+                                        'min',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.max' | transloco"
+                                [value]="filters().damage?.max ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'damage',
+                                        'max',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                        </div>
+                    </div>
+
+                    <!-- Fire Rate Range -->
+                    <div class="flex flex-col gap-1">
+                        <label
+                            class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
+                        >
+                            {{ 'weapons.filters.fireRate' | transloco }}
+                        </label>
+                        <div class="join w-full">
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.min' | transloco"
+                                [value]="filters().fireRate?.min ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'fireRate',
+                                        'min',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.max' | transloco"
+                                [value]="filters().fireRate?.max ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'fireRate',
+                                        'max',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                        </div>
+                    </div>
+
+                    <!-- Magazine Size Range -->
+                    <div class="flex flex-col gap-1">
+                        <label
+                            class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
+                        >
+                            {{ 'weapons.filters.magazineSize' | transloco }}
+                        </label>
+                        <div class="join w-full">
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.min' | transloco"
+                                [value]="filters().magazineSize?.min ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'magazineSize',
+                                        'min',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.max' | transloco"
+                                [value]="filters().magazineSize?.max ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'magazineSize',
+                                        'max',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                        </div>
+                    </div>
+
+                    <!-- Encumbrance Range -->
+                    <div class="flex flex-col gap-1">
+                        <label
+                            class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
+                        >
+                            {{ 'weapons.filters.encumbrance' | transloco }}
+                        </label>
+                        <div class="join w-full">
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.min' | transloco"
+                                [value]="filters().encumbrance?.min ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'encumbrance',
+                                        'min',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.max' | transloco"
+                                [value]="filters().encumbrance?.max ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'encumbrance',
+                                        'max',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                        </div>
+                    </div>
+
+                    <!-- Price Range -->
+                    <div class="flex flex-col gap-1">
+                        <label
+                            class="text-xs font-medium uppercase text-base-content/70 tracking-wider"
+                        >
+                            {{ 'weapons.filters.price' | transloco }}
+                        </label>
+                        <div class="join w-full">
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.min' | transloco"
+                                [value]="filters().price?.min ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'price',
+                                        'min',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                            <input
+                                type="number"
+                                class="input input-xs bg-input-surface join-item w-full tabular-nums"
+                                [placeholder]="'common.max' | transloco"
+                                [value]="filters().price?.max ?? ''"
+                                (input)="
+                                    onRangeFilter(
+                                        'price',
+                                        'max',
+                                        $any($event.target).value
+                                    )
+                                "
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                <div
+                    class="flex flex-wrap items-center justify-between gap-3 pt-1"
+                >
+                    <!-- Exact Match Filters -->
+                    <div class="flex flex-wrap gap-4">
+                        <label class="flex items-center cursor-pointer gap-2">
+                            <input
+                                type="checkbox"
+                                class="checkbox checkbox-xs checkbox-primary"
+                                [checked]="filters().suppressed === true"
+                                (change)="
+                                    onExactFilter(
+                                        'suppressed',
+                                        $any($event.target).checked
+                                            ? true
+                                            : undefined
+                                    )
+                                "
+                            />
+                            <span class="text-xs">{{
+                                'weapons.filters.suppressed' | transloco
+                            }}</span>
+                        </label>
+
+                        <label class="flex items-center cursor-pointer gap-2">
+                            <input
+                                type="checkbox"
+                                class="checkbox checkbox-xs checkbox-primary"
+                                [checked]="filters().canRespawnWith === true"
+                                (change)="
+                                    onExactFilter(
+                                        'canRespawnWith',
+                                        $any($event.target).checked
+                                            ? true
+                                            : undefined
+                                    )
+                                "
+                            />
+                            <span class="text-xs">{{
+                                'weapons.filters.canRespawnWith' | transloco
+                            }}</span>
+                        </label>
+                    </div>
+
+                    <!-- Clear Filters Button -->
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-xs text-error gap-1"
+                        (click)="onClearFilters()"
+                    >
+                        <svg lucideIcon="trash-2" class="h-3.5 w-3.5"></svg>
+                        {{ 'weapons.clearFilters' | transloco }}
+                    </button>
+                </div>
             </div>
         </div>
     </div>

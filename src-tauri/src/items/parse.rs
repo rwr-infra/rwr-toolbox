@@ -5,6 +5,7 @@ use super::templates::{
     merge_carry_item_attributes, merge_visual_item_attributes, resolve_carry_item_template,
     resolve_visual_item_template, CarryTemplateSelector,
 };
+use crate::utils::{package_name_from_root, read_file_bounded_utf8, MAX_XML_SCAN_BYTES};
 use quick_xml::de::from_str;
 use std::collections::HashSet;
 use std::path::Path;
@@ -16,8 +17,7 @@ pub(super) fn parse_carry_item(
     base_id: String,
     source_directory: &str,
 ) -> Result<Vec<Item>, String> {
-    let content =
-        std::fs::read_to_string(path).map_err(|e| format!("Failed to read file: {}", e))?;
+    let content = read_file_bounded_utf8(path, input_path, MAX_XML_SCAN_BYTES)?;
 
     // Parse as <carry_items> root with multiple <carry_item> children
     let raw_root: RawCarryItemsRoot =
@@ -29,14 +29,7 @@ pub(super) fn parse_carry_item(
         .unwrap_or("")
         .to_string();
 
-    let package_name = path
-        .ancestors()
-        .skip_while(|p| *p != input_path)
-        .nth(1)
-        .and_then(|p| p.file_name())
-        .and_then(|n| n.to_str())
-        .unwrap_or("unknown")
-        .to_string();
+    let package_name = package_name_from_root(path, input_path);
 
     // Calculate relative file path from packages directory
     // e.g., "vanilla/items/vest2.carry_item"
@@ -62,6 +55,7 @@ pub(super) fn parse_carry_item(
             };
             if let Ok(parent) = resolve_carry_item_template(
                 item_parent,
+                input_path,
                 &template_file,
                 &selector,
                 &mut HashSet::new(),
@@ -158,8 +152,7 @@ pub(super) fn parse_visual_item(
     id: String,
     source_directory: &str,
 ) -> Result<Item, String> {
-    let content =
-        std::fs::read_to_string(path).map_err(|e| format!("Failed to read file: {}", e))?;
+    let content = read_file_bounded_utf8(path, input_path, MAX_XML_SCAN_BYTES)?;
 
     let mut raw: RawVisualItem =
         from_str(&content).map_err(|e| format!("XML parse error: {}", e))?;
@@ -168,9 +161,12 @@ pub(super) fn parse_visual_item(
         let item_parent = path
             .parent()
             .ok_or_else(|| "Cannot get parent directory of visual_item file".to_string())?;
-        if let Ok(parent) =
-            resolve_visual_item_template(item_parent, &template_file, &mut HashSet::new())
-        {
+        if let Ok(parent) = resolve_visual_item_template(
+            item_parent,
+            input_path,
+            &template_file,
+            &mut HashSet::new(),
+        ) {
             raw = merge_visual_item_attributes(parent, raw);
         }
     }
@@ -181,14 +177,7 @@ pub(super) fn parse_visual_item(
         .unwrap_or("")
         .to_string();
 
-    let package_name = path
-        .ancestors()
-        .skip_while(|p| *p != input_path)
-        .nth(1)
-        .and_then(|p| p.file_name())
-        .and_then(|n| n.to_str())
-        .unwrap_or("unknown")
-        .to_string();
+    let package_name = package_name_from_root(path, input_path);
 
     let mesh_filenames: Vec<String> = raw
         .models

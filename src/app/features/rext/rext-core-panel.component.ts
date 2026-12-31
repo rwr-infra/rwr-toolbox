@@ -3,12 +3,15 @@ import {
     inject,
     input,
     output,
+    signal,
     ChangeDetectionStrategy,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoDirective, TranslocoService } from '@jsverse/transloco';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { RextCoreView, RextError } from '../../shared/models/rext.models';
 import {
+    RextDescriptionPipe,
     coreStatusIcon as resolveCoreStatusIcon,
     coreStatusKey as resolveCoreStatusKey,
     resolveErrorHeadline,
@@ -21,15 +24,24 @@ import {
 @Component({
     selector: 'app-rext-core-panel',
     standalone: true,
-    imports: [TranslocoDirective, LucideDynamicIcon],
+    imports: [TranslocoDirective, LucideDynamicIcon, RextDescriptionPipe],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './rext-core-panel.component.html',
 })
 export class RextCorePanelComponent {
     private translocoService = inject(TranslocoService);
+    protected readonly activeLang = signal(
+        this.translocoService.getActiveLang(),
+    );
 
     readonly core = input.required<RextCoreView | null>();
     readonly loading = input.required<boolean>();
+
+    constructor() {
+        this.translocoService.langChanges$
+            .pipe(takeUntilDestroyed())
+            .subscribe((lang) => this.activeLang.set(lang));
+    }
 
     readonly update = output<void>();
     readonly installFromPackage = output<void>();

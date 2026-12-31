@@ -1,24 +1,25 @@
 import {
     Component,
     inject,
+    Injector,
+    afterNextRender,
     computed,
     signal,
     effect,
     AfterViewInit,
     ViewChild,
+    ViewChildren,
+    QueryList,
+    ElementRef,
     DestroyRef,
     ChangeDetectionStrategy,
 } from '@angular/core';
-import {
-    CdkVirtualScrollViewport,
-    ScrollingModule,
-} from '@angular/cdk/scrolling';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { invoke } from '@tauri-apps/api/core';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { ItemService } from './services/item.service';
 import { DirectoryService } from '../../settings/services/directory.service';
+import { ScrollingModeService } from '../../shared/services/scrolling-mode.service';
 import { GenericItem } from '../../../shared/models/items.models';
 import {
     ITEM_COLUMNS,
@@ -54,7 +55,6 @@ import {
     imports: [
         TranslocoPipe,
         LucideDynamicIcon,
-        ScrollingModule,
         EmptyStateComponent,
         PaginationComponent,
         HighlightPipe,
@@ -63,35 +63,33 @@ import {
     ],
     templateUrl: './items.component.html',
     styleUrl: './items.component.scss',
-    changeDetection: ChangeDetectionStrategy.Eager,
+    changeDetection: ChangeDetectionStrategy.OnPush,
     providers: [ItemIconCacheService],
 })
 export class ItemsComponent implements AfterViewInit {
+    private injector = inject(Injector);
     private itemService = inject(ItemService);
     private directoryService = inject(DirectoryService);
+    private scrollingModeService = inject(ScrollingModeService);
     private transloco = inject(TranslocoService);
     private itemIcons = inject(ItemIconCacheService);
     private translationService = inject(GameTranslationService);
     private destroyRef = inject(DestroyRef);
 
-    @ViewChild('itemsViewport')
-    private itemsViewport?: CdkVirtualScrollViewport;
+    @ViewChild('tableScrollContainer')
+    private tableScrollContainer?: ElementRef<HTMLElement>;
 
-    // RAF-throttled horizontal scroll state for header transform.
-    private readonly horizontalScrollLeft = signal<number>(0);
-    private readonly viewportWidthPx = signal<number>(0);
-    private pendingHorizontalRaf = 0;
-    private pendingViewportCheckRaf = 0;
-    private latestHorizontalScrollLeft = 0;
-    private viewportResizeObserver?: ResizeObserver;
+    @ViewChildren('tableRow')
+    private tableRows?: QueryList<ElementRef<HTMLTableRowElement>>;
 
-    readonly headerTransform = computed(
-        () => `translate3d(${-this.horizontalScrollLeft()}px, 0, 0)`,
+    private rowObserver?: IntersectionObserver;
+    private observeScheduled = false;
+    private viewInitialized = false;
+    private wasLoading = false;
+
+    readonly isTableOnlyMode = computed(() =>
+        this.scrollingModeService.isTableOnlyMode(),
     );
-
-    readonly rowHeight = 44;
-
-    trackByItemId = (_: number, item: GenericItem) => item.id;
 
     // Readonly signals from service
     readonly items = this.itemService.filteredItems;
@@ -102,6 +100,7 @@ export class ItemsComponent implements AfterViewInit {
 
     // UI state signals
     readonly searchTerm = signal<string>('');
+    readonly highlightQuery = computed(() => this.searchTerm().trim());
     readonly selectedItem = signal<GenericItem | null>(null);
 
     // NEW: Detail view side panel state
@@ -124,10 +123,6 @@ export class ItemsComponent implements AfterViewInit {
 
     readonly tableWidthPx = computed(() =>
         getTableWidthPx(this.visibleColumnsForDisplay()),
-    );
-
-    readonly renderedTableWidthPx = computed(() =>
-        Math.max(this.tableWidthPx(), this.viewportWidthPx()),
     );
 
     readonly getColumnWidthPx = getColumnWidthPx;
@@ -167,18 +162,9 @@ export class ItemsComponent implements AfterViewInit {
         );
 
         this.destroyRef.onDestroy(() => {
-            if (this.pendingHorizontalRaf) {
-                cancelAnimationFrame(this.pendingHorizontalRaf);
-                this.pendingHorizontalRaf = 0;
-            }
-
-            if (this.pendingViewportCheckRaf) {
-                cancelAnimationFrame(this.pendingViewportCheckRaf);
-                this.pendingViewportCheckRaf = 0;
-            }
-
-            this.viewportResizeObserver?.disconnect();
-            this.viewportResizeObserver = undefined;
+            this.itemIcons.resetGeneration();
+            this.rowObserver?.disconnect();
+            this.rowObserver = undefined;
         });
 
         // Load page size from localStorage
@@ -204,17 +190,20 @@ export class ItemsComponent implements AfterViewInit {
             // Ensure DirectoryService initialization is kicked off (it is idempotent).
             void this.directoryService.ensureInitialized();
 
+            const initialized = this.directoryService.initializedSig();
             const roots = this.directoryService.getCombinedScanRoots();
             const scanState = this.directoryService.scanProgressSig().state;
             const hasAttempted = this.hasAttemptedLoad();
             const hasItems = this.itemService.itemsSig().length > 0;
 
             // Only trigger load when:
-            // 1. At least one scan root exists (game install dir OR extra scan dirs)
-            // 2. Not currently running a multi-directory scan (avoid races/duplicate scans)
-            // 3. Haven't attempted loading yet
-            // 4. No items loaded yet
+            // 1. DirectoryService initialization (including Workshop discovery) finished
+            // 2. At least one scan root exists (game install dir, extra dirs, or Workshop)
+            // 3. Not currently running a multi-directory scan (avoid races/duplicate scans)
+            // 4. Haven't attempted loading yet
+            // 5. No items loaded yet
             if (
+                initialized &&
                 roots.length > 0 &&
                 scanState !== 'scanning' &&
                 !hasAttempted &&
@@ -229,78 +218,124 @@ export class ItemsComponent implements AfterViewInit {
         });
 
         effect(() => {
-            this.paginatedItems().length;
-            this.loading();
-            this.scheduleViewportRefresh();
+            const isLoading = this.itemService.loadingSig();
+            if (isLoading && !this.wasLoading) {
+                this.itemIcons.clearMissing();
+            }
+            this.wasLoading = isLoading;
+        });
+
+        effect(() => {
+            this.paginatedItems();
+            this.isTableOnlyMode();
+            if (this.viewInitialized) {
+                this.scheduleObserveRows();
+            }
         });
     }
 
     ngAfterViewInit(): void {
-        const viewport = this.itemsViewport;
-        if (!viewport) return;
-        const viewportEl = viewport.elementRef.nativeElement as HTMLElement;
+        this.viewInitialized = true;
+        this.scheduleObserveRows();
+    }
 
-        viewport.renderedRangeStream
-            .pipe(takeUntilDestroyed(this.destroyRef))
-            .subscribe((range) => {
-                void this.itemIcons.loadVisible(
-                    this.paginatedItems(),
-                    range.start,
-                    range.end,
-                );
-            });
-
-        if (typeof ResizeObserver !== 'undefined') {
-            this.viewportResizeObserver = new ResizeObserver(() => {
-                this.syncViewportWidth(viewportEl);
-            });
-            this.viewportResizeObserver.observe(viewportEl);
-        }
-
-        // Ensure the viewport calculates its initial range.
+    private scheduleObserveRows(): void {
+        if (this.observeScheduled) return;
+        this.observeScheduled = true;
         queueMicrotask(() => {
-            viewport.checkViewportSize();
-            this.syncViewportWidth(viewportEl);
+            this.observeScheduled = false;
+            this.observeVisibleRows();
         });
     }
 
-    onViewportScroll(): void {
-        const viewportEl = this.itemsViewport?.elementRef.nativeElement as
-            | HTMLElement
-            | undefined;
-        if (!viewportEl) return;
+    private observeVisibleRows(): void {
+        this.itemIcons.resetGeneration();
+        const generation = this.itemIcons.currentGeneration();
+        this.rowObserver?.disconnect();
+        this.rowObserver = undefined;
 
-        this.latestHorizontalScrollLeft = viewportEl.scrollLeft;
+        const items = this.paginatedItems();
+        const rows = this.tableRows?.toArray() ?? [];
+        if (items.length === 0 || rows.length === 0) {
+            return;
+        }
 
-        // Avoid hammering signal updates during trackpad scrolling.
-        if (this.pendingHorizontalRaf) return;
+        if (typeof IntersectionObserver === 'undefined') {
+            void this.itemIcons.loadItems(items, generation);
+            return;
+        }
 
-        this.pendingHorizontalRaf = requestAnimationFrame(() => {
-            this.pendingHorizontalRaf = 0;
-            this.horizontalScrollLeft.set(this.latestHorizontalScrollLeft);
-        });
-    }
+        const root = this.tableScrollContainer?.nativeElement ?? null;
 
-    private syncViewportWidth(viewportEl: HTMLElement): void {
-        const nextWidth = Math.floor(viewportEl.clientWidth);
-        if (nextWidth > 0 && nextWidth !== this.viewportWidthPx()) {
-            this.viewportWidthPx.set(nextWidth);
+        this.rowObserver = new IntersectionObserver(
+            (entries, observer) => {
+                const pairs: Array<{ el: HTMLElement; item: GenericItem }> = [];
+                for (const entry of entries) {
+                    if (!entry.isIntersecting) continue;
+                    const el = entry.target as HTMLElement;
+                    const index = Number(el.dataset['rowIndex']);
+                    const item = items[index];
+                    if (!item) {
+                        observer.unobserve(el);
+                        continue;
+                    }
+                    if (this.itemIcons.getIconUrl(item)) {
+                        continue;
+                    }
+                    pairs.push({ el, item });
+                }
+                if (pairs.length > 0) {
+                    void this.itemIcons
+                        .loadItems(
+                            pairs.map((p) => p.item),
+                            generation,
+                        )
+                        .then(() => {
+                            if (
+                                generation !==
+                                this.itemIcons.currentGeneration()
+                            ) {
+                                return;
+                            }
+                            // Keep rows observed until the browser confirms load;
+                            // invalidation on error clears the URL so scrolling away
+                            // and back retries cleanly without an immediate retry loop.
+                            void pairs;
+                        });
+                }
+            },
+            { root, rootMargin: '200px 0px' },
+        );
+
+        for (const rowRef of rows) {
+            this.rowObserver.observe(rowRef.nativeElement);
         }
     }
 
-    private scheduleViewportRefresh(): void {
-        if (this.pendingViewportCheckRaf) {
-            cancelAnimationFrame(this.pendingViewportCheckRaf);
-        }
-
-        this.pendingViewportCheckRaf = requestAnimationFrame(() => {
-            this.pendingViewportCheckRaf = 0;
-            this.itemsViewport?.checkViewportSize();
-        });
-    }
-
-    private scrollViewportToTop(): void {
-        this.itemsViewport?.scrollToIndex(0);
+    private scrollTableToTop(): void {
+        afterNextRender(
+            () => {
+                if (this.destroyRef.destroyed) return;
+                const el = this.tableScrollContainer?.nativeElement;
+                if (!el || !el.isConnected) return;
+                el.scrollTop = 0;
+                if (this.isTableOnlyMode()) {
+                    return;
+                }
+                const mainScroll =
+                    document.querySelector<HTMLElement>('[data-main-scroll]');
+                if (mainScroll) {
+                    const delta =
+                        el.getBoundingClientRect().top -
+                        mainScroll.getBoundingClientRect().top;
+                    mainScroll.scrollTop = Math.max(
+                        0,
+                        mainScroll.scrollTop + delta - 16,
+                    );
+                }
+            },
+            { injector: this.injector },
+        );
     }
 
     /** Load items from game directory */
@@ -332,6 +367,9 @@ export class ItemsComponent implements AfterViewInit {
         }
 
         await this.itemService.batchScanItems(roots);
+        if (!this.destroyRef.destroyed) {
+            this.scrollTableToTop();
+        }
     }
 
     /** Handle search input */
@@ -340,21 +378,35 @@ export class ItemsComponent implements AfterViewInit {
         this.itemService.setSearchTerm(term);
         // T077: Reset pagination to page 1 on search
         this.pagination.update((p) => ({ ...p, currentPage: 1 }));
-        this.scrollViewportToTop();
-        this.scheduleViewportRefresh();
+        // Keep the search input visible while typing in full-page mode.
+        if (this.isTableOnlyMode()) {
+            this.scrollTableToTop();
+        }
+    }
+
+    isItemIconLoading(item: GenericItem): boolean {
+        return this.itemIcons.isLoading(item);
     }
 
     /** Handle itemType filter change from the filter bar */
     onItemTypeFilterChange(): void {
         // T077: Reset pagination to page 1 on filter change
         this.pagination.update((p) => ({ ...p, currentPage: 1 }));
+        this.scrollTableToTop();
+    }
+
+    /** Handle package multi-select change without scrolling the open dropdown away. */
+    onPackageFilterChange(): void {
+        this.pagination.update((p) => ({ ...p, currentPage: 1 }));
+        if (this.isTableOnlyMode()) {
+            this.scrollTableToTop();
+        }
     }
 
     /** Clear all filters */
     onClearFilters(): void {
         this.searchTerm.set('');
-        this.scrollViewportToTop();
-        this.scheduleViewportRefresh();
+        this.scrollTableToTop();
     }
 
     /** Handle column header click - cycle through sort states */
@@ -364,6 +416,7 @@ export class ItemsComponent implements AfterViewInit {
         );
         // T078: Reset pagination to page 1 on sort change
         this.pagination.update((p) => ({ ...p, currentPage: 1 }));
+        this.scrollTableToTop();
     }
 
     /** Get sort direction for a column */
@@ -374,8 +427,8 @@ export class ItemsComponent implements AfterViewInit {
 
     /** Scroll to top after a refresh from the filter bar */
     onRefreshComplete(): void {
-        this.scrollViewportToTop();
-        this.scheduleViewportRefresh();
+        this.itemIcons.clearMissing();
+        this.scrollTableToTop();
     }
 
     /** Handle page size dropdown change */
@@ -386,13 +439,17 @@ export class ItemsComponent implements AfterViewInit {
             currentPage: 1, // Reset to page 1
         }));
         localStorage.setItem('items-page-size', String(newSize));
-        this.scrollViewportToTop();
-        this.itemsViewport?.checkViewportSize();
+        this.scrollTableToTop();
     }
 
     /** Get cached icon URL for an item */
     getItemIconUrl(item: GenericItem): string {
         return this.itemIcons.getIconUrl(item);
+    }
+
+    /** Drop a failed cached URL so scrolling back into view retries. */
+    onItemImageError(item: GenericItem): void {
+        this.itemIcons.invalidateIcon(item);
     }
 
     /** Get column value safely for display */
@@ -473,8 +530,7 @@ export class ItemsComponent implements AfterViewInit {
     /** T079: Handle page changes */
     onPageChange(page: number): void {
         this.pagination.update((p) => ({ ...p, currentPage: page }));
-        this.scrollViewportToTop();
-        this.itemsViewport?.checkViewportSize();
+        this.scrollTableToTop();
     }
 
     /** T079: Get display range for pagination stats */

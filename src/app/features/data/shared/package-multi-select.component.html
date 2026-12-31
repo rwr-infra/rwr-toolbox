@@ -1,0 +1,111 @@
+<div class="relative shrink-0">
+    <button
+        type="button"
+        class="btn btn-sm bg-input-surface border border-subtle gap-1.5 max-w-[200px]"
+        [class.btn-primary]="selectedKeys().length > 0"
+        [attr.aria-expanded]="isOpen()"
+        aria-haspopup="listbox"
+        (click)="toggleOpen()"
+    >
+        <svg lucideIcon="package" class="h-3.5 w-3.5 shrink-0"></svg>
+        <span class="truncate text-xs">
+            @if (selectedKeys().length === 0) {
+                {{ 'data.packageFilter.all' | transloco }}
+            } @else if (singleSelectedName(); as single) {
+                {{ single }}
+            } @else {
+                {{
+                    'data.packageFilter.selectedCount'
+                        | transloco: { count: selectedKeys().length }
+                }}
+            }
+        </span>
+        <svg lucideIcon="chevron-down" class="h-3 w-3 shrink-0"></svg>
+    </button>
+
+    @if (isOpen()) {
+        <div
+            class="absolute left-0 top-full mt-1 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-box border border-subtle bg-base-100 shadow-lg p-2 flex flex-col gap-2"
+            role="listbox"
+            aria-multiselectable="true"
+        >
+            <div class="flex items-center gap-1.5">
+                <div class="relative flex-1 min-w-0">
+                    <svg
+                        lucideIcon="search"
+                        class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted"
+                    ></svg>
+                    <input
+                        type="text"
+                        class="input input-xs bg-input-surface w-full pl-7"
+                        [placeholder]="
+                            'data.packageFilter.searchPlaceholder' | transloco
+                        "
+                        [value]="filterQuery()"
+                        (input)="onFilterInput($any($event.target).value)"
+                    />
+                </div>
+                <button
+                    type="button"
+                    class="btn btn-ghost btn-xs shrink-0"
+                    (click)="selectAllVisible()"
+                >
+                    {{ 'data.packageFilter.selectAll' | transloco }}
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-ghost btn-xs shrink-0"
+                    [disabled]="selectedKeys().length === 0"
+                    (click)="clearSelection()"
+                >
+                    {{ 'data.packageFilter.clear' | transloco }}
+                </button>
+            </div>
+
+            <div
+                class="custom-scrollbar max-h-72 overflow-y-auto flex flex-col gap-0.5 pr-1"
+            >
+                @if (filteredOptions().length === 0) {
+                    <p class="py-3 text-center text-xs text-muted">
+                        {{ 'data.packageFilter.empty' | transloco }}
+                    </p>
+                } @else {
+                    @for (opt of filteredOptions(); track opt.key) {
+                        <label
+                            class="flex items-center gap-2 rounded-field px-2 py-1.5 cursor-pointer hover-surface min-w-0"
+                            [title]="opt.sourceDirectory"
+                        >
+                            <input
+                                type="checkbox"
+                                class="checkbox checkbox-xs checkbox-primary shrink-0"
+                                [checked]="selectedSet().has(opt.key)"
+                                (change)="toggleOption(opt.key)"
+                            />
+                            <span class="truncate text-xs flex-1 min-w-0">
+                                {{ opt.packageName }}
+                            </span>
+                            <span
+                                class="tag-mono shrink-0"
+                                [class.tag-info]="opt.isWorkshop"
+                                [class.tag-ok]="opt.isBaseGame"
+                            >
+                                @if (opt.isBaseGame) {
+                                    {{
+                                        'data.packageFilter.baseTag' | transloco
+                                    }}
+                                } @else {
+                                    {{ opt.sourceLabel }}
+                                }
+                            </span>
+                            <span
+                                class="font-mono text-xs tabular-nums text-base-content/70 shrink-0"
+                            >
+                                {{ opt.count }}
+                            </span>
+                        </label>
+                    }
+                }
+            </div>
+        </div>
+    }
+</div>

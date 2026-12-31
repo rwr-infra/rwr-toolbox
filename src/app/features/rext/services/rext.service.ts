@@ -5,11 +5,12 @@ import {
     inject,
     signal,
 } from '@angular/core';
-import { Observable, from, of } from 'rxjs';
+import { Observable, Subscriber, from, of } from 'rxjs';
 import { map, catchError, finalize, shareReplay, tap } from 'rxjs/operators';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
+    RextAvailableView,
     RextCoreInstallReportView,
     RextCoreToggleReportView,
     RextCoreUpdateReportView,
@@ -19,6 +20,9 @@ import {
     RextEnableReportView,
     RextError,
     RextInstallView,
+    RextPluginFileContentView,
+    RextPluginFileEntryView,
+    RextPluginFileKind,
     RextProgressPayload,
     RextProgressStep,
     RextScanView,
@@ -83,6 +87,7 @@ export class RextService {
     private loadingState = signal<boolean>(false);
     private errorState = signal<RextError | null>(null);
     private scanState = signal<RextScanView | null>(null);
+    private scannedGameDirState = signal<string | null>(null);
     private progressState = signal<RextProgressStep | null>(null);
 
     /** Preview data URL per package path; `null` marks a missing preview. */
@@ -94,8 +99,9 @@ export class RextService {
     >();
     /** Bumped by a successful scan; late preview responses from before it are dropped. */
     private previewGeneration = 0;
-    /** Scan requests queued while another scan is in flight. */
-    private pendingScanRequests = 0;
+    /** Scan subscribers queued while another scan is in flight. */
+    private pendingScanSubscribers = new Set<Subscriber<RextScanView | null>>();
+    private pendingScanPreserveError: RextError | null = null;
     /** Last-seen package mtime per available package path (cache invalidation). */
     private readonly previewMtimes = new Map<string, number>();
 
@@ -105,6 +111,44 @@ export class RextService {
 
     /** Step the running mutation is on, or `null` when idle. */
     readonly progressStepSig = this.progressState.asReadonly();
+
+    /**
+     * Unique Workshop packages that have a newer version than the currently
+     * installed core or plugin, sorted with RExtCore first then by name.
+     * Returns empty immediately when Workshop scanning is turned off.
+     */
+    readonly updatablePackagesSig = computed<RextAvailableView[]>(() => {
+        if (!this.settingsService.settings().workshopScanEnabled) {
+            return [];
+        }
+        const currentDir = this.gameDirSig();
+        if (!currentDir || this.scannedGameDirState() !== currentDir) {
+            return [];
+        }
+        const scan = this.scanState();
+        if (!scan) {
+            return [];
+        }
+        const byKey = new Map<string, RextAvailableView>();
+        for (const pkg of scan.available) {
+            if (!pkg.needsUpdate) {
+                continue;
+            }
+            const key = `${pkg.kind}:${pkg.name.toLowerCase()}`;
+            const prev = byKey.get(key);
+            if (!prev || compareVersions(pkg.version, prev.version) > 0) {
+                byKey.set(key, pkg);
+            }
+        }
+        return Array.from(byKey.values()).sort((a, b) => {
+            if (a.kind !== b.kind) {
+                return a.kind === 'core' ? -1 : 1;
+            }
+            return a.name.localeCompare(b.name, undefined, {
+                sensitivity: 'base',
+            });
+        });
+    });
 
     constructor() {
         let unlisten: (() => void) | null = null;
@@ -168,28 +212,43 @@ export class RextService {
      * a mutation can never have its follow-up scan swallowed by the page's
      * initial scan.
      */
-    scan(): Observable<RextScanView | null> {
+    scan(options?: {
+        preserveOnError?: boolean;
+        preserveError?: RextError | null;
+        /** Background probe mode (e.g. Dashboard): skip queuing and never mutate error state. */
+        silent?: boolean;
+    }): Observable<RextScanView | null> {
         if (this.loadingState()) {
-            // Queue behind the in-flight scan: the subscription still emits
-            // (nothing for the caller to await) but when the running scan
-            // settles, a fresh one starts and its result feeds `scanSig`.
+            if (options?.silent) {
+                return of(null);
+            }
+            // Queue behind the in-flight scan: preserve any mutation error
+            // across the drained follow-up scan so diagnostics are never lost.
             return new Observable<RextScanView | null>((subscriber) => {
-                this.pendingScanRequests += 1;
-                subscriber.add(() => {
-                    this.pendingScanRequests -= 1;
-                });
+                this.pendingScanSubscribers.add(subscriber);
+                if (options?.preserveError) {
+                    this.pendingScanPreserveError = options.preserveError;
+                }
+                return () => {
+                    this.pendingScanSubscribers.delete(subscriber);
+                };
             });
         }
 
         const gameDir = this.getGameDir();
         if (!gameDir) {
-            this.errorState.set(null);
-            this.scanState.set(null);
+            if (!options?.silent) {
+                this.errorState.set(null);
+                this.scanState.set(null);
+                this.scannedGameDirState.set(null);
+            }
             return of(null);
         }
 
         this.loadingState.set(true);
-        this.errorState.set(null);
+        if (!options?.silent) {
+            this.errorState.set(null);
+        }
 
         return from(
             invoke<RextScanView>('rext_scan', {
@@ -235,11 +294,17 @@ export class RextService {
                 for (const [path, mtime] of seen) {
                     this.previewMtimes.set(path, mtime);
                 }
+                this.scannedGameDirState.set(gameDir);
                 this.scanState.set(committed);
             }),
             catchError((error: unknown) => {
-                this.scanState.set(null);
-                this.errorState.set(normalizeRextError(error));
+                if (!options?.preserveOnError && !options?.silent) {
+                    this.scanState.set(null);
+                    this.scannedGameDirState.set(null);
+                }
+                if (!options?.silent) {
+                    this.errorState.set(normalizeRextError(error));
+                }
                 return of(null);
             }),
             finalize(() => {
@@ -247,14 +312,45 @@ export class RextService {
                 // A queued request (refresh pressed mid-scan, mutation
                 // follow-up) starts now, serially: one scan at a time keeps
                 // `loadingState` monotonic and the backend uncontended.
-                if (this.pendingScanRequests > 0) {
+                if (this.pendingScanSubscribers.size > 0) {
                     queueMicrotask(() => {
                         if (
-                            this.pendingScanRequests > 0 &&
+                            this.pendingScanSubscribers.size > 0 &&
                             !this.loadingState()
                         ) {
-                            this.pendingScanRequests = 0;
-                            this.scan().subscribe();
+                            const waiters = Array.from(
+                                this.pendingScanSubscribers,
+                            );
+                            this.pendingScanSubscribers.clear();
+                            const carriedError = this.pendingScanPreserveError;
+                            this.pendingScanPreserveError = null;
+                            this.scan({
+                                preserveOnError: carriedError !== null,
+                                preserveError: carriedError,
+                            }).subscribe({
+                                next: (value) => {
+                                    if (carriedError) {
+                                        const scanError = this.errorState();
+                                        this.errorState.set(
+                                            scanError
+                                                ? {
+                                                      ...carriedError,
+                                                      message: `${carriedError.message} (${scanError.message})`,
+                                                  }
+                                                : carriedError,
+                                        );
+                                    }
+                                    for (const sub of waiters) {
+                                        sub.next(value);
+                                        sub.complete();
+                                    }
+                                },
+                                error: (err: unknown) => {
+                                    for (const sub of waiters) {
+                                        sub.error(err);
+                                    }
+                                },
+                            });
                         }
                     });
                 }
@@ -445,6 +541,42 @@ export class RextService {
         });
     }
 
+    async listPluginFiles(
+        name: string,
+        kind: RextPluginFileKind,
+    ): Promise<RextPluginFileEntryView[]> {
+        const gameDir = this.getGameDir();
+        if (!gameDir) return [];
+        return invoke<RextPluginFileEntryView[]>('rext_list_plugin_files', {
+            gameDir,
+            name,
+            kind,
+        });
+    }
+
+    async readPluginFile(
+        name: string,
+        kind: RextPluginFileKind,
+        relPath: string,
+    ): Promise<RextPluginFileContentView> {
+        const gameDir = this.getGameDir();
+        if (!gameDir) {
+            throw new Error('Game directory is not configured');
+        }
+        return invoke<RextPluginFileContentView>('rext_read_plugin_file', {
+            gameDir,
+            name,
+            kind,
+            relPath,
+        });
+    }
+
+    async openPluginDir(name: string, kind: RextPluginFileKind): Promise<void> {
+        const gameDir = this.getGameDir();
+        if (!gameDir) return;
+        await invoke('rext_open_plugin_dir', { gameDir, name, kind });
+    }
+
     getGameDir(): string | null {
         return trimToNull(this.settingsService.getGameInstallDirectory());
     }
@@ -503,6 +635,33 @@ export class RextService {
             }),
         );
     }
+}
+
+export function compareVersions(left: string, right: string): number {
+    const split = (v: string) => {
+        const withoutBuild = v.split('+')[0] ?? v;
+        const dash = withoutBuild.indexOf('-');
+        const core = (dash === -1 ? withoutBuild : withoutBuild.slice(0, dash))
+            .split('.')
+            .map((part) => Number.parseInt(part, 10))
+            .map((n) => (Number.isFinite(n) ? n : 0));
+        const pre = dash === -1 ? '' : withoutBuild.slice(dash + 1);
+        return { core, pre };
+    };
+    const a = split(left);
+    const b = split(right);
+    const len = Math.max(a.core.length, b.core.length);
+    for (let i = 0; i < len; i += 1) {
+        const diff = (a.core[i] ?? 0) - (b.core[i] ?? 0);
+        if (diff !== 0) {
+            return diff;
+        }
+    }
+    // Stable release ranks higher than prerelease for the same core tuple.
+    if (a.pre === b.pre) return 0;
+    if (!a.pre) return 1;
+    if (!b.pre) return -1;
+    return a.pre.localeCompare(b.pre, undefined, { numeric: true });
 }
 
 function trimToNull(value: string | null | undefined): string | null {

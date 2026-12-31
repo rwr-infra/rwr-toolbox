@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import { provideAppTesting } from '../../testing/test-providers';
 import { NotfoundComponent } from './notfound.component';
 
 describe('NotfoundComponent', () => {
@@ -9,6 +10,7 @@ describe('NotfoundComponent', () => {
     beforeEach(async () => {
         await TestBed.configureTestingModule({
             imports: [NotfoundComponent],
+            providers: [...provideAppTesting()],
         }).compileComponents();
 
         fixture = TestBed.createComponent(NotfoundComponent);

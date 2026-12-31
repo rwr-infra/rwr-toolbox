@@ -35,6 +35,102 @@
             "dismiss": "忽略此更新"
         }
     },
+    "mapPreview": {
+        "button": "预览地图",
+        "loading": "正在加载地图...",
+        "openFolder": "打开目录",
+        "zoomIn": "放大",
+        "zoomOut": "缩小",
+        "resetZoom": "重置视图",
+        "close": "关闭预览",
+        "hint": "滚轮缩放 · 拖动平移 · 双击重置 · Esc 关闭",
+        "notFound": {
+            "title": "本地未找到该地图图片",
+            "desc": "在当前已启用的搜索目录中均未找到此地图的预览图。"
+        },
+        "noGameDir": {
+            "title": "尚未配置游戏目录",
+            "desc": "请在设置中配置 Running With Rifles 安装路径以离线预览地图。"
+        },
+        "goToSettings": "前往设置",
+        "errors": {
+            "loadFailed": "加载地图预览失败。",
+            "openFolderFailed": "打开地图目录失败。"
+        }
+    },
+    "saves": {
+        "title": "本地存档",
+        "subtitle": "只读浏览本地单机生涯统计与存档槽位",
+        "open_folder": "打开目录",
+        "refresh": "刷新",
+        "search": "搜索存档",
+        "search_placeholder": "搜索目录、地图、阵营、士兵...",
+        "filter_type": "筛选存档类型",
+        "empty": "没有匹配的存档。",
+        "not_found": {
+            "title": "未找到存档目录",
+            "desc": "未能在本机的用户数据目录中找到 Running with rifles 存档目录。"
+        },
+        "type": {
+            "all": "全部类型",
+            "campaign": "战役",
+            "battle": "快速比赛",
+            "default": "默认",
+            "custom": "自定义"
+        },
+        "summary": {
+            "title": "生涯汇总",
+            "kills": "击杀",
+            "deaths": "死亡",
+            "kd": "K/D",
+            "play_time": "游玩时长",
+            "longest_streak": "最高连杀",
+            "vehicles_destroyed": "摧毁载具",
+            "targets_destroyed": "摧毁目标",
+            "shots_fired": "开火次数",
+            "rank_progression": "军衔进度",
+            "journal_completed": "日志完成数"
+        },
+        "column": {
+            "name": "存档目录",
+            "type": "类型",
+            "map": "地图",
+            "faction": "阵营",
+            "soldier": "士兵",
+            "play_time": "游玩时长",
+            "size": "大小",
+            "modified": "修改时间",
+            "actions": "操作"
+        },
+        "errors": {
+            "loadFailed": "读取本地存档失败。",
+            "openFolderFailed": "打开存档目录失败。"
+        },
+        "duration": {
+            "seconds": "{{ seconds }}秒",
+            "minutes": "{{ minutes }}分钟",
+            "hoursMinutes": "{{ hours }}小时 {{ minutes }}分钟"
+        },
+        "detail": {
+            "title": "存档详情",
+            "close": "关闭详情",
+            "stage_count": "关卡数",
+            "username": "用户名",
+            "datetime": "保存时间",
+            "occupied_bases": "占领据点",
+            "rank": "军衔",
+            "person": "士兵与装备",
+            "soldier": "士兵名",
+            "job_points": "RP / 功勋点",
+            "authority": "指挥权",
+            "stash_capacity": "仓库容量",
+            "metagame": "战役设置",
+            "enemy_accuracy": "敌军 AI 精度",
+            "fellow_accuracy": "友军 AI 精度",
+            "xp_factor": "XP 倍率",
+            "rp_factor": "RP 倍率"
+        }
+    },
     "menu": {
         "dashboard": "仪表盘",
         "dashboard_desc": "查看仪表盘和统计数据",
@@ -44,6 +140,8 @@
         "players_desc": "搜索和查看玩家统计",
         "data": "数据",
         "data_desc": "管理游戏数据和资源",
+        "saves": "存档",
+        "saves_desc": "查看本地单机存档与生涯统计",
         "local_data": "本地数据",
         "local_data_desc": "浏览本地游戏数据",
         "mods": "本地模组",
@@ -99,7 +197,12 @@
         "favoriteServers": "收藏服务器（一键直连）",
         "browseAllServers": "浏览全部服务器",
         "noFavoriteServers": "暂无收藏服务器",
-        "noFavoriteServersDesc": "在服务器列表点击收藏星标后，可在此一键加入。"
+        "noFavoriteServersDesc": "在服务器列表点击收藏星标后，可在此一键加入。",
+        "rextUpdates": {
+            "title": "发现 {{ count }} 项 REXT 可更新",
+            "more": "等其余 {{ count }} 项",
+            "cta": "前往更新"
+        }
     },
     "about_page": {
         "title": "关于 RWR 工具箱",
@@ -272,15 +375,35 @@
                 "launchFailed": "启动游戏失败"
             }
         },
+        "workshop": {
+            "title": "创意工坊",
+            "scopeTag": "RWRMI & REXT 共享"
+        },
+        "rext": {
+            "title": "REXT 插件管理"
+        },
+        "dataScan": {
+            "title": "数据扫描目录",
+            "scopeTag": "数据",
+            "description": "额外包含 media/ 子目录的文件夹，会同时参与武器、物品与离线地图预览扫描。"
+        },
         "modArchive": {
-            "title": "模组归档",
-            "description": "自动保存已安装模组的压缩包副本",
-            "enable": "启用归档",
+            "title": "RWRMI 模组归档",
+            "description": "仅在本地手动选择并安装 RWRMI 模组 zip 时额外保存一份副本（创意工坊直接安装不参与归档），便于在「已归档模组」页随时重装或删除。",
+            "enable": "安装时自动归档",
+            "incomplete": "未完成配置",
+            "missingDirWarning": "已启用归档，但未设置目录 — 新的 RWRMI 安装不会保存副本。",
             "directory": "归档目录",
-            "directoryHint": "用于存储归档模组压缩包的目录",
+            "directoryHint": "仅对开启且设置目录后的新安装生效；取消设置只会清空路径，不会删除磁盘上的已有文件。",
             "selectDirectory": "选择",
-            "clearDirectory": "清除",
-            "selectDirectoryTitle": "选择模组归档目录"
+            "openDirectory": "打开目录",
+            "clearDirectory": "取消设置",
+            "selectDirectoryTitle": "选择 RWRMI 模组归档目录",
+            "directoryMissing": "当前配置的归档目录已不存在。",
+            "openDirectoryError": "打开归档目录失败。",
+            "disabledHint": "默认关闭。开启「安装时自动归档」后可选择用于保存 RWRMI zip 副本的目录。",
+            "scopeHint": "不影响 REXT 插件，也不等同于覆盖备份。",
+            "openAssets": "查看已归档模组"
         },
         "workshopScan": {
             "title": "扫描创意工坊",
@@ -469,7 +592,40 @@
         "scanningProgress": "正在扫描：{{ completed }}/{{ total }} 个目录",
         "rescanAll": "重新扫描全部",
         "title": "游戏数据检视",
-        "subtitle": "并行扫描 media/packages XML · 武器与物品独立列模型、高级数值筛选与结构化详情"
+        "subtitle": "并行扫描 media/packages XML · 武器与物品独立列模型、高级数值筛选与结构化详情",
+        "workshopMedia": {
+            "title": "Steam 创意工坊资源包",
+            "itemsCount": "{{ count }} 个工坊条目",
+            "packagesCount": "{{ count }} 个游戏包",
+            "weaponsCount": "{{ count }} 把武器",
+            "gameItemsCount": "{{ count }} 个物品",
+            "mapsCount": "{{ count }} 张地图",
+            "disabledHint": "已关闭 Steam 创意工坊自动扫描。",
+            "goToSettings": "前往设置开启",
+            "scanning": "正在统计 Steam 创意工坊 media 游戏包...",
+            "discoveryError": "扫描 Steam 创意工坊资源包失败，当前仅显示本地目录数据。",
+            "expand": "展开明细",
+            "collapse": "收起",
+            "noConfig": "无配置",
+            "columns": {
+                "itemId": "工坊 ID",
+                "packages": "游戏包",
+                "weapons": "武器",
+                "items": "物品",
+                "maps": "地图",
+                "files": "文件数",
+                "size": "体积"
+            }
+        },
+        "packageFilter": {
+            "all": "全部包",
+            "selectedCount": "已选 {{ count }} 个包",
+            "searchPlaceholder": "筛选游戏包...",
+            "selectAll": "全选",
+            "clear": "清空",
+            "empty": "无匹配的游戏包",
+            "baseTag": "原版"
+        }
     },
     "mods": {
         "title": "本地模组",
@@ -515,6 +671,7 @@
             "invertSelection": "反选",
             "subtitle": "创意工坊自动识别、三步解压安装与备份",
             "installSuccess": "模组安装成功。",
+            "archiveFailed": "模组已安装，但保存归档副本失败",
             "backupSuccess": "备份已创建。",
             "recoverSuccess": "已从备份恢复。",
             "recoverConfirmText": "确认将最近的备份恢复至目标目录？此操作会覆盖对应文件。",
@@ -555,8 +712,8 @@
             "exampleAuthor": "作者"
         },
         "assets": {
-            "onboardingTitle": "模组归档未启用",
-            "onboardingDesc": "在设置中启用模组归档功能，每次安装模组时都会保留一份副本。您可以在此页面随时重新安装或删除它们。",
+            "onboardingTitle": "RWRMI 模组归档未启用",
+            "onboardingDesc": "在设置中启用 RWRMI 模组归档，每次安装本地手动选择的 RWRMI 模组 zip 时都会保留一份副本（不包含创意工坊直接安装）。您可以在此页面随时重新安装或删除它们。",
             "openSettings": "前往设置",
             "noDirectoryTitle": "未设置归档目录",
             "noDirectoryDesc": "请选择一个目录用于存储归档的模组压缩包。",
@@ -593,7 +750,8 @@
                 "rwrmi_no_target_dir": "尚未设置安装目标目录。",
                 "rwrmi_target_missing": "安装目标目录不存在。",
                 "rwrmi_item_missing": "创意工坊项目目录不存在。",
-                "rwrmi_unsafe_path": "创意工坊项目中含有不安全的路径，已中止安装。"
+                "rwrmi_unsafe_path": "创意工坊项目中含有不安全的路径，已中止安装。",
+                "rwrmi_duplicate_destination": "压缩包内存在冲突的重复目标路径，已中止安装。"
             },
             "installableOnly": "仅列出根目录含 config.json 的 .zip",
             "metaFiles": "{{count}} 个模组包 · {{size}}",
@@ -612,6 +770,12 @@
         "installFromFile": "从文件安装",
         "install": "安装",
         "installAndEnable": "安装并启用",
+        "update": "更新",
+        "updateAndEnable": "更新并启用",
+        "reinstall": "重装",
+        "reinstallAndEnable": "重装并启用",
+        "downgrade": "降级",
+        "downgradeAndEnable": "降级并启用",
         "loading": "正在读取 REXT 状态...",
         "progress": {
             "gameCheck": "正在检查游戏运行状态…",
@@ -848,7 +1012,7 @@
             "uninstallConfirm": "确定卸载 \"{{ name }}\"？游戏主程序将使用原版备份还原，配置默认保留。",
             "update": "从包更新…",
             "openBackups": "打开备份文件夹",
-            "noAutoUpdate": "无自动更新",
+            "noAutoUpdate": "仅手动更新",
             "installFromPackage": "从 .rextpkg 安装核心",
             "installedHint": "RExtCore 文件已就位，但游戏主程序尚未打补丁，插件不会加载。点击启用以应用补丁。"
         },
@@ -899,6 +1063,10 @@
             "corePackage": "核心包",
             "remove": "移除",
             "removeHint": "从列表移除该创意工坊项目（文件保留，可在设置中恢复）",
+            "copyPath": "复制 {{ name }} 的完整路径",
+            "copyPathTitle": "复制完整路径：{{ path }}",
+            "copiedPath": "已复制路径",
+            "copyPathFailed": "复制 {{ name }} 路径失败",
             "compatible": "兼容",
             "incompatible": "不兼容",
             "installAll": "一键全量安装（{{ count }}）",
@@ -907,7 +1075,51 @@
             "installAllNoCore": "未检测到已安装的 RExtCore，且当前扫描目录中没有核心包，无法一键安装。",
             "installAllCoreBroken": "RExtCore 状态异常（broken），且当前扫描目录中没有核心包可用于修复。",
             "installAllMissingDep": "插件 \"{{ plugin }}\" 依赖 \"{{ dependency }}\"，但该依赖未安装且不在可安装列表中。",
-            "installAllCycle": "检测到循环依赖，无法自动排序：{{ names }}"
+            "installAllCycle": "检测到循环依赖，无法自动排序：{{ names }}",
+            "selectAll": "全选",
+            "installSelected": "安装所选 ({{ count }})",
+            "clearSelection": "清空"
+        },
+        "files": {
+            "configButton": "配置",
+            "logButton": "日志",
+            "configTitle": "配置文件 · {{ name }}",
+            "logTitle": "日志文件 · {{ name }}",
+            "openFolder": "打开目录",
+            "emptyConfig": "该插件暂无配置文件。",
+            "emptyLog": "该插件暂无日志文件。",
+            "truncatedTail": "仅显示最后 512 KB",
+            "truncatedHead": "仅显示前 512 KB",
+            "copy": "复制",
+            "copied": "已复制",
+            "close": "关闭",
+            "loadFailed": "列出插件文件失败：{{ detail }}",
+            "readFailed": "读取文件失败：{{ detail }}",
+            "openFolderFailed": "打开目录失败：{{ detail }}",
+            "copyFailed": "复制文件内容失败：{{ detail }}",
+            "errors": {
+                "installer_dir_missing": "插件目录不存在。",
+                "installer_invalid_file_kind": "不支持的插件文件类型。",
+                "installer_invalid_path": "请求路径无效或超出插件目录范围。",
+                "installer_io_error": "读取插件目录或文件失败。"
+            }
+        },
+        "preview": {
+            "title": "插件预览图",
+            "openHint": "点击放大预览",
+            "openAria": "放大查看 {{ name }} 的预览图",
+            "zoomIn": "放大",
+            "zoomOut": "缩小",
+            "reset": "重置缩放",
+            "close": "关闭预览"
+        },
+        "updates": {
+            "title": "检测到 {{ count }} 个本地可用更新",
+            "more": "另有 {{ count }} 项",
+            "cta": "一键更新",
+            "ctaCompatible": "更新兼容包",
+            "view": "查看可安装列表",
+            "coreHint": "包含 RExtCore 更新，将先更新核心。"
         },
         "incompatible": {
             "title": "无效插件包"
@@ -1029,6 +1241,7 @@
             "key": "键名",
             "name": "名称",
             "tag": "标签",
+            "packageName": "所属包",
             "class": "类别",
             "magazineSize": "弹匣",
             "killProbability": "伤害",
@@ -1052,6 +1265,23 @@
             "package": "模组包",
             "specifications": "规格参数",
             "projectileSpeed": "弹丸速度",
+            "projectilesPerShot": "单发弹丸数",
+            "reloadTime": "换弹时间",
+            "burstShots": "连发弹数",
+            "spreadRange": "散布范围",
+            "sightRangeModifier": "视野倍率",
+            "barrelOffset": "枪口偏移",
+            "resultClass": "弹头类型",
+            "damage": "爆炸伤害",
+            "blastRadius": "爆炸半径",
+            "blastPush": "爆炸击退",
+            "accuracyFactor": "精度倍率",
+            "sustainedFireGrowStep": "后坐力增长",
+            "sustainedFireDiminishRate": "后坐力恢复",
+            "speedModifier": "移速修正",
+            "commonnessValue": "出现权重",
+            "canShootStanding": "可站姿射击",
+            "canShootCrouching": "可蹲姿射击",
             "suppressed": "消音器",
             "canRespawnWith": "可用在装备中",
             "inStock": "有库存",
@@ -1121,6 +1351,7 @@
             "name": "名称",
             "image": "图片",
             "itemType": "类型",
+            "packageName": "所属包",
             "slot": "槽位",
             "encumbrance": "重量",
             "price": "价格",

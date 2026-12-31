@@ -834,7 +834,10 @@ mod tests {
         // Restore the project directory from the original package entries.
         let mut original =
             zip::ZipArchive::new(std::io::Cursor::new(original_bytes.clone())).expect("open");
-        let original_names: Vec<String> = original.file_names().map(str::to_string).collect();
+        let original_names: Vec<String> = original
+            .file_names()
+            .map(|name| name.expect("utf-8 zip entry name").into_owned())
+            .collect();
         for entry in &original_names {
             let mut file = original.by_name(entry).expect("entry");
             if file.is_dir() {
@@ -858,14 +861,11 @@ mod tests {
         // deviation).
         let mut packed =
             zip::ZipArchive::new(std::fs::File::open(&output).expect("open packed")).expect("ok");
-        let packed_names: Vec<&str> = packed.file_names().collect();
-        assert_eq!(
-            packed_names,
-            original_names
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-        );
+        let packed_names: Vec<String> = packed
+            .file_names()
+            .map(|name| name.expect("utf-8 zip entry name").into_owned())
+            .collect();
+        assert_eq!(packed_names, original_names);
         for name in &original_names {
             let expected = original.by_name(name).expect("original entry");
             let produced = packed.by_name(name).expect("packed entry");
