@@ -322,6 +322,45 @@ export async function assertNoHorizontalOverflow(page: Page): Promise<void> {
     ).toBe(false);
 }
 
+/** Assert the outer document never grows taller than the viewport and shell ancestors stay un-scrolled. */
+export async function assertNoDocumentVerticalOverflow(
+    page: Page,
+): Promise<void> {
+    const footer = page.locator('app-root main > footer');
+    await expect(footer).toBeVisible();
+    const overflow = await page.evaluate(() => {
+        const footerEl = document.querySelector('app-root main > footer');
+        const shellEl = document.querySelector('app-root > div.flex');
+        const mainEl = document.querySelector('app-root main');
+        return {
+            scrollH: document.documentElement.scrollHeight,
+            clientH: document.documentElement.clientHeight,
+            scrollY: window.scrollY,
+            shellScrollTop: shellEl?.scrollTop ?? 0,
+            mainScrollTop: mainEl?.scrollTop ?? 0,
+            footerBottom: footerEl
+                ? Math.round(footerEl.getBoundingClientRect().bottom)
+                : null,
+            winH: window.innerHeight,
+        };
+    });
+    expect(
+        overflow.scrollH <= overflow.clientH + 1,
+        `Document vertical overflow: ${JSON.stringify(overflow)}`,
+    ).toBe(true);
+    expect(overflow.scrollY, 'Outer document must not scroll').toBe(0);
+    expect(overflow.shellScrollTop, 'App shell must not scroll').toBe(0);
+    expect(overflow.mainScrollTop, 'Main element must not scroll').toBe(0);
+    expect(
+        overflow.footerBottom,
+        'Shell footer must exist',
+    ).not.toBeNull();
+    expect(
+        Math.abs(overflow.footerBottom! - overflow.winH) <= 1,
+        `Footer must stay pinned to viewport bottom: ${JSON.stringify(overflow)}`,
+    ).toBe(true);
+}
+
 /** Seed UI locale before Angular boots. */
 export async function seedLocale(
     page: Page,

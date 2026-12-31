@@ -1,4 +1,5 @@
 import {
+    assertNoDocumentVerticalOverflow,
     assertNoEmptyLucideIcons,
     assertNoHorizontalOverflow,
     collectRuntimeErrors,
@@ -224,6 +225,140 @@ test.describe('Core navigation smoke', () => {
             );
 
             await assertNoEmptyLucideIcons(page);
+            await assertNoHorizontalOverflow(page);
+            await assertNoDocumentVerticalOverflow(page);
+            runtime.assertClean();
+        });
+    });
+
+    test.describe('long /mods/rext list outer scroll regression', () => {
+        test.use({
+            tauriMockOptions: {
+                storeOverrides: {
+                    app_settings: {
+                        language: 'en',
+                        theme: 'light',
+                        gameInstallDirectory:
+                            'F:\\SteamLibrary\\steamapps\\common\\RunningWithRifles',
+                        workshopScanEnabled: true,
+                        disabledWorkshopItems: [],
+                        scanDirectories: [],
+                        apiEndpoint: 'http://rwr.runningwithrifles.com',
+                        pingTimeout: 5000,
+                        steamLaunchBoolParams: [],
+                        steamLaunchKeyValueParams: [],
+                        steamLaunchCustomTokens: [],
+                        rextBackupLimit: 10,
+                        rextWorkshopDirectories: [],
+                        favorites: [],
+                        serverColumnVisibility: [],
+                        playerColumnVisibility: [],
+                    },
+                },
+                commandOverrides: {
+                    validate_game_install_directory: {
+                        valid: true,
+                        errorCode: null,
+                        message: '',
+                        packageCount: 1,
+                    },
+                    rext_scan: {
+                        core: {
+                            status: 'active',
+                            name: 'RExtCore',
+                            version: '2.2.0',
+                            rextcoreCompatVersion: '1.1.0',
+                            brokenReasons: [],
+                            description: {
+                                en: 'Core module of the RExt plugin ecosystem. It validates the game environment, provides shared interfaces, and loads enabled sub-plugins.',
+                            },
+                        },
+                        plugins: Array.from({ length: 8 }, (_, i) => ({
+                            name: `Plugin${i + 1}`,
+                            version: '1.1.2',
+                            status: i < 5 ? 'enabled' : 'installed',
+                            order: i < 5 ? i + 1 : null,
+                            description: {
+                                en: 'Adds enhanced interfaces and utilities such as advanced inventory, chat logging, quick reconnect, battle clock, and player management tools.',
+                            },
+                            brokenReasons: [],
+                        })),
+                        enabled: [
+                            'Plugin1',
+                            'Plugin2',
+                            'Plugin3',
+                            'Plugin4',
+                            'Plugin5',
+                        ],
+                        available: Array.from({ length: 4 }, (_, i) => ({
+                            name: i === 0 ? 'Plugin1' : `Avail${i + 1}`,
+                            version: i === 0 ? '2.0.0' : '1.0.0',
+                            kind: 'plugin',
+                            rextcoreCompatVersion: '1.1.0',
+                            path: `F:\\SteamLibrary\\steamapps\\workshop\\content\\270150\\386562128${i}\\${i === 0 ? 'Plugin1-2.0.0' : `Avail${i + 1}-1.0.0`}.rextpkg`,
+                            entryDll: `${i === 0 ? 'Plugin1' : `Avail${i + 1}`}.dll`,
+                            description: {
+                                en: 'Live capture-point panel with 360 degree bearing arrows, contested-base alerts, auto scaling, and 8-way anchor.',
+                            },
+                            modifiedMs: 1,
+                            compatible: true,
+                            needsUpdate: i === 0,
+                            workshopItemId: `386562128${i}`,
+                            dependencies: [],
+                        })),
+                        incompatible: [],
+                        warnings: [],
+                    },
+                },
+            },
+        });
+
+        test('keeps sr-only live region contained with no outer vertical scrollbar or blank footer gap', async ({
+            page,
+        }) => {
+            const runtime = collectRuntimeErrors(page);
+            await seedLocale(page, 'en');
+            await page.emulateMedia({ reducedMotion: 'reduce' });
+            await page.setViewportSize({ width: 1045, height: 540 });
+            await page.goto('/dashboard');
+            await page.locator('aside summary').first().click();
+            await page.locator('aside a[href="/mods/rext"]').click();
+
+            const panel = page.locator('app-rext-available-panel');
+            await expect(panel).toContainText('Avail4');
+
+            // Live region must stay anchored inside its panel, never escaping to BODY.
+            const srContained = await page.evaluate(() => {
+                const sr = document.querySelector(
+                    'app-rext-available-panel p.sr-only',
+                );
+                return (
+                    sr instanceof HTMLElement &&
+                    sr.offsetParent instanceof HTMLElement &&
+                    sr.offsetParent.closest('app-rext-available-panel') !== null
+                );
+            });
+            expect(srContained).toBe(true);
+
+            // Exercise the real onJumpToAvailable() scrollIntoView() path.
+            const jumpBtn = page.getByRole('button', {
+                name: 'Jump to packages',
+            });
+            await expect(jumpBtn).toBeVisible();
+            await jumpBtn.click();
+            await expect
+                .poll(() =>
+                    page.evaluate(
+                        () =>
+                            document.querySelector('[data-main-scroll]')
+                                ?.scrollTop ?? 0,
+                    ),
+                )
+                .toBeGreaterThan(0);
+
+            // Attempt to scroll the outer document and verify shell/main/footer stay pinned.
+            await page.evaluate(() => window.scrollTo(0, 9999));
+            await assertNoDocumentVerticalOverflow(page);
             await assertNoHorizontalOverflow(page);
             runtime.assertClean();
         });
