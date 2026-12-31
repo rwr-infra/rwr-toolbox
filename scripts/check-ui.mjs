@@ -278,6 +278,51 @@ for (const file of srcFiles) {
             }
         }
 
+        // Unconditional bg-input-surface on a btn paired with semantic btn-* overrides daisyUI's background in @layer utilities while leaving btn-fg inverted.
+        const preserveLines = (s) => s.replace(/[^\r\n]/g, ' ');
+        const scannableMarkup = content
+            .replace(/<!--[\s\S]*?-->/g, preserveLines)
+            .replace(
+                ext === '.ts' ? /\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm : /$^/g,
+                (m) => preserveLines(m),
+            );
+        const semanticBtnTokens = new Set([
+            'btn-primary',
+            'btn-secondary',
+            'btn-accent',
+            'btn-info',
+            'btn-success',
+            'btn-warning',
+            'btn-error',
+        ]);
+        for (const tagMatch of scannableMarkup.matchAll(
+            /<(button|a)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/g,
+        )) {
+            const tag = tagMatch[0];
+            const classAttr = tag.match(/(?<!\[)class\s*=\s*["']([^"']*)["']/);
+            if (!classAttr) continue;
+            const tokens = new Set(classAttr[1].split(/\s+/).filter(Boolean));
+            if (!tokens.has('bg-input-surface')) continue;
+            const hasStaticSemanticBtn = [...semanticBtnTokens].some((t) =>
+                tokens.has(t),
+            );
+            const hasDynamicSemanticBtn =
+                /\[class\.btn-(primary|secondary|accent|info|success|warning|error)\]/.test(
+                    tag,
+                );
+            if (hasStaticSemanticBtn || hasDynamicSemanticBtn) {
+                const lineNum = content
+                    .slice(0, tagMatch.index)
+                    .split(/\r?\n/).length;
+                fail(
+                    file,
+                    lineNum,
+                    'btn-surface-override',
+                    tag.replace(/\s+/g, ' '),
+                );
+            }
+        }
+
         // Static lucideIcon="name" must exist in src/app/shared/icons/index.ts
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
