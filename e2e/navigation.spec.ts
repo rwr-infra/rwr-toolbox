@@ -362,4 +362,217 @@ test.describe('Core navigation smoke', () => {
 
         runtime.assertClean();
     });
+
+    for (const theme of ['light', 'dark'] as const) {
+        const gameDir = 'F:/Games/RWR';
+        const workshopDir =
+            'F:/SteamLibrary/steamapps/workshop/content/270150/2472983611';
+        const mkWeapon = (
+            id: string,
+            key: string,
+            name: string,
+            packageName: string,
+            sourceDirectory: string,
+        ) => ({
+            id,
+            key,
+            name,
+            tag: 'assault',
+            magazineSize: 30,
+            killProbability: 0.4,
+            retriggerTime: 0.1,
+            stances: [],
+            packageName,
+            sourceDirectory,
+            filePath: `${sourceDirectory}/media/packages/${packageName}/weapons/${key}.weapon`,
+            suppressed: false,
+            canRespawnWith: true,
+            inStock: true,
+        });
+
+        test.describe(`/data package filter (${theme})`, () => {
+            test.use({
+                tauriMockOptions: {
+                    storeOverrides: {
+                        app_settings: {
+                            apiEndpoint: 'global',
+                            gameInstallDirectory: gameDir,
+                            gameInstallDirectorySource: 'manual',
+                            workshopScanEnabled: true,
+                            disabledWorkshopItems: [],
+                            rextWorkshopDirectories: [],
+                            rextBackupLimit: 20,
+                            favorites: [],
+                            scanDirectories: [],
+                            pingTimeout: 5000,
+                            steamLaunchBoolParams: {},
+                            steamLaunchKeyValueParams: {},
+                            steamLaunchCustomTokens: [],
+                            serverColumnVisibility: {},
+                            playerColumnVisibility: {},
+                        },
+                        scan_directories: [gameDir],
+                    },
+                    commandOverrides: {
+                        get_theme_preference: {
+                            themeType: theme,
+                            autoDetectedTheme: theme,
+                        },
+                        get_system_theme: {
+                            themeType: theme,
+                            isAutoDetect: false,
+                        },
+                        validate_game_install_directory: {
+                            valid: true,
+                            errorCode: null,
+                            details: null,
+                            packageCount: 1,
+                        },
+                        validate_directory: {
+                            valid: true,
+                            errorCode: null,
+                            details: null,
+                            packageCount: 1,
+                        },
+                        discover_workshop_media: [
+                            {
+                                workshopItemId: '2472983611',
+                                rootDir: workshopDir,
+                                packageCount: 1,
+                                totalWeaponCount: 1,
+                                totalItemCount: 0,
+                                totalMapCount: 0,
+                                totalFileCount: 1,
+                                totalSizeBytes: 1024,
+                                packages: [
+                                    {
+                                        packageName: 'ModAlpha',
+                                        path: `${workshopDir}/media/packages/ModAlpha`,
+                                        weaponCount: 1,
+                                        itemCount: 0,
+                                        mapCount: 0,
+                                        fileCount: 1,
+                                        sizeBytes: 1024,
+                                        hasConfig: true,
+                                    },
+                                ],
+                            },
+                        ],
+                        scan_weapons_collect: {
+                            weapons: [
+                                mkWeapon(
+                                    'w-1',
+                                    'ak47',
+                                    'AK-47',
+                                    'vanilla',
+                                    gameDir,
+                                ),
+                                mkWeapon(
+                                    'w-2',
+                                    'm4a1',
+                                    'M4A1 Mod',
+                                    'ModAlpha',
+                                    workshopDir,
+                                ),
+                            ],
+                            errors: [],
+                        },
+                        scan_items_collect: { items: [], errors: [] },
+                    },
+                },
+            });
+
+            test('keeps trigger label legible when packages are selected', async ({
+                page,
+            }) => {
+                const runtime = collectRuntimeErrors(page);
+                await seedLocale(page, 'en');
+                await page.setViewportSize({ width: 1024, height: 768 });
+                await page.goto('/dashboard');
+                await expect(page.locator('html')).toHaveAttribute(
+                    'data-theme',
+                    theme,
+                );
+                await page.locator('aside a[href="/data"]').click();
+                await expect(page.locator('app-weapons')).toBeVisible();
+
+                const trigger = page
+                    .locator(
+                        'app-package-multi-select button[aria-haspopup="listbox"]',
+                    )
+                    .first();
+                await expect(trigger).toBeVisible();
+
+                // Flush two animation frames so newly triggered CSS transitions
+                // start, await their completion, then measure settled contrast.
+                const measureSettledContrast = () =>
+                    trigger.evaluate(async (el) => {
+                        await new Promise<void>((r) =>
+                            requestAnimationFrame(() =>
+                                requestAnimationFrame(() => r()),
+                            ),
+                        );
+                        await Promise.all(
+                            el
+                                .getAnimations()
+                                .map((a) => a.finished.catch(() => undefined)),
+                        );
+                        const style = getComputedStyle(el);
+                        const probe = document.createElement('canvas');
+                        probe.width = probe.height = 1;
+                        const ctx = probe.getContext('2d')!;
+                        const toRgb = (
+                            css: string,
+                        ): [number, number, number] => {
+                            ctx.clearRect(0, 0, 1, 1);
+                            ctx.fillStyle = '#000';
+                            ctx.fillStyle = css;
+                            ctx.fillRect(0, 0, 1, 1);
+                            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+                            return [r, g, b];
+                        };
+                        const lum = ([r, g, b]: [number, number, number]) => {
+                            const ch = (v: number) => {
+                                const s = v / 255;
+                                return s <= 0.03928
+                                    ? s / 12.92
+                                    : Math.pow((s + 0.055) / 1.055, 2.4);
+                            };
+                            return (
+                                0.2126 * ch(r) +
+                                0.7152 * ch(g) +
+                                0.0722 * ch(b)
+                            );
+                        };
+                        const l1 = lum(toRgb(style.color));
+                        const l2 = lum(toRgb(style.backgroundColor));
+                        return (
+                            (Math.max(l1, l2) + 0.05) /
+                            (Math.min(l1, l2) + 0.05)
+                        );
+                    });
+
+                await trigger.click();
+                await page.getByRole('listbox').getByText('ModAlpha').click();
+                await expect(trigger).toContainText('ModAlpha');
+                await expect(trigger).toHaveClass(/\bbtn-primary\b/);
+                expect(
+                    await measureSettledContrast(),
+                ).toBeGreaterThanOrEqual(4.5);
+
+                // Clear selection and confirm unselected surface stays legible too.
+                await page
+                    .getByRole('listbox')
+                    .getByRole('button', { name: /clear/i })
+                    .click();
+                await expect(trigger).toContainText(/all packages/i);
+                await expect(trigger).not.toHaveClass(/\bbtn-primary\b/);
+                expect(
+                    await measureSettledContrast(),
+                ).toBeGreaterThanOrEqual(4.5);
+
+                runtime.assertClean();
+            });
+        });
+    }
 });

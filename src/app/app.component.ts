@@ -195,7 +195,7 @@ export class AppComponent implements OnInit {
 
     readonly versionLabel = computed(() => {
         const version = this.updateStatus().currentVersion;
-        return version ? `v${version}` : 'v0.8.0';
+        return version ? `v${version}` : 'v0.8.1';
     });
 
     readonly favoriteServerCount = computed(

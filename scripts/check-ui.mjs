@@ -278,6 +278,166 @@ for (const file of srcFiles) {
             }
         }
 
+        // Unconditional bg-input-surface on a btn paired with semantic btn-* overrides daisyUI's background in @layer utilities while leaving btn-fg inverted.
+        const preserveLines = (s) => s.replace(/[^\r\n]/g, ' ');
+        // Mask TS comments while leaving string and template-literal contents intact
+        // so protocol-relative URLs (e.g. href="//docs.example") are never stripped.
+        const maskTsComments = (src) => {
+            const out = src.split('');
+            const blank = (from, to) => {
+                for (let k = from; k < to; k++) {
+                    if (out[k] !== '\r' && out[k] !== '\n') out[k] = ' ';
+                }
+            };
+            const stack = []; // 'code' | 'template' | { braceDepth }
+            let i = 0;
+            while (i < src.length) {
+                const top = stack[stack.length - 1];
+                const ch = src[i];
+                const next = src[i + 1];
+                if (top === 'template') {
+                    if (ch === '\\') {
+                        i += 2;
+                        continue;
+                    }
+                    if (ch === '`') {
+                        stack.pop();
+                        i += 1;
+                        continue;
+                    }
+                    if (ch === '$' && next === '{') {
+                        stack.push({ braceDepth: 0 });
+                        i += 2;
+                        continue;
+                    }
+                    i += 1;
+                    continue;
+                }
+                if (ch === "'" || ch === '"') {
+                    const q = ch;
+                    i += 1;
+                    while (i < src.length) {
+                        if (src[i] === '\\') {
+                            i += 2;
+                            continue;
+                        }
+                        if (src[i] === q) {
+                            i += 1;
+                            break;
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+                if (ch === '`') {
+                    stack.push('template');
+                    i += 1;
+                    continue;
+                }
+                if (ch === '/' && next === '/') {
+                    const start = i;
+                    while (i < src.length && src[i] !== '\n') i += 1;
+                    blank(start, i);
+                    continue;
+                }
+                if (ch === '/' && next === '*') {
+                    const start = i;
+                    i += 2;
+                    while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
+                        i += 1;
+                    }
+                    i = Math.min(src.length, i + 2);
+                    blank(start, i);
+                    continue;
+                }
+                if (typeof top === 'object' && top !== null) {
+                    if (ch === '{') top.braceDepth += 1;
+                    else if (ch === '}') {
+                        if (top.braceDepth === 0) stack.pop();
+                        else top.braceDepth -= 1;
+                    }
+                }
+                i += 1;
+            }
+            return out.join('');
+        };
+        const getStaticClassAndDynamicBtns = (tag) => {
+            const ws = tag.search(/\s/);
+            let i = ws === -1 ? tag.length : ws;
+            const end = tag.length - 1;
+            let staticClass = null;
+            let hasDynamicSemanticBtn = false;
+            while (i < end) {
+                while (i < end && /\s/.test(tag[i])) i += 1;
+                if (i >= end || tag[i] === '/') break;
+                const nameStart = i;
+                while (i < end && !/[\s=/>]/.test(tag[i])) i += 1;
+                const name = tag.slice(nameStart, i);
+                while (i < end && /\s/.test(tag[i])) i += 1;
+                if (
+                    /^\[class\.btn-(primary|secondary|accent|info|success|warning|error)\]$/.test(
+                        name,
+                    )
+                ) {
+                    hasDynamicSemanticBtn = true;
+                }
+                let val = '';
+                if (tag[i] === '=') {
+                    i += 1;
+                    while (i < end && /\s/.test(tag[i])) i += 1;
+                    if (tag[i] === '"' || tag[i] === "'") {
+                        const q = tag[i++];
+                        const vStart = i;
+                        while (i < end && tag[i] !== q) i += 1;
+                        val = tag.slice(vStart, i);
+                        if (tag[i] === q) i += 1;
+                    } else {
+                        const vStart = i;
+                        while (i < end && !/[\s>]/.test(tag[i])) i += 1;
+                        val = tag.slice(vStart, i);
+                    }
+                }
+                if (name === 'class') staticClass = val;
+            }
+            return { staticClass, hasDynamicSemanticBtn };
+        };
+        const scannableMarkup = (
+            ext === '.ts' ? maskTsComments(content) : content
+        ).replace(/<!--[\s\S]*?-->/g, preserveLines);
+        const semanticBtnTokens = new Set([
+            'btn-primary',
+            'btn-secondary',
+            'btn-accent',
+            'btn-info',
+            'btn-success',
+            'btn-warning',
+            'btn-error',
+        ]);
+        for (const tagMatch of scannableMarkup.matchAll(
+            /<(button|a)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/g,
+        )) {
+            const tag = tagMatch[0];
+            const { staticClass, hasDynamicSemanticBtn } =
+                getStaticClassAndDynamicBtns(tag);
+            if (staticClass === null) continue;
+            const tokens = new Set(staticClass.split(/\s+/).filter(Boolean));
+            if (!tokens.has('bg-input-surface')) continue;
+            const hasStaticSemanticBtn = [...semanticBtnTokens].some((t) =>
+                tokens.has(t),
+            );
+            if (hasStaticSemanticBtn || hasDynamicSemanticBtn) {
+                const lineNum = content
+                    .slice(0, tagMatch.index)
+                    .split(/\r?\n/).length;
+                fail(
+                    file,
+                    lineNum,
+                    'btn-surface-override',
+                    tag.replace(/\s+/g, ' '),
+                );
+            }
+        }
+
         // Static lucideIcon="name" must exist in src/app/shared/icons/index.ts
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];

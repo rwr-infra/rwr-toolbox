@@ -13,7 +13,7 @@ Regenerated from the author's local `docs/` notes. Last updated: 2026-12-20
 
 - Product: Desktop toolbox for Running With Rifles players/modders
 - App type: Angular + Tauri desktop application (not web/mobile-first)
-- Current app version: `0.8.0`
+- Current app version: `0.8.1`
 - UI baseline: 800x600 minimum, 3840x2160 maximum supported
 
 ## Active Technologies

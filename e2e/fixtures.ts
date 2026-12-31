@@ -103,7 +103,7 @@ export async function mockTauriRuntime(
                 case 'plugin:window|theme':
                     return 'light';
                 case 'plugin:app|version':
-                    return '0.8.0';
+                    return '0.8.1';
                 case 'plugin:event|listen':
                     return callbackId++;
                 case 'plugin:resources|close':
@@ -114,7 +114,7 @@ export async function mockTauriRuntime(
                 case 'get_system_theme':
                     return { themeType: 'light', isAutoDetect: true };
                 case 'get_changelog':
-                    return '# Changelog\n\n## [0.8.0] - 2026-12-31\n### Added\n\n- **E2E Fixture**: changelog entry\n';
+                    return '# Changelog\n\n## [0.8.1] - 2026-12-31\n### Fixed\n\n- **E2E Fixture**: changelog entry\n';
                 case 'proxy_fetch': {
                     const url = String(args['url'] ?? '');
                     if (url.includes('view_players')) {
@@ -208,7 +208,7 @@ export async function mockTauriRuntime(
                 case 'check_for_updates':
                 case 'check_version_update':
                     return {
-                        currentVersion: '0.8.0',
+                        currentVersion: '0.8.1',
                         availableVersion: null,
                         isAvailable: false,
                         releaseUrl: null,

@@ -1,7 +1,10 @@
 <div class="relative shrink-0">
     <button
         type="button"
-        class="btn btn-sm bg-input-surface border border-subtle gap-1.5 max-w-[200px]"
+        class="btn btn-sm gap-1.5 max-w-[200px]"
+        [class.bg-input-surface]="selectedKeys().length === 0"
+        [class.border]="selectedKeys().length === 0"
+        [class.border-subtle]="selectedKeys().length === 0"
         [class.btn-primary]="selectedKeys().length > 0"
         [attr.aria-expanded]="isOpen()"
         aria-haspopup="listbox"

@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-31
+
+### Fixed
+
+- **`/data` package multi-select trigger contrast**: scoped `bg-input-surface`, `border`, and `border-subtle` on the package filter button in `src/app/features/data/shared/package-multi-select.component.html` strictly to the unselected state (`selectedKeys().length === 0`). Previously, `@layer utilities` `bg-input-surface` overrode daisyUI's `btn-primary` background while leaving inverted `--color-primary-content` text, making the selected package label invisible in both light and dark themes.
+
+### Internal
+
+- Added `btn-surface-override` static rule to `scripts/check-ui.mjs` (comment-stripping with preserved line numbers, quote-aware opening tag scanning, exact class token matching) to forbid mixing unconditional `bg-input-surface` with semantic `btn-*` classes on `<button>` / `<a>`.
+- Added light and dark Playwright E2E regression tests in `e2e/navigation.spec.ts` verifying `html[data-theme]`, `btn-primary` class toggling, and settled post-transition contrast (`>= 4.5:1`) when selecting and clearing packages on `/data`.
+
+### 中文
+
+**修复**
+
+- **`/data` 多选包过滤按钮选中后文字不可见**：在 `src/app/features/data/shared/package-multi-select.component.html` 中将 `bg-input-surface`、`border` 与 `border-subtle` 限制为仅在未选中态（`selectedKeys().length === 0`）生效。此前 `@layer utilities` 中的 `bg-input-surface` 会压制 daisyUI `btn-primary` 背景色，但保留反色文字 `--color-primary-content`，导致浅色与深色主题下选中包名/数量后完全看不见。
+
+**内部**
+
+- 在 `scripts/check-ui.mjs` 新增 `btn-surface-override` 静态规则（保留行号剔除注释、引号感知标签扫描、精确 class token 匹配），禁止 `<button>` / `<a>` 将无条件 `bg-input-surface` 与语义 `btn-*` 类混用。
+- 在 `e2e/navigation.spec.ts` 新增浅色与深色双主题 Playwright E2E 回归用例，校验 `html[data-theme]`、`btn-primary` 类切换，以及在 `/data` 选中与清空包后 CSS 过渡完成时的真实对比度（`>= 4.5:1`）。
+
 ## [0.8.0] - 2026-12-31
 
 ### Added
