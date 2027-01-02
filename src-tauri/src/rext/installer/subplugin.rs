@@ -88,7 +88,6 @@ pub fn install_subplugin(
 
     let ConfigPlan {
         installed: config_installed,
-        merged: config_merged,
         preserved: config_preserved,
     } = plan_config_files(
         &mut transaction,
@@ -116,7 +115,6 @@ pub fn install_subplugin(
         defaults_dir: game_dir.join(&defaults_dir_rel),
         logs_dir: game_dir.join(&logs_dir_rel),
         config_installed,
-        config_merged,
         config_preserved,
         game_files,
         backup_dir: transaction.backup_dir(),

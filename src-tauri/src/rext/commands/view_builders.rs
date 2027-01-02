@@ -78,7 +78,6 @@ impl From<CoreInstallReport> for CoreInstallView {
             ogre_init_path: report.ogre_init_path.display().to_string(),
             plugins_yaml_created: report.plugins_yaml_created,
             config_installed: report.config_installed,
-            config_merged: report.config_merged,
             config_preserved: report.config_preserved,
             game_files: report
                 .game_files
@@ -154,7 +153,6 @@ impl From<InstallReport> for InstallReportView {
             defaults_dir: report.defaults_dir.display().to_string(),
             logs_dir: report.logs_dir.display().to_string(),
             config_installed: report.config_installed,
-            config_merged: report.config_merged,
             config_preserved: report.config_preserved,
             game_files: report
                 .game_files
