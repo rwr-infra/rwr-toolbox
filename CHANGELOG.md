@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2] - 2027-01-02
+
+### Fixed
+
+- **REXT double vertical scrollbar & blank bottom area**: anchored the screen-reader live region (`p.sr-only`) inside `<section class="panel relative">` in `src/app/features/rext/rext-available-panel.component.html` (`top-0 left-0`), switched the outer shell `div.flex.h-screen` and `<main>` in `src/app/app.component.html` from `overflow-hidden` to `overflow-clip`, and added `relative` to `[data-main-scroll]`. Previously, an unanchored `sr-only` element could escape to `<body>` and allow `scrollIntoView()` / focus to shift the shell upward, leaving a second outer scrollbar and blank space below the footer.
+- **REXT config files preserved byte-for-byte on install/update**: removed automatic YAML deep-merge backfill (`yaml-rust2`) from `src-tauri/src/rext/installer/game_files.rs` and dropped the unused `config_merged` / `configMerged` report fields. Existing plugin and `RExtCore` configuration files are now kept verbatim — preserving comments, formatting, key order, and third-party YAML parser compatibility (no leading `---` document marker and no premature `Schema Version` writes) — while `.rext-manager/defaults/<name>/<version>/` continues to refresh on every install or update.
+
+### Internal
+
+- Added `assertNoDocumentVerticalOverflow()` in `e2e/fixtures.ts` and a `/mods/rext` Playwright regression test in `e2e/navigation.spec.ts` exercising the `Jump to packages` `scrollIntoView()` path while verifying `window.scrollY === 0`, `shell.scrollTop === 0`, `main.scrollTop === 0`, and footer alignment.
+- Replaced REXT config auto-merge unit tests in `src-tauri/src/rext/installer/tests.rs` with byte-for-byte preservation tests covering missing-key configs with comments, blank files, and `RExtCore` updates.
+
+### 中文
+
+**修复**
+
+- **REXT 插件页双垂直滚动条与底部大片空白**：在 `src/app/features/rext/rext-available-panel.component.html` 的 `<section class="panel relative">` 内锚定读屏通知元素（`p.sr-only top-0 left-0`），并将 `src/app/app.component.html` 中外层壳 `div.flex.h-screen` 与 `<main>` 的 `overflow-hidden` 改为 `overflow-clip`、为 `[data-main-scroll]` 增加 `relative`。此前未锚定的 `sr-only` 元素会逃逸至 `<body>`，在 `scrollIntoView()` / 聚焦跳转时顶走整个壳层，造成外侧出现第二条滚动条且底栏下方留白。
+- **REXT 安装/升级时原样保留已有配置文件**：移除 `src-tauri/src/rext/installer/game_files.rs` 中的 YAML 自动深合并回填（`yaml-rust2`），并清理未使用的 `config_merged` / `configMerged` 报告字段。已有插件与 `RExtCore` 配置文件现在逐字节保留，不再丢失注释/空行/键顺序、不再产生首行 `---` 标记或提前写入 `Schema Version`（兼容较旧的第三方 YAML 解析器）；`.rext-manager/defaults/<name>/<version>/` 仍会在每次安装或升级时正常刷新。
+
+**内部**
+
+- 在 `e2e/fixtures.ts` 新增 `assertNoDocumentVerticalOverflow()`，并在 `e2e/navigation.spec.ts` 新增 `/mods/rext` 回归测试，实测点击 `Jump to packages` 触发 `scrollIntoView()` 后 `window.scrollY`、`shell.scrollTop`、`main.scrollTop` 保持为 `0` 且底栏紧贴视口底部。
+- 将 `src-tauri/src/rext/installer/tests.rs` 中原配置自动合并单测替换为逐字节保留测试，覆盖缺键含注释文件、空文件及 `RExtCore` 升级场景。
+
 ## [0.8.1] - 2026-12-31
 
 ### Fixed

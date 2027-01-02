@@ -1,6 +1,6 @@
 [package]
 name = "rwr-toolbox"
-version = "0.8.1"
+version = "0.8.2"
 description = "A Tauri App"
 authors = ["Kreedzt"]
 edition = "2021"
