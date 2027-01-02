@@ -126,9 +126,6 @@ pub struct InstallReportView {
     pub logs_dir: String,
     /// Configuration targets copied on first install.
     pub config_installed: Vec<String>,
-    /// Configuration targets backfilled from the package defaults because the
-    /// user file was missing keys.
-    pub config_merged: Vec<String>,
     /// Configuration targets preserved because they existed.
     pub config_preserved: Vec<String>,
     /// `gameFiles` targets installed by this package (spec §9.8 step 8).
@@ -258,9 +255,6 @@ pub struct CoreInstallView {
     pub plugins_yaml_created: bool,
     /// Configuration targets copied on first install.
     pub config_installed: Vec<String>,
-    /// Configuration targets backfilled from the package defaults because the
-    /// user file was missing keys.
-    pub config_merged: Vec<String>,
     /// Configuration targets preserved because they existed.
     pub config_preserved: Vec<String>,
     /// `gameFiles` targets installed.

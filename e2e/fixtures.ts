@@ -103,7 +103,7 @@ export async function mockTauriRuntime(
                 case 'plugin:window|theme':
                     return 'light';
                 case 'plugin:app|version':
-                    return '0.8.1';
+                    return '0.8.2';
                 case 'plugin:event|listen':
                     return callbackId++;
                 case 'plugin:resources|close':
@@ -114,7 +114,7 @@ export async function mockTauriRuntime(
                 case 'get_system_theme':
                     return { themeType: 'light', isAutoDetect: true };
                 case 'get_changelog':
-                    return '# Changelog\n\n## [0.8.1] - 2026-12-31\n### Fixed\n\n- **E2E Fixture**: changelog entry\n';
+                    return '# Changelog\n\n## [0.8.2] - 2027-01-02\n### Fixed\n\n- **E2E Fixture**: changelog entry\n';
                 case 'proxy_fetch': {
                     const url = String(args['url'] ?? '');
                     if (url.includes('view_players')) {
@@ -208,7 +208,7 @@ export async function mockTauriRuntime(
                 case 'check_for_updates':
                 case 'check_version_update':
                     return {
-                        currentVersion: '0.8.1',
+                        currentVersion: '0.8.2',
                         availableVersion: null,
                         isAvailable: false,
                         releaseUrl: null,
@@ -320,6 +320,45 @@ export async function assertNoHorizontalOverflow(page: Page): Promise<void> {
         overflow.mainOverflow,
         `Main container overflow: ${JSON.stringify(overflow)}`,
     ).toBe(false);
+}
+
+/** Assert the outer document never grows taller than the viewport and shell ancestors stay un-scrolled. */
+export async function assertNoDocumentVerticalOverflow(
+    page: Page,
+): Promise<void> {
+    const footer = page.locator('app-root main > footer');
+    await expect(footer).toBeVisible();
+    const overflow = await page.evaluate(() => {
+        const footerEl = document.querySelector('app-root main > footer');
+        const shellEl = document.querySelector('app-root > div.flex');
+        const mainEl = document.querySelector('app-root main');
+        return {
+            scrollH: document.documentElement.scrollHeight,
+            clientH: document.documentElement.clientHeight,
+            scrollY: window.scrollY,
+            shellScrollTop: shellEl?.scrollTop ?? 0,
+            mainScrollTop: mainEl?.scrollTop ?? 0,
+            footerBottom: footerEl
+                ? Math.round(footerEl.getBoundingClientRect().bottom)
+                : null,
+            winH: window.innerHeight,
+        };
+    });
+    expect(
+        overflow.scrollH <= overflow.clientH + 1,
+        `Document vertical overflow: ${JSON.stringify(overflow)}`,
+    ).toBe(true);
+    expect(overflow.scrollY, 'Outer document must not scroll').toBe(0);
+    expect(overflow.shellScrollTop, 'App shell must not scroll').toBe(0);
+    expect(overflow.mainScrollTop, 'Main element must not scroll').toBe(0);
+    expect(
+        overflow.footerBottom,
+        'Shell footer must exist',
+    ).not.toBeNull();
+    expect(
+        Math.abs(overflow.footerBottom! - overflow.winH) <= 1,
+        `Footer must stay pinned to viewport bottom: ${JSON.stringify(overflow)}`,
+    ).toBe(true);
 }
 
 /** Seed UI locale before Angular boots. */

@@ -49,8 +49,8 @@ use super::transaction::Transaction;
 /// Every enabled sub-plugin is pre-checked against the package's
 /// `rextcoreCompatVersion` before a byte is written; one incompatible entry
 /// blocks the whole update and names the offenders (spec §9.6 steps 4–6). The
-/// transaction backs up the old core directory, replaces its files, merges the
-/// package defaults into the existing native configuration (§9.13) and leaves
+/// transaction backs up the old core directory, replaces its files, updates
+/// the native configuration defaults (§9.13) and leaves
 /// `Configs/RExtCore`, `Logs/RExtCore` and `plugins.yaml` untouched (spec
 /// §9.6 step 11 / step 12). An active core gets the canonical
 /// `ogre_init.cfg`; a disabled core keeps its own loader configuration and

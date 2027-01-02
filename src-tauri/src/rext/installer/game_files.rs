@@ -1,18 +1,12 @@
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use yaml_rust2::yaml::Hash;
-use yaml_rust2::{Yaml, YamlEmitter, YamlLoader};
-
 use crate::rext::compat::StrictVersion;
-use crate::rext::manifest::{FileEntry, FileSection, Sha256Hex};
+use crate::rext::manifest::{FileEntry, FileSection};
 
 use super::constants::{CONFIGS_REL, DEFAULTS_REL, GAME_FILE_BACKUP_ROOT_REL};
 use super::error::InstallerError;
-use super::fs_util::{
-    ensure_ancestors_are_directories, hash_file, io_error, path_exists, sha256_bytes,
-};
+use super::fs_util::{ensure_ancestors_are_directories, hash_file, io_error, path_exists};
 use super::report::{GameFileInstall, GameFileOutcome};
 use super::staging::StagedFile;
 use super::transaction::Transaction;
@@ -140,8 +134,6 @@ fn game_file_backup_rel(owner: &str, target: &str) -> String {
 pub(super) struct ConfigPlan {
     /// Targets copied because they did not exist yet.
     pub(super) installed: Vec<String>,
-    /// Existing targets rewritten because the package defaults added keys.
-    pub(super) merged: Vec<String>,
     /// Existing targets left byte-identical.
     pub(super) preserved: Vec<String>,
 }
@@ -150,9 +142,10 @@ pub(super) struct ConfigPlan {
 ///
 /// The native template is always recorded under
 /// `.rext-manager/defaults/<name>/<version>/`; the user target is only copied
-/// when it does not exist yet. An existing YAML target is deep-merged with the
-/// new package defaults so keys the user deleted or never had are backfilled
-/// while every user value wins; unmergeable targets stay byte-identical.
+/// when it does not exist yet. Existing user files are left byte-identical so
+/// comments, formatting, key order, and third-party YAML parser compatibility
+/// (for example avoiding `yaml-rust2`'s leading `---` marker and premature
+/// schema-version backfills) are preserved.
 pub(super) fn plan_config_files(
     transaction: &mut Transaction,
     game_dir: &Path,
@@ -181,144 +174,11 @@ pub(super) fn plan_config_files(
         let config_target = game_dir.join(&file.target);
         ensure_ancestors_are_directories(game_dir, &file.target, true)?;
         if path_exists(&config_target)? {
-            // §9.13: the user target wins, but keys it is missing are
-            // backfilled from the package defaults.
-            match merged_config_bytes(&file.target, &file.staged, &config_target)? {
-                Some(bytes) => {
-                    let staged =
-                        transaction.stage_bytes(&format!("merged/{}", file.target), &bytes)?;
-                    transaction.replace_file(
-                        &file.target,
-                        &staged,
-                        Sha256Hex::from_bytes(sha256_bytes(&bytes)),
-                    )?;
-                    plan.merged.push(file.target.clone());
-                }
-                None => plan.preserved.push(file.target.clone()),
-            }
+            plan.preserved.push(file.target.clone());
         } else {
             transaction.replace_file(&file.target, &file.staged, file.sha256)?;
             plan.installed.push(file.target.clone());
         }
     }
     Ok(plan)
-}
-
-/// Compute the backfilled bytes for an existing YAML configuration target.
-///
-/// Returns `None` when the target must stay untouched: a non-YAML extension,
-/// unreadable or unparseable YAML on either side, multiple documents, a merge
-/// that adds no structure (idempotence keeps comments on reinstalls), or a
-/// merged document the emitter cannot render. Mappings merge recursively, keys
-/// only present in the defaults are backfilled, keys only present in the user
-/// file are kept, and every other pairing (scalars, sequences) keeps the user
-/// value. An empty user document is treated as an empty mapping while the
-/// defaults hold keys, so a blanked config file is fully backfilled.
-///
-/// Anchors and aliases are resolved by `yaml-rust2` before the merge and
-/// [`YamlEmitter`] writes the expanded form, so a rewrite duplicates an
-/// aliased subtree inline. That happens only on the single rewrite that
-/// backfills keys; a file needing no backfill is never rewritten.
-fn merged_config_bytes(
-    target: &str,
-    defaults: &Path,
-    existing: &Path,
-) -> Result<Option<Vec<u8>>, InstallerError> {
-    if !has_yaml_extension(target) {
-        return Ok(None);
-    }
-    let defaults_bytes = fs::read(defaults)
-        .map_err(|error| io_error(format!("read {}", defaults.display()), error))?;
-    let existing_bytes = fs::read(existing)
-        .map_err(|error| io_error(format!("read {}", existing.display()), error))?;
-    let (Ok(defaults_text), Ok(existing_text)) = (
-        std::str::from_utf8(&defaults_bytes),
-        std::str::from_utf8(&existing_bytes),
-    ) else {
-        return Ok(None);
-    };
-    let (Ok(defaults_documents), Ok(existing_documents)) = (
-        YamlLoader::load_from_str(defaults_text),
-        YamlLoader::load_from_str(existing_text),
-    ) else {
-        return Ok(None);
-    };
-    let [defaults_document] = defaults_documents.as_slice() else {
-        return Ok(None);
-    };
-    if defaults_document.is_badvalue() {
-        return Ok(None);
-    }
-    // A blank user file parses as no document, a bare `---` as a null
-    // placeholder; both are an empty mapping to backfill.
-    let existing_document = match existing_documents.as_slice() {
-        [] => None,
-        [document] => Some(document),
-        _ => return Ok(None),
-    };
-    let mut merged_document = match existing_document {
-        None | Some(Yaml::BadValue | Yaml::Null) => {
-            // Seed the merge from an empty mapping so the package defaults are
-            // written instead of leaving the user file blank.
-            if !matches!(defaults_document, Yaml::Hash(map) if !map.is_empty()) {
-                return Ok(None);
-            }
-            Yaml::Hash(Hash::new())
-        }
-        Some(document) => document.clone(),
-    };
-    backfill_yaml(&mut merged_document, defaults_document);
-
-    // The in-memory structural diff decides whether to write: a merge that
-    // adds nothing never rewrites the user file (comments survive reinstalls),
-    // and a successful merge is not discarded because of an emitter round-trip
-    // quirk.
-    if existing_document.is_some_and(|document| merged_document == *document) {
-        return Ok(None);
-    }
-
-    let mut emitted = String::new();
-    if YamlEmitter::new(&mut emitted)
-        .dump(&merged_document)
-        .is_err()
-    {
-        return Ok(None);
-    }
-    let Ok(reloaded) = YamlLoader::load_from_str(&emitted) else {
-        return Ok(None);
-    };
-    // The bytes we are about to write must read back as the merged structure
-    // (e.g. an alias expansion must still be valid YAML).
-    if !matches!(reloaded.as_slice(), [document] if *document == merged_document) {
-        return Ok(None);
-    }
-    Ok(Some(emitted.into_bytes()))
-}
-
-/// `true` for a `.yaml` / `.yml` target (ASCII case insensitive).
-fn has_yaml_extension(target: &str) -> bool {
-    Path::new(target)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("yaml") || extension.eq_ignore_ascii_case("yml")
-        })
-}
-
-/// Backfill every key `user` is missing; mappings recurse, everything else
-/// keeps the user node.
-fn backfill_yaml(user: &mut Yaml, defaults: &Yaml) {
-    let Yaml::Hash(user_map) = user else {
-        return;
-    };
-    let Yaml::Hash(default_map) = defaults else {
-        return;
-    };
-    for (key, default_value) in default_map {
-        if let Some(user_value) = user_map.get_mut(key) {
-            backfill_yaml(user_value, default_value);
-        } else {
-            user_map.insert(key.clone(), default_value.clone());
-        }
-    }
 }

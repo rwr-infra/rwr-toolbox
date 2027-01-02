@@ -26,9 +26,6 @@ pub struct InstallReport {
     pub logs_dir: PathBuf,
     /// Game relative configuration targets copied on first install.
     pub config_installed: Vec<String>,
-    /// Game relative configuration targets backfilled from the package
-    /// defaults because the user file was missing keys.
-    pub config_merged: Vec<String>,
     /// Game relative configuration targets preserved because they existed.
     pub config_preserved: Vec<String>,
     /// `gameFiles` targets installed and backed up (spec §9.8 step 8).
@@ -192,9 +189,6 @@ pub struct CoreInstallReport {
     pub plugins_yaml_created: bool,
     /// Configuration targets copied on first install (spec §9.13).
     pub config_installed: Vec<String>,
-    /// Configuration targets backfilled from the package defaults because the
-    /// user file was missing keys.
-    pub config_merged: Vec<String>,
     /// Configuration targets preserved because they existed.
     pub config_preserved: Vec<String>,
     /// `gameFiles` targets installed and backed up (spec §9.8 step 8).

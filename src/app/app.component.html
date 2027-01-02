@@ -2,7 +2,7 @@
      launch/join CTA, topbar (breadcrumb / Ctrl+K trigger / status chips),
      28px status bar, 280px status drawer overlay, command palette (Ctrl+K)
      and shortcuts modal (Ctrl+/). -->
-<div class="flex h-screen overflow-hidden" *transloco="let t">
+<div class="flex h-screen overflow-clip" *transloco="let t">
     <!-- Left Navigation Sidebar -->
     <aside
         class="bg-base-300 border-r border-subtle flex flex-col shrink-0 overflow-hidden transition-[width] duration-150"
@@ -320,7 +320,7 @@
     }
 
     <!-- Main Workspace -->
-    <main class="flex-1 flex flex-col overflow-hidden min-w-0">
+    <main class="flex-1 flex flex-col overflow-clip min-w-0">
         <!-- Top Bar -->
         <header
             class="h-12 border-b border-subtle bg-base-100 flex items-center justify-between gap-2 px-3 shrink-0 min-w-0"
@@ -415,7 +415,7 @@
         <!-- Content Area -->
         <div
             data-main-scroll
-            class="flex-1 overflow-auto p-4 max-[900px]:p-3 bg-base-200 min-h-0"
+            class="relative flex-1 overflow-auto p-4 max-[900px]:p-3 bg-base-200 min-h-0"
         >
             <div class="max-w-[1480px] mx-auto min-w-0">
                 <router-outlet></router-outlet>

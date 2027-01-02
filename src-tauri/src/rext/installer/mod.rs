@@ -102,5 +102,3 @@ use std::fs;
 use std::io::{Read, Write};
 #[cfg(test)]
 use std::path::{Path, PathBuf};
-#[cfg(test)]
-use yaml_rust2::{Yaml, YamlLoader};

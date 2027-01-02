@@ -182,7 +182,6 @@ pub fn install_rext_core(
     }
     let ConfigPlan {
         installed: config_installed,
-        merged: config_merged,
         preserved: config_preserved,
     } = plan_config_files(
         &mut transaction,
@@ -251,7 +250,6 @@ pub fn install_rext_core(
         ogre_init_path: game_dir.join(OGRE_INIT_CFG_REL),
         plugins_yaml_created,
         config_installed,
-        config_merged,
         config_preserved,
         game_files,
         backup_dir: transaction.backup_dir(),

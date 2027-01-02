@@ -13,7 +13,7 @@ Regenerated from the author's local `docs/` notes. Last updated: 2026-12-20
 
 - Product: Desktop toolbox for Running With Rifles players/modders
 - App type: Angular + Tauri desktop application (not web/mobile-first)
-- Current app version: `0.8.1`
+- Current app version: `0.8.2`
 - UI baseline: 800x600 minimum, 3840x2160 maximum supported
 
 ## Active Technologies
@@ -145,7 +145,7 @@ cargo test          # Rust tests
 - Completed: UI refactor to the military design system — custom light/dark themes, shared component layer, type and de-emphasis scales, removal of the daisyUI v4 leftovers
 - Completed: data management (scanning, filtering, detail panels) per `docs/STATUS.md`
 - Completed: Steam Workshop auto-detection — shared `steam_library` module resolves every library of the game's Steam client; the RWRMI install page lists subscribed items that ship an installable root zip (a `config.json` + `media/` package archive) and installs by extracting it (overwritten files are backed up first); REXT derives packages from each library's `workshop/content/270150` first level
-- Completed: REXT plugin management — `/mods/rext` page under Local Mods ▸ REXT Plugins (scan, install/enable/disable/uninstall with dependency-aware cascades, load order, previews, backups folder, Workshop multi-directory scan with Steam auto-detect fallback, recursive dependency enable), RExtCore lifecycle (install/enable/disable/uninstall/update), backup retention setting, config backfill, localized error copy
+- Completed: REXT plugin management — `/mods/rext` page under Local Mods ▸ REXT Plugins (scan, install/enable/disable/uninstall with dependency-aware cascades, load order, previews, backups folder, Workshop multi-directory scan with Steam auto-detect fallback, recursive dependency enable), RExtCore lifecycle (install/enable/disable/uninstall/update), backup retention setting, byte-for-byte preservation of existing configs (versioned defaults stored separately), localized error copy
 - Completed: single sticky `<table class="ide-table">` data tables for items/weapons (replaced CDK virtual scroll & dual-table header sync), automatic Workshop `media/packages` discovery with multi-select package filtering, Vitest unit test migration, and Playwright E2E smoke suite
 
 ## Performance Budgets & Hot-Path Rules
