@@ -587,12 +587,14 @@ fn rext_installer_preserves_existing_config_with_missing_keys_and_blank_files() 
     let (dir, game) = game_sandbox();
     install_core(&game, "1.2.2", "1.0.0", SHA_EXE);
 
-    let spec = PackageSpec::plugin("Backfill", "1.2.2").config(
-        "config.yaml",
-        b"# default\nuser_key: default\nextra: backfilled\n",
-    );
-    let path = package_path(dir.path(), &spec);
-    let report = install_subplugin(&game, &path).expect("install Backfill");
+    let missing_target = config_dir(&game, "MissingKeys").join("config.yaml");
+    let user_bytes = b"# user comment\nuser_key: mine\n";
+    write(&missing_target, user_bytes);
+    let default_bytes = b"# default comment\nuser_key: default\nextra: added\n";
+    let missing_spec =
+        PackageSpec::plugin("MissingKeys", "1.2.2").config("config.yaml", default_bytes);
+    let missing_path = package_path(dir.path(), &missing_spec);
+    let missing_report = install_subplugin(&game, &missing_path).expect("install MissingKeys");
 
     assert!(missing_report.config_installed.is_empty());
     assert_eq!(
